@@ -819,7 +819,7 @@ describe('EditorRoot WeChat copy & preview presentation', () => {
     view.unmount();
   });
 
-  it.each(['settled', 'unmounted', 'replaced', 'theme-cancelled'] as const)('coalesces PNG preparation while Copy is pending (%s)', async (finish) => {
+  it.each(['settled', 'unmounted', 'replaced', 'theme-cancelled', 'interrupted-by-copy', 'second-copy-unmounted'] as const)('coalesces PNG preparation while Copy is pending (%s)', async (finish) => {
     const props = fixture();
     const pending = deferred<Awaited<ReturnType<typeof props.wechatClipboard.copy>>>();
     const widths: number[] = [];
@@ -864,8 +864,19 @@ describe('EditorRoot WeChat copy & preview presentation', () => {
       widths.length = 0;
     }
     await act(async () => pending.resolve({ method: 'clipboard', status: 'copied' }));
+    if (finish === 'interrupted-by-copy' || finish === 'second-copy-unmounted') {
+      const second = deferred<Awaited<ReturnType<typeof props.wechatClipboard.copy>>>();
+      vi.mocked(wechatClipboard.copy).mockReturnValueOnce(second.promise);
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: 'Copy to WeChat' }));
+      });
+      expect(wechatClipboard.copy).toHaveBeenCalledTimes(2);
+      expect(widths).toEqual([]);
+      if (finish === 'second-copy-unmounted') view.unmount();
+      await act(async () => second.resolve({ method: 'clipboard', status: 'copied' }));
+    }
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
-    expect(widths).toEqual(finish === 'settled' ? [675] : []);
+    expect(widths).toEqual(['settled', 'interrupted-by-copy'].includes(finish) ? [675] : []);
     expect(props.imageUploadPort?.upload).not.toHaveBeenCalled();
   });
 

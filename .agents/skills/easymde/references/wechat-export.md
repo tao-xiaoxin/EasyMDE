@@ -363,7 +363,9 @@ serialization, PNG rasterization, and image upload. It may still prewarm a
 hidden Preview geometry-only lease through the existing resize/layout schedule.
 During Copy, coalesce resize/layout requests for the Preview surface. After
 settlement, schedule at most one geometry preparation for the latest connected,
-current surface. Discard deferred requests on owner disposal and invalidation.
+current surface. Another Copy can stop the debounce timer while keeping the
+latest request pending through its own settlement. Discard pending requests
+on owner disposal and invalidation.
 That lease is keyed by the current source markup and measured width; source,
 theme, width, Preview disposal, abort, and owner teardown invalidate it. An
 explicit Copy may transfer one matching pending lease to its transaction, and

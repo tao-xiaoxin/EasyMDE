@@ -48,7 +48,7 @@ export function useEditorWechatPreparation({
   wechatExportEnabled,
   wechatPngConversionEnabled
 }: UseEditorWechatPreparationOptions) {
-  const deferredWechatSurfaceRef = useRef<HTMLElement | null>(null);
+  const requestedWechatSurfaceRef = useRef<HTMLElement | null>(null);
   const scheduledWechatPreparationRef = useRef<(() => void) | null>(null);
   const wechatBackgroundPreparationRef = useRef<{
     controller: AbortController;
@@ -87,7 +87,7 @@ export function useEditorWechatPreparation({
 
   const cancelWechatBackgroundPreparation = useCallback(() => {
     clearScheduledWechatPreparation();
-    deferredWechatSurfaceRef.current = null;
+    requestedWechatSurfaceRef.current = null;
     const preparation = wechatBackgroundPreparationRef.current;
     wechatBackgroundPreparationRef.current = null;
     preparation?.controller.abort();
@@ -190,16 +190,13 @@ export function useEditorWechatPreparation({
       const prepare = wechatClipboard.prepare;
       if (!wechatExportEnabled || !surface || !prepare) return;
       clearScheduledWechatPreparation();
-      if (wechatCopyPendingRef.current) {
-        if (wechatPngConversionEnabled) deferredWechatSurfaceRef.current = surface;
-        return;
-      }
-      if (wechatPngConversionEnabled) {
-        rememberWechatPreviewWidth(surface);
-      }
-      deferredWechatSurfaceRef.current = null;
+      // A Copy can cancel the timer without consuming the PNG warm-up request.
+      if (wechatPngConversionEnabled) requestedWechatSurfaceRef.current = surface;
+      if (wechatCopyPendingRef.current) return;
+      if (wechatPngConversionEnabled) rememberWechatPreviewWidth(surface);
       const cancel = immersiveEnvironment.schedule(() => {
         scheduledWechatPreparationRef.current = null;
+        requestedWechatSurfaceRef.current = null;
         prepareWechatPreview(surface);
       }, WECHAT_PREPARATION_DEBOUNCE_MS);
       scheduledWechatPreparationRef.current = cancel;
@@ -228,8 +225,8 @@ export function useEditorWechatPreparation({
   ]);
 
   const resumeWechatPreparationAfterCopy = useCallback(() => {
-    const deferredSurface = deferredWechatSurfaceRef.current;
-    deferredWechatSurfaceRef.current = null;
+    const deferredSurface = requestedWechatSurfaceRef.current;
+    requestedWechatSurfaceRef.current = null;
     if (!wechatPngConversionEnabled) {
       scheduleCurrentWechatPreviewPreparation();
     } else if (

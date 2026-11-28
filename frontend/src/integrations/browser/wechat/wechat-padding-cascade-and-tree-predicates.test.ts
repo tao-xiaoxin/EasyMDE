@@ -195,6 +195,101 @@ describe("compiled and cached padding cascade index", () => {
 		},
 	);
 
+	it("rechecks top-level stylesheet applicability without refreshing the semantics context", () => {
+		const fixture = createNestedQuoteFixture();
+		const override = document.createElement("style");
+		override.textContent = "blockquote { padding-left: 12px !important; }";
+		document.head.append(override);
+		const sheet = override.sheet;
+		if (!sheet) throw new Error("stylesheet unavailable");
+		const media = { mediaText: "all" };
+		Object.defineProperty(sheet, "media", { value: media });
+		const matchMedia = window.matchMedia;
+		window.matchMedia = vi.fn((query: string) => ({
+			matches: query === "all",
+		})) as unknown as typeof window.matchMedia;
+		const measured = mockStyle({ "padding-left": "48px", position: "static" });
+		const semantics = mockPaddingSemantics("9%", "5%");
+		const readPadding = () => semanticPaddingValue(
+			"padding-left", fixture.source, measured, semantics,
+			semantics.getComputedStyle(fixture.source),
+		);
+		try {
+			expect(readPadding()).toBeNull();
+			sheet.disabled = true;
+			expect(readPadding()).toBe("9%");
+			sheet.disabled = false;
+			expect(readPadding()).toBeNull();
+			media.mediaText = "not all";
+			expect(readPadding()).toBe("9%");
+			Object.defineProperty(sheet, "cssRules", {
+				get: () => { throw new DOMException("Unreadable", "SecurityError"); },
+			});
+			expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(false);
+			media.mediaText = "all";
+			expect(readPadding()).toBeNull();
+			expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(true);
+		} finally {
+			window.matchMedia = matchMedia;
+			override.remove();
+			fixture.cleanup();
+		}
+	});
+
+	it.each(["sheet", "@media", "@import"])(
+		"reuses live media dependencies for %s within one context generation",
+		(kind) => {
+			const fixture = createNestedQuoteFixture();
+			const override = document.createElement("style");
+			const condition = "(prefers-color-scheme: dark)";
+			const rule = "blockquote { padding-left: 12px !important; }";
+			override.textContent = kind === "@media" ? `@media ${condition} { ${rule} }` : rule;
+			document.head.append(override);
+			const sheet = override.sheet;
+			if (!sheet) throw new Error("stylesheet unavailable");
+			if (kind === "sheet") {
+				Object.defineProperty(sheet, "media", { value: { mediaText: condition } });
+			} else if (kind === "@import") {
+				Object.defineProperty(sheet, "cssRules", { value: [{
+					href: "imported.css",
+					media: { mediaText: condition },
+					styleSheet: { cssRules: sheet.cssRules },
+				}] });
+			}
+			const portableSheet = fixture.stylesheet.sheet;
+			if (!portableSheet) throw new Error("portable stylesheet unavailable");
+			Object.defineProperty(portableSheet, "media", { value: { mediaText: "all" } });
+			const originalMatchMedia = window.matchMedia;
+			let dark = false;
+			const matchMedia = vi.fn((text: string) => ({
+				get matches() { return text === condition && dark; },
+			}));
+			window.matchMedia = matchMedia as unknown as typeof window.matchMedia;
+			const semantics = mockPaddingSemantics("9%", "5%");
+			const measured = mockStyle({ "padding-left": "48px", position: "static" });
+			const read = () => semanticPaddingValue(
+				"padding-left", fixture.source, measured, semantics,
+				semantics.getComputedStyle(fixture.source),
+			);
+			try {
+				expect(read()).toBe("9%");
+				for (let index = 0; index < 20; index += 1) expect(read()).toBe("9%");
+				dark = true;
+				expect(read()).toBeNull();
+				dark = false;
+				expect(read()).toBe("9%");
+				expect(matchMedia.mock.calls).toEqual([[condition]]);
+				semantics.refresh();
+				expect(read()).toBe("9%");
+				expect(matchMedia.mock.calls).toEqual([[condition], [condition]]);
+			} finally {
+				window.matchMedia = originalMatchMedia;
+				override.remove();
+				fixture.cleanup();
+			}
+		},
+	);
+
 	it("respects @media and @supports conditions when building the cascade index", () => {
 		const fixture = createNestedQuoteFixture();
 		const conditional = document.createElement("style");

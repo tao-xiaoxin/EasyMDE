@@ -875,8 +875,16 @@ inline, logical, shorthand, higher-specificity, or `!important` override
 falls back to the effective source padding instead of silently replacing the
 Preview semantics. Uncertain padding-affecting selectors still trigger this
 fallback. A rule with only color declarations and no padding-affecting children
-does not affect qualification. Readable `@scope` and `@container` groups are
-skipped only when their complete subtree has no possible padding declaration.
+does not affect qualification. Disabled stylesheets and stylesheets with
+nonmatching media are skipped before rule access. The per-property cache checks
+sheet identity, disabled state, and top-level media text. It samples live media
+queries for the sheets, rules, and imports encountered during compilation,
+including when the viewport dimensions are unchanged. Rebuilding replaces the
+set of queries and reuses queries still needed by that index. Empty media and
+`all` need no query object. Rule edits inside an existing sheet require a
+semantics refresh, as with other in-place CSSOM rule edits. Readable `@scope`
+and `@container` groups are skipped only when their complete subtree has no
+possible padding declaration.
 The index still falls back for padding in a context-dependent group or when
 it cannot inspect a rule. Viewport functions such as `clamp()` and `calc()` are not
 portable through the WeChat editor because its Save path removes them. Wrap

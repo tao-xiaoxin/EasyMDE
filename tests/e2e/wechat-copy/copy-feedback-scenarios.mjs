@@ -490,6 +490,13 @@ export async function runCopyFeedbackScenario3({ baseURL, context, login, page, 
     await expect(page.getByRole('region', { name: immersiveLabels.immersive })).toBeVisible();
     const immersiveButton = page.locator('.easymde-immersive-wechat');
     await expect(immersiveButton).toHaveAccessibleName(immersiveLabels.wechat);
+    // Immersive chrome loads its embedded Inter faces on first mount; wait for
+    // font swap and layout commit before recording the toolbar button baseline.
+    await page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      if (document.fonts?.ready) await document.fonts.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    });
     await movePointerNeutral(page);
     const immersiveRect = await readRect(immersiveButton);
     const immersiveGlyph = await immersiveButton.locator('svg').evaluate((element) => element.outerHTML);

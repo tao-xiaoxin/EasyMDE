@@ -48,7 +48,7 @@ export function useEditorWechatPreparation({
   wechatExportEnabled,
   wechatPngConversionEnabled
 }: UseEditorWechatPreparationOptions) {
-  const requestedWechatSurfaceRef = useRef<HTMLElement | null>(null);
+  const deferredWechatSurfaceRef = useRef<HTMLElement | null>(null);
   const scheduledWechatPreparationRef = useRef<(() => void) | null>(null);
   const wechatBackgroundPreparationRef = useRef<{
     controller: AbortController;
@@ -87,7 +87,7 @@ export function useEditorWechatPreparation({
 
   const cancelWechatBackgroundPreparation = useCallback(() => {
     clearScheduledWechatPreparation();
-    requestedWechatSurfaceRef.current = null;
+    deferredWechatSurfaceRef.current = null;
     const preparation = wechatBackgroundPreparationRef.current;
     wechatBackgroundPreparationRef.current = null;
     preparation?.controller.abort();
@@ -185,18 +185,27 @@ export function useEditorWechatPreparation({
     ]
   );
 
-  const scheduleWechatPreviewPreparation = useCallback(
-    (surface: HTMLElement | null) => {
+  const schedulePreparationForSurface = useCallback(
+    (surface: HTMLElement | null, preserveDeferred: boolean) => {
       const prepare = wechatClipboard.prepare;
       if (!wechatExportEnabled || !surface || !prepare) return;
       clearScheduledWechatPreparation();
-      // A Copy can cancel the timer without consuming the PNG warm-up request.
-      if (wechatPngConversionEnabled) requestedWechatSurfaceRef.current = surface;
-      if (wechatCopyPendingRef.current) return;
-      if (wechatPngConversionEnabled) rememberWechatPreviewWidth(surface);
+      if (wechatCopyPendingRef.current) {
+        if (wechatPngConversionEnabled) deferredWechatSurfaceRef.current = surface;
+        return;
+      }
+      if (wechatPngConversionEnabled) {
+        rememberWechatPreviewWidth(surface);
+        // Keep a Copy-deferred request pending until its resumed timer fires so
+        // another Copy can stop the timer without losing the deferred warm-up,
+        // while an ordinary pre-Copy schedule is satisfied by Copy itself.
+        deferredWechatSurfaceRef.current = preserveDeferred ? surface : null;
+      } else {
+        deferredWechatSurfaceRef.current = null;
+      }
       const cancel = immersiveEnvironment.schedule(() => {
         scheduledWechatPreparationRef.current = null;
-        requestedWechatSurfaceRef.current = null;
+        deferredWechatSurfaceRef.current = null;
         prepareWechatPreview(surface);
       }, WECHAT_PREPARATION_DEBOUNCE_MS);
       scheduledWechatPreparationRef.current = cancel;
@@ -213,6 +222,13 @@ export function useEditorWechatPreparation({
     ]
   );
 
+  const scheduleWechatPreviewPreparation = useCallback(
+    (surface: HTMLElement | null) => {
+      schedulePreparationForSurface(surface, false);
+    },
+    [schedulePreparationForSurface]
+  );
+
   const scheduleCurrentWechatPreviewPreparation = useCallback(() => {
     if (visualPreviewEditingRef.current) return;
     scheduleWechatPreviewPreparation(
@@ -225,17 +241,24 @@ export function useEditorWechatPreparation({
   ]);
 
   const resumeWechatPreparationAfterCopy = useCallback(() => {
-    const deferredSurface = requestedWechatSurfaceRef.current;
-    requestedWechatSurfaceRef.current = null;
+    const deferredSurface = deferredWechatSurfaceRef.current;
+    deferredWechatSurfaceRef.current = null;
     if (!wechatPngConversionEnabled) {
       scheduleCurrentWechatPreviewPreparation();
     } else if (
       deferredSurface?.isConnected
       && deferredSurface === previewRuntimeRef.current?.surface
+      && !visualPreviewEditingRef.current
     ) {
-      scheduleCurrentWechatPreviewPreparation();
+      schedulePreparationForSurface(deferredSurface, true);
     }
-  }, [previewRuntimeRef, scheduleCurrentWechatPreviewPreparation, wechatPngConversionEnabled]);
+  }, [
+    previewRuntimeRef,
+    scheduleCurrentWechatPreviewPreparation,
+    schedulePreparationForSurface,
+    visualPreviewEditingRef,
+    wechatPngConversionEnabled
+  ]);
 
   useEffect(() => {
     if (!wechatExportEnabled || !wechatClipboard.prepare) {

@@ -363,8 +363,10 @@ serialization, PNG rasterization, and image upload. It may still prewarm a
 hidden Preview geometry-only lease through the existing resize/layout schedule.
 During Copy, coalesce resize/layout requests for the Preview surface. After
 settlement, schedule at most one geometry preparation for the latest connected,
-current surface. Another Copy can stop the debounce timer while keeping the
-latest request pending through its own settlement. Discard pending requests
+current surface. Another Copy can stop that resumed debounce timer while keeping
+the deferred request pending through its own settlement. An ordinary pre-Copy
+schedule interrupted by Copy is satisfied by that Copy itself and does not
+recreate a hidden measurement lease after settlement. Discard pending requests
 on owner disposal and invalidation.
 That lease is keyed by the current source markup and measured width; source,
 theme, width, Preview disposal, abort, and owner teardown invalidate it. An
@@ -887,6 +889,10 @@ set of queries and reuses queries still needed by that index. Empty media and
 semantics refresh, as with other in-place CSSOM rule edits. Readable `@scope`
 and `@container` groups are skipped only when their complete subtree has no
 possible padding declaration.
+The index treats `all`, both logical padding axes, same-rule logical/reset
+declarations alongside the portable token, and pending-substitution CSSOM
+padding declarations as possible horizontal padding overrides because vertical
+writing can map block padding to either side and `all` resets padding.
 The index still falls back for padding in a context-dependent group or when
 it cannot inspect a rule. Viewport functions such as `clamp()` and `calc()` are not
 portable through the WeChat editor because its Save path removes them. Wrap

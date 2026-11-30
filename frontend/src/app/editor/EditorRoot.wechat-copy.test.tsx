@@ -880,6 +880,37 @@ describe('EditorRoot WeChat copy & preview presentation', () => {
     expect(props.imageUploadPort?.upload).not.toHaveBeenCalled();
   });
 
+  it('does not recreate PNG geometry preparation after Copy interrupts an ordinary pre-Copy schedule', async () => {
+    const props = fixture();
+    const pending = deferred<Awaited<ReturnType<typeof props.wechatClipboard.copy>>>();
+    const prepare = vi.fn(() => Promise.resolve());
+    const wechatClipboard = { ...props.wechatClipboard, prepare };
+    const pngProps = {
+      ...props,
+      wechatClipboard,
+      wechatExport: { ...props.wechatExport, pngConversionEnabled: true }
+    };
+    vi.mocked(wechatClipboard.copy).mockReturnValueOnce(pending.promise);
+    const view = render(<EditorRoot {...pngProps} />);
+    await waitFor(() => expect(prepare).toHaveBeenCalled());
+    prepare.mockClear();
+
+    // Schedule an ordinary pre-Copy layout update and immediately start Copy
+    // before the debounce timer fires; Copy itself satisfies the current layout.
+    act(() => {
+      props.triggerPreviewLayout();
+    });
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Copy to WeChat' }));
+    });
+    expect(wechatClipboard.copy).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve({ method: 'clipboard', status: 'copied' }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(props.imageUploadPort?.upload).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   it('cancels queued portable preparation and starts geometry preparation when PNG conversion becomes enabled', async () => {
     const props = fixture();
     const prepare = props.wechatClipboard.prepare;

@@ -12,6 +12,10 @@ import {
 } from "./wechat-cssom-rule-guards";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import {
+	getPaddingCascadeIndex,
+	readMediaQuery,
+} from "./wechat-padding-cascade-cache";
+import {
 	expandNestedSelectorList,
 	selectorHasScopeOrTopLevelNesting,
 	selectorMatchesSourceConservatively,
@@ -67,53 +71,45 @@ export const PORTABLE_PADDING_TOKENS: Readonly<
 
 const PORTABLE_PADDING_PERCENTAGE = /^(?:0|(?:\d+(?:\.\d*)?|\.\d+))%$/u;
 
-const PORTABLE_PADDING_CASCADE_PROPERTY_LIST = [
+// The per-document index is compiled before the element's writing mode is known.
+const SHARED_PADDING_OVERRIDES = [
+	"all",
 	"padding",
-	"padding-left",
-	"padding-right",
 	"padding-inline",
 	"padding-inline-start",
 	"padding-inline-end",
+	"padding-block",
+	"padding-block-start",
+	"padding-block-end",
+] as const;
+
+const COMPETING_PORTABLE_RULE_OVERRIDES = [
+	"all",
+	"padding-inline",
+	"padding-inline-start",
+	"padding-inline-end",
+	"padding-block",
+	"padding-block-start",
+	"padding-block-end",
 ] as const;
 
 const PADDING_AFFECTING_PROPERTIES: Readonly<
 	Record<SemanticPaddingProperty, readonly string[]>
 > = {
-	"padding-left": [
-		"padding-left",
-		"padding",
-		"padding-inline",
-		"padding-inline-start",
-		"padding-inline-end",
-	],
-	"padding-right": [
-		"padding-right",
-		"padding",
-		"padding-inline",
-		"padding-inline-start",
-		"padding-inline-end",
-	],
+	"padding-left": ["padding-left", ...SHARED_PADDING_OVERRIDES],
+	"padding-right": ["padding-right", ...SHARED_PADDING_OVERRIDES],
 };
 
-type MediaDependency = Readonly<{ query: MediaQueryList; matches: boolean }>;
-type CachedPaddingCascade = Readonly<{
-	index: PaddingCascadeIndex;
-	media: ReadonlyMap<string, MediaDependency>;
-}>;
-
-type PaddingCascadeContextCache = {
-	byProperty: Map<SemanticPaddingProperty, CachedPaddingCascade>;
-	document: Document;
-	generation: number;
-	sheets: readonly Readonly<{ sheet: CSSStyleSheet; disabled: boolean; media: string | undefined }>[];
-	viewportHeight: number;
-	viewportWidth: number;
+const PADDING_AFFECTING_PROPERTY_SETS: Readonly<
+	Record<SemanticPaddingProperty, ReadonlySet<string>>
+> = {
+	"padding-left": new Set(PADDING_AFFECTING_PROPERTIES["padding-left"]),
+	"padding-right": new Set(PADDING_AFFECTING_PROPERTIES["padding-right"]),
 };
 
-const PADDING_CASCADE_CACHE = new WeakMap<
-	WechatDimensionSemanticsContext,
-	PaddingCascadeContextCache
->();
+const COMPETING_PORTABLE_RULE_OVERRIDE_SET: ReadonlySet<string> = new Set(
+	COMPETING_PORTABLE_RULE_OVERRIDES,
+);
 
 function selectorSpecificity(
 	selector: string,
@@ -201,25 +197,57 @@ function compareSpecificity(
 	return 0;
 }
 
+function styleHasListedProperty(
+	style: CSSStyleDeclaration,
+	names: ReadonlySet<string>,
+): boolean {
+	if ("function" !== typeof style.item || !(style.length > 0)) return false;
+	for (let index = 0; index < style.length; index += 1) {
+		if (names.has(style.item(index))) return true;
+	}
+	return false;
+}
+
 function styleAffectsPadding(
 	style: CSSStyleDeclaration,
 	property: SemanticPaddingProperty,
 ): boolean {
 	for (const candidate of PADDING_AFFECTING_PROPERTIES[property]) {
-		if (style.getPropertyValue(candidate)?.trim()) return true;
+		if (
+			style.getPropertyValue(candidate)?.trim() ||
+			style.getPropertyPriority?.(candidate)
+		) {
+			return true;
+		}
 	}
-	return false;
+	return styleHasListedProperty(
+		style,
+		PADDING_AFFECTING_PROPERTY_SETS[property],
+	);
 }
 
 function styleHasImportantPadding(
 	style: CSSStyleDeclaration,
 	property: SemanticPaddingProperty,
 ): boolean {
-	if (style.getPropertyPriority(property)) return true;
-	for (const candidate of PORTABLE_PADDING_CASCADE_PROPERTY_LIST) {
-		if (style.getPropertyPriority(candidate)) return true;
+	for (const candidate of PADDING_AFFECTING_PROPERTIES[property]) {
+		if (style.getPropertyPriority?.(candidate)) return true;
 	}
 	return false;
+}
+
+function styleHasCompetingPortablePaddingOverride(
+	style: CSSStyleDeclaration,
+): boolean {
+	for (const candidate of COMPETING_PORTABLE_RULE_OVERRIDES) {
+		if (
+			style.getPropertyValue(candidate)?.trim() ||
+			style.getPropertyPriority?.(candidate)
+		) {
+			return true;
+		}
+	}
+	return styleHasListedProperty(style, COMPETING_PORTABLE_RULE_OVERRIDE_SET);
 }
 
 function isAsciiHexDigit(code: number): boolean {
@@ -371,7 +399,6 @@ function recordPaddingKeyframesRule(
 			}
 			if (
 				styleAffectsPadding(frameStyle, property) ||
-				frameStyle.getPropertyValue("all").trim() !== "" ||
 				frameStyle.getPropertyValue(tokenName).trim() !== ""
 			) {
 				affectsPadding = true;
@@ -435,7 +462,7 @@ function opaqueGroupMayAffectPadding(
 	for (const rule of Array.from(rules)) {
 		if (isCssStyleRule(rule, view) || isCssNestedDeclarationsRule(rule, view)) {
 			const style = rule.style;
-			if (!style || styleAffectsPadding(style, property) || style.getPropertyValue("all").trim()) {
+			if (!style || styleAffectsPadding(style, property)) {
 				return true;
 			}
 			if (isCssStyleRule(rule, view) && rule.cssRules?.length &&
@@ -586,27 +613,6 @@ function isNestedBlockquoteElement(source: Element): boolean {
 		ancestor = ancestor.parentElement;
 	}
 	return false;
-}
-
-function readMediaQuery(view: Window | null, text: string | undefined): MediaQueryList | undefined {
-	if (!text || /^all$/iu.test(text)) return undefined;
-	return view?.matchMedia?.(text);
-}
-
-function styleSheetListMatches(
-	cachedSheets: PaddingCascadeContextCache["sheets"],
-	currentSheets: StyleSheetList,
-): boolean {
-	if (cachedSheets.length !== currentSheets.length) return false;
-	for (let index = 0; index < cachedSheets.length; index += 1) {
-		const cached = cachedSheets[index];
-		const sheet = currentSheets[index];
-		if (
-			!cached || cached.sheet !== sheet || cached.disabled !== sheet.disabled ||
-			cached.media !== sheet.media?.mediaText
-		) return false;
-	}
-	return true;
 }
 
 export function buildPaddingCascadeIndex(
@@ -762,7 +768,9 @@ function compilePaddingCascadeIndex(
 				}),
 			);
 			const value = rule.style.getPropertyValue(property).trim();
-			const usesToken = value.includes(tokenPattern);
+			const usesToken =
+				value.includes(tokenPattern) &&
+				!styleHasCompetingPortablePaddingOverride(rule.style);
 			const layeredPortable = inLayer && usesToken;
 			const isPortable = !inLayer && usesToken;
 			const important =
@@ -807,69 +815,6 @@ function compilePaddingCascadeIndex(
 	};
 }
 
-function mediaDependenciesMatch(dependencies: ReadonlyMap<string, MediaDependency>): boolean {
-	for (const { query, matches } of dependencies.values()) {
-		if (query.matches !== matches) return false;
-	}
-	return true;
-}
-
-function getPaddingCascadeIndex(
-	document: Document,
-	property: SemanticPaddingProperty,
-	dimensionSemantics: WechatDimensionSemanticsContext | null,
-): PaddingCascadeIndex {
-	if (!dimensionSemantics) {
-		return buildPaddingCascadeIndex(document, property);
-	}
-	const generation = dimensionSemantics.getRefreshGeneration();
-	const currentSheets = document.styleSheets;
-	const defaultView = document.defaultView;
-	const viewportWidth = defaultView?.innerWidth ?? 0;
-	const viewportHeight = defaultView?.innerHeight ?? 0;
-	let cache = PADDING_CASCADE_CACHE.get(dimensionSemantics);
-	if (
-		!cache ||
-		cache.generation !== generation ||
-		cache.document !== document ||
-		cache.viewportWidth !== viewportWidth ||
-		cache.viewportHeight !== viewportHeight ||
-		!styleSheetListMatches(cache.sheets, currentSheets)
-	) {
-		cache = {
-			byProperty: new Map(),
-			document,
-			generation,
-			sheets: Array.from(currentSheets, (sheet) => ({
-				sheet,
-				disabled: sheet.disabled,
-				media: sheet.media?.mediaText,
-			})),
-			viewportHeight,
-			viewportWidth,
-		};
-		PADDING_CASCADE_CACHE.set(dimensionSemantics, cache);
-	}
-	const cached = cache.byProperty.get(property);
-	if (cached && mediaDependenciesMatch(cached.media)) return cached.index;
-
-	// Reuse live queries while replacing the dependency set, so branches that
-	// stopped participating release their queries after a rebuild.
-	const media = new Map<string, MediaDependency>();
-	const index = compilePaddingCascadeIndex(document, property, (text) => {
-		if (!text) return true;
-		const recorded = media.get(text);
-		if (recorded) return recorded.matches;
-		const query = cached?.media.get(text)?.query ?? readMediaQuery(defaultView, text);
-		if (!query) return true;
-		const matches = query.matches;
-		media.set(text, { query, matches });
-		return matches;
-	});
-	cache.byProperty.set(property, { index, media });
-	return index;
-}
-
 export function evaluatePortablePaddingTransportDecision(
 	source: Element,
 	property: SemanticPaddingProperty,
@@ -895,22 +840,21 @@ export function evaluatePortablePaddingTransportDecision(
 		source instanceof HTMLElement || source instanceof SVGElement
 			? source.style
 			: null;
-	if (inlineStyle) {
-		for (const candidate of PORTABLE_PADDING_CASCADE_PROPERTY_LIST) {
-			if (inlineStyle.getPropertyValue(candidate).trim()) {
-				return {
-					signature: `state=effective;reason=inline;token=${token};effective=${effective}`,
-					value: null,
-				};
-			}
-		}
+	if (inlineStyle && styleAffectsPadding(inlineStyle, property)) {
+		return {
+			signature: `state=effective;reason=inline;token=${token};effective=${effective}`,
+			value: null,
+		};
 	}
 
-	const index = getPaddingCascadeIndex(
-		source.ownerDocument,
-		property,
-		dimensionSemantics,
-	);
+	const index = dimensionSemantics
+		? getPaddingCascadeIndex(
+				source.ownerDocument,
+				property,
+				dimensionSemantics,
+				compilePaddingCascadeIndex,
+			)
+		: buildPaddingCascadeIndex(source.ownerDocument, property);
 	if (
 		index.unreadableStyleSheet ||
 		index.nestedGuards.some((guard) =>

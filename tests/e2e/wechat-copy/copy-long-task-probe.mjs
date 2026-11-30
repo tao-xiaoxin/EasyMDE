@@ -2,7 +2,7 @@ export const beginCopyLongTaskProbe = (page) => page.evaluate(() => {
   globalThis.__easymdeCodeModeLongTaskObserver?.disconnect();
   const probe = { startedAt: performance.now(), tasks: [] };
   globalThis.__easymdeCodeModeLongTaskProbe = probe;
-  if (!('PerformanceObserver' in globalThis)) {
+  if (!globalThis.PerformanceObserver?.supportedEntryTypes.includes('longtask')) {
     throw new Error('wechat-code-mode-matrix-longtask-observer-unavailable');
   }
   const observer = new PerformanceObserver((list) => {

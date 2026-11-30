@@ -95,11 +95,17 @@ const PADDING_AFFECTING_PROPERTIES: Readonly<
 	],
 };
 
+type MediaDependency = Readonly<{ query: MediaQueryList; matches: boolean }>;
+type CachedPaddingCascade = Readonly<{
+	index: PaddingCascadeIndex;
+	media: ReadonlyMap<string, MediaDependency>;
+}>;
+
 type PaddingCascadeContextCache = {
-	byProperty: Map<SemanticPaddingProperty, PaddingCascadeIndex>;
+	byProperty: Map<SemanticPaddingProperty, CachedPaddingCascade>;
 	document: Document;
 	generation: number;
-	sheets: readonly CSSStyleSheet[];
+	sheets: readonly Readonly<{ sheet: CSSStyleSheet; disabled: boolean; media: string | undefined }>[];
 	viewportHeight: number;
 	viewportWidth: number;
 };
@@ -582,13 +588,23 @@ function isNestedBlockquoteElement(source: Element): boolean {
 	return false;
 }
 
+function readMediaQuery(view: Window | null, text: string | undefined): MediaQueryList | undefined {
+	if (!text || /^all$/iu.test(text)) return undefined;
+	return view?.matchMedia?.(text);
+}
+
 function styleSheetListMatches(
-	cachedSheets: readonly CSSStyleSheet[],
+	cachedSheets: PaddingCascadeContextCache["sheets"],
 	currentSheets: StyleSheetList,
 ): boolean {
 	if (cachedSheets.length !== currentSheets.length) return false;
 	for (let index = 0; index < cachedSheets.length; index += 1) {
-		if (cachedSheets[index] !== currentSheets[index]) return false;
+		const cached = cachedSheets[index];
+		const sheet = currentSheets[index];
+		if (
+			!cached || cached.sheet !== sheet || cached.disabled !== sheet.disabled ||
+			cached.media !== sheet.media?.mediaText
+		) return false;
 	}
 	return true;
 }
@@ -596,6 +612,16 @@ function styleSheetListMatches(
 export function buildPaddingCascadeIndex(
 	document: Document,
 	property: SemanticPaddingProperty,
+): PaddingCascadeIndex {
+	return compilePaddingCascadeIndex(document, property, (text) => (
+		readMediaQuery(document.defaultView, text)?.matches ?? true
+	));
+}
+
+function compilePaddingCascadeIndex(
+	document: Document,
+	property: SemanticPaddingProperty,
+	matchesMedia: (text: string | undefined) => boolean,
 ): PaddingCascadeIndex {
 	const tokenName = PORTABLE_PADDING_TOKENS[property];
 	const tokenPattern = `var(${tokenName})`;
@@ -613,9 +639,7 @@ export function buildPaddingCascadeIndex(
 			order += 1;
 
 			if (isCssMediaRule(rule, defaultView)) {
-				const matches =
-					defaultView?.matchMedia(rule.conditionText).matches ?? true;
-				if (matches) {
+				if (matchesMedia(rule.conditionText)) {
 					walk(rule.cssRules, inLayer);
 				}
 				continue;
@@ -656,6 +680,7 @@ export function buildPaddingCascadeIndex(
 						layerName?: string | null;
 						supportsText?: string | null;
 					};
+					if (!matchesMedia(importRule.media?.mediaText)) continue;
 					const importedSheet = importRule.styleSheet;
 					if (
 						!importedSheet ||
@@ -670,15 +695,7 @@ export function buildPaddingCascadeIndex(
 						unreadableStyleSheet = true;
 						return;
 					}
-					let importMatches = true;
-					if (importRule.media?.mediaText) {
-						importMatches =
-							defaultView?.matchMedia(importRule.media.mediaText).matches ??
-							true;
-					}
-					if (importMatches) {
-						walk(importedSheet.cssRules, inLayer || isLayeredImport);
-					}
+					walk(importedSheet.cssRules, inLayer || isLayeredImport);
 				} catch {
 					unreadableStyleSheet = true;
 					return;
@@ -765,6 +782,7 @@ export function buildPaddingCascadeIndex(
 
 	for (const styleSheet of Array.from(document.styleSheets)) {
 		if (unreadableStyleSheet) break;
+		if (styleSheet.disabled || !matchesMedia(styleSheet.media?.mediaText)) continue;
 		try {
 			walk(styleSheet.cssRules, false);
 		} catch {
@@ -787,6 +805,13 @@ export function buildPaddingCascadeIndex(
 		paddingKeyframeNames,
 		unreadableStyleSheet: false,
 	};
+}
+
+function mediaDependenciesMatch(dependencies: ReadonlyMap<string, MediaDependency>): boolean {
+	for (const { query, matches } of dependencies.values()) {
+		if (query.matches !== matches) return false;
+	}
+	return true;
 }
 
 function getPaddingCascadeIndex(
@@ -815,17 +840,34 @@ function getPaddingCascadeIndex(
 			byProperty: new Map(),
 			document,
 			generation,
-			sheets: Array.from(currentSheets),
+			sheets: Array.from(currentSheets, (sheet) => ({
+				sheet,
+				disabled: sheet.disabled,
+				media: sheet.media?.mediaText,
+			})),
 			viewportHeight,
 			viewportWidth,
 		};
 		PADDING_CASCADE_CACHE.set(dimensionSemantics, cache);
 	}
 	const cached = cache.byProperty.get(property);
-	if (cached) return cached;
-	const built = buildPaddingCascadeIndex(document, property);
-	cache.byProperty.set(property, built);
-	return built;
+	if (cached && mediaDependenciesMatch(cached.media)) return cached.index;
+
+	// Reuse live queries while replacing the dependency set, so branches that
+	// stopped participating release their queries after a rebuild.
+	const media = new Map<string, MediaDependency>();
+	const index = compilePaddingCascadeIndex(document, property, (text) => {
+		if (!text) return true;
+		const recorded = media.get(text);
+		if (recorded) return recorded.matches;
+		const query = cached?.media.get(text)?.query ?? readMediaQuery(defaultView, text);
+		if (!query) return true;
+		const matches = query.matches;
+		media.set(text, { query, matches });
+		return matches;
+	});
+	cache.byProperty.set(property, { index, media });
+	return index;
 }
 
 export function evaluatePortablePaddingTransportDecision(

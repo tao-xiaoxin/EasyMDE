@@ -275,7 +275,15 @@ width, height, baseline, vertical margins, paint offsets, and the optional
 overflow viewport; an outer inline wrapper owns that allocation without adding
 decorative paint. `R` is the measured owner border box: the styled target keeps
 its source background, border, and padding once, and the generated scene
-replaces only the target's visual descendants. For block owners, there is no
+replaces only the target's visual descendants. For inline owners, the wrapper
+aligns its bottom edge from the captured baseline, with layout containment
+keeping the child baseline out of the line. The decorated owner and SVG stay
+in normal flow so native paste can disable CSS positioning. Signed margins
+place the owner within `A` and the SVG at the captured paint offset from the
+owner's content edge after subtracting border and padding. Complementary
+horizontal margins preserve the physical offsets in RTL. The decorated owner
+retains the captured clipping or scrolling axes and its inherited context.
+For block owners, there is no
 inline `A`: the styled target remains the responsive, border-box outer scroll
 owner rather than retaining its source column's physical pixel width. An
 undecorated normal-flow `section` carrier owns the intrinsic visual width, auto

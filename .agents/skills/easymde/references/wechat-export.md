@@ -738,7 +738,19 @@ WeChat would otherwise replace, on each node and pseudo-element:
 `text-transform`, `white-space`, `text-indent`, `text-shadow`, `tab-size`, and
 `list-style-position`; layout defaults remain omitted. Anchors retain their
 computed `text-decoration`, including `none`, rather than inheriting a
-destination platform default. For this portable text rule, `overflow-wrap`
+destination platform default. Because WeChat's editor unwraps external `<a>`
+elements on paste, finalization also protects direct generated text-leaf
+`<span>` children of HTML `<a>` elements: idempotent text-presentation
+declarations (`color`, `text-decoration`, `font-weight`, `font-style`) are
+copied onto those leaves while remaining on `<a>`, and non-inherited
+box-decoration declarations (`border-bottom*`, non-zero `padding-bottom`, solid
+non-gradient `background-color`, and non-zero `border-radius` without other
+visible borders) move from `<a>` onto those leaves when `<a>` wraps bare text
+cleanly (ignoring generated `aria-hidden` pseudo markers) and is not owned by
+the inline-pseudo-paint link bridge, avoiding double borders or paint when `<a>`
+remains intact. Existing styled inner elements (`<span>`, `<code>`, `<strong>`,
+`<em>`) and explicit leaf overrides are never clobbered, and plain-text output
+remains unchanged. For this portable text rule, `overflow-wrap`
 alone preserves its computed source value with
 `!important` to outrank WeChat's global `word-wrap:break-word!important`
 alias; there is no blanket `!important`, platform-value hardcoding, extra

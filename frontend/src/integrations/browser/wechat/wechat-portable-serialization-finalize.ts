@@ -1,6 +1,8 @@
+import { preserveAnchorTextLeafStyles } from "./wechat-anchor-text-leaf-style";
 import {
 	EXPORT_TEXT_NORMALIZATIONS,
 	GENERATED_EMPTY_HEADING_SUFFIX_CLONES,
+	GENERATED_TEXT_LEAF_WRAPPERS,
 	HEADING_EMPTY_PSEUDO_FLOW_CLONES,
 	HIDDEN_NODES,
 	INLINE_TEXT_MARKER_CLONES,
@@ -211,6 +213,7 @@ export function wrapTextLeaves(root: HTMLElement): void {
 			leaf.setAttribute("leaf", "");
 		else leaf.style.setProperty("display", "inline");
 		leaf.textContent = value;
+		GENERATED_TEXT_LEAF_WRAPPERS.add(leaf);
 		parent.replaceChild(leaf, textNode);
 		if (taskCheckboxCaptionBinding) {
 			TASK_LIST_CHECKBOX_CAPTION_LEAF_WRAPPERS.add(leaf);
@@ -277,6 +280,7 @@ export function finalizeMarkup(
 	nestedListProjectionCaptures: readonly WechatNestedListProjectionCapture[] = [],
 	cloneIdentity: ReadonlyMap<Element, Element> = new Map(),
 	hrSvgBackgroundCaptures: readonly WechatHrSvgBackgroundCapture[] = [],
+	inlinePseudoPaintLinkClones: ReadonlySet<Element> = new Set(),
 ): HTMLElement {
 	wrapKaTeXVisualRoots(clone);
 	const themeHeadingSuffixClones: Element[] = [];
@@ -376,6 +380,7 @@ export function finalizeMarkup(
 	wrapCodeLines(normalized);
 	preserveCodeLineWhitespace(normalized);
 	wrapTextLeaves(normalized);
+	preserveAnchorTextLeafStyles(normalized, inlinePseudoPaintLinkClones);
 	normalizeCodeWhitespace(normalized);
 	wrapCodeRows(normalized);
 	themeHeadingSuffixClones.forEach((element) => {

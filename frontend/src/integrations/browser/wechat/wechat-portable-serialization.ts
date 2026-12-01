@@ -103,6 +103,25 @@ export {
 	normalizedPlainText,
 } from "./wechat-portable-serialization-plaintext";
 
+function pendingInlinePseudoPaintLinkClones(
+	captures: readonly WechatInlinePseudoPaintRawCapture[],
+	omittedSources: ReadonlySet<Element>,
+	cloneIdentity: ReadonlyMap<Element, Element>,
+): ReadonlySet<Element> {
+	const linkClones = new Set<Element>();
+	if (!captures.length) return linkClones;
+	for (const raw of captures) {
+		if ("mask" !== raw.family) continue;
+		const omitted = [...omittedSources].some(
+			(entry) => entry === raw.source || entry.contains(raw.source),
+		);
+		if (omitted) continue;
+		const linkClone = cloneIdentity.get(raw.source);
+		if (linkClone) linkClones.add(linkClone);
+	}
+	return linkClones;
+}
+
 export async function createMarkup(
 	preview: HTMLElement,
 	runtime: BrowserWechatClipboardRuntime,
@@ -276,6 +295,11 @@ export async function createMarkup(
 			taskGeometryLease,
 		);
 		throwIfBackgroundPreparationAborted(signal);
+		const inlinePseudoPaintLinkClones = pendingInlinePseudoPaintLinkClones(
+			inlinePseudoPaintCaptures,
+			omittedInlinePseudoPaintSources,
+			cloneIdentity,
+		);
 		const finalized = runWechatSyncTiming(
 			clone.ownerDocument.defaultView?.performance,
 			WECHAT_COPY_TIMING_NAMES.finalizeMarkup,
@@ -288,6 +312,7 @@ export async function createMarkup(
 					nestedListProjectionCaptures,
 					cloneIdentity,
 					hrSvgBackgroundCaptures,
+					inlinePseudoPaintLinkClones,
 				),
 		);
 		materializeHeadingAfterEmptyPseudoFlows(
@@ -476,6 +501,11 @@ export function createMarkupSynchronously(
 			runtime,
 			taskGeometryLease,
 		);
+		const inlinePseudoPaintLinkClones = pendingInlinePseudoPaintLinkClones(
+			inlinePseudoPaintCaptures,
+			omittedInlinePseudoPaintSources,
+			cloneIdentity,
+		);
 		const finalized = runWechatSyncTiming(
 			clone.ownerDocument.defaultView?.performance,
 			WECHAT_COPY_TIMING_NAMES.finalizeMarkup,
@@ -488,6 +518,7 @@ export function createMarkupSynchronously(
 					nestedListProjectionCaptures,
 					cloneIdentity,
 					hrSvgBackgroundCaptures,
+					inlinePseudoPaintLinkClones,
 				),
 		);
 		materializeHeadingAfterEmptyPseudoFlows(

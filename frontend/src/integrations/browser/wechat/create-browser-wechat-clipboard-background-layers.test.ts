@@ -121,8 +121,10 @@ describe('createBrowserWechatClipboard', () => {
     expect(style).not.toContain('background-position:0% 0%, 0% 50%');
     expect(style).not.toContain('background-size:100% 100%, 20px 20px');
     expect(style).toContain('background-color:rgb(255, 255, 255)');
-    expect(heading?.querySelector(':scope > img')?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
-    expect(heading?.querySelector(':scope > img')?.getAttribute('style')).toContain('width:20px');
+    const overlayImage = heading?.querySelector(':scope > span[aria-hidden="true"] img');
+    expect(overlayImage?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    expect(overlayImage?.getAttribute('style')).toContain('width:20px');
+    expect(overlayImage?.getAttribute('style')).not.toContain('position:absolute');
     expect(style).not.toContain(`background:${gradient}`);
     expect(style).not.toContain('url("data:image');
   });
@@ -184,7 +186,9 @@ describe('createBrowserWechatClipboard', () => {
     expect(style).toContain('background-size:100% 100%');
     expect(style).not.toContain('background-position:0% 0%, 50% 50%');
     expect(style).not.toContain('background-size:20px 20px, 100% 100%');
-    expect(heading?.querySelector(':scope > img')?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    expect(heading?.querySelector(':scope > span[aria-hidden="true"] img')?.getAttribute('src')).toMatch(
+      /^data:image\/png;base64,/
+    );
   });
 
   it('overlays pseudo-element images behind visible generated text', async () => {
@@ -236,13 +240,21 @@ describe('createBrowserWechatClipboard', () => {
     const holder = document.createElement('div');
     holder.innerHTML = await blobText(htmlBlob);
     const marker = holder.querySelector('h1 > span[aria-hidden="true"]');
-    const image = marker?.querySelector(':scope > img');
+    const carrier = marker?.querySelector(':scope > span[aria-hidden="true"]');
+    const image = carrier?.querySelector('img');
     expect(fetch).toHaveBeenCalledOnce();
     expect(marker?.textContent).toContain('NEW');
+    expect(carrier?.getAttribute('style')).toContain('display:flex');
+    expect(carrier?.getAttribute('style')).toContain('justify-content:center');
+    expect(carrier?.getAttribute('style')).toContain('align-items:center');
+    expect(carrier?.getAttribute('style')).toContain('height:20px');
+    expect(carrier?.getAttribute('style')).toContain('margin-bottom:-20px');
+    expect(carrier?.getAttribute('style')).not.toContain('line-height:0');
     expect(image?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
-    expect(image?.getAttribute('style')).toContain('position:absolute');
-    expect(image?.getAttribute('style')).toContain('z-index:-1');
-    expect(marker?.getAttribute('style')).toContain('isolation:isolate');
+    expect(image?.getAttribute('style')).toContain('width:48px');
+    expect(image?.getAttribute('style')).toContain('height:20px');
+    expect(image?.getAttribute('style')).not.toContain('position:absolute');
+    expect(image?.getAttribute('style')).not.toContain('z-index:');
   });
 
   it('does not reactivate fixed or sticky positioning for materialized backgrounds', async () => {
@@ -297,12 +309,14 @@ describe('createBrowserWechatClipboard', () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(style).not.toContain('position:fixed');
     expect(style).not.toContain('position:sticky');
-    expect(style).toContain('position:relative');
+    expect(style).not.toContain('position:absolute');
     expect(style).toContain('top:auto');
     expect(style).toContain('right:auto');
     expect(style).toContain('bottom:auto');
     expect(style).toContain('left:auto');
-    expect(heading?.querySelector(':scope > img')?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    const overlayImage = heading?.querySelector(':scope > span[aria-hidden="true"] img');
+    expect(overlayImage?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    expect(overlayImage?.getAttribute('style')).not.toContain('position:absolute');
   });
 
   it('retains safe background layers when an unsafe URL shares the stack', async () => {
@@ -401,17 +415,29 @@ describe('createBrowserWechatClipboard', () => {
     if (!htmlBlob) throw new Error('clipboard html missing');
     const holder = document.createElement('div');
     holder.innerHTML = await blobText(htmlBlob);
-    const images = [...holder.querySelectorAll('span > img')];
+    const carriers = [...holder.querySelectorAll('span > span[aria-hidden="true"]')];
+    const images = carriers.map((carrier) => carrier.querySelector('img')).filter((image): image is HTMLImageElement => Boolean(image));
     expect(fetch).toHaveBeenCalledTimes(2);
+    expect(carriers).toHaveLength(2);
     expect(images).toHaveLength(2);
-    const firstLayer = images.find((image) => image.getAttribute('style')?.includes('width:10px'));
-    const secondLayer = images.find((image) => image.getAttribute('style')?.includes('width:12px'));
-    expect(firstLayer?.getAttribute('style')).toContain('position:absolute');
-    expect(firstLayer?.getAttribute('style')).toContain('z-index:-1');
-    expect(firstLayer?.getAttribute('style')).not.toContain('display:none');
-    expect(secondLayer?.getAttribute('style')).toContain('position:absolute');
-    expect(secondLayer?.getAttribute('style')).toContain('z-index:-2');
-    expect(secondLayer?.getAttribute('style')).not.toContain('display:none');
+    // In normal-flow DOM paint order, the lower CSS background layer paints
+    // first (earlier sibling) and the top background layer paints above it.
+    expect(images[0]?.getAttribute('style')).toContain('width:12px');
+    expect(images[1]?.getAttribute('style')).toContain('width:10px');
+    expect(carriers[0]?.getAttribute('style')).toContain('justify-content:flex-end');
+    expect(carriers[0]?.getAttribute('style')).toContain('align-items:flex-end');
+    expect(carriers[0]?.getAttribute('style')).toContain('height:20px');
+    expect(carriers[0]?.getAttribute('style')).toContain('margin-bottom:-20px');
+    expect(carriers[1]?.getAttribute('style')).toContain('justify-content:flex-start');
+    expect(carriers[1]?.getAttribute('style')).toContain('align-items:flex-start');
+    expect(carriers[1]?.getAttribute('style')).toContain('height:20px');
+    expect(carriers[1]?.getAttribute('style')).toContain('margin-bottom:-20px');
+    expect(images[0]?.getAttribute('style')).not.toContain('position:absolute');
+    expect(images[0]?.getAttribute('style')).not.toContain('z-index:');
+    expect(images[0]?.getAttribute('style')).not.toContain('display:none');
+    expect(images[1]?.getAttribute('style')).not.toContain('position:absolute');
+    expect(images[1]?.getAttribute('style')).not.toContain('z-index:');
+    expect(images[1]?.getAttribute('style')).not.toContain('display:none');
   });
 
 });

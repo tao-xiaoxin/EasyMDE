@@ -1,6 +1,7 @@
 import {
 	CODE_FRAME_HEADER_CLONES,
 	EXPORT_TEXT_NORMALIZATIONS,
+	THEME_IMAGE_BACKDROP_CARRIERS,
 } from "./wechat-clone-metadata";
 import { previewMeasurementWidth } from "./wechat-preview-measurement";
 import { assertTaskCheckboxCaptionRuns } from "./wechat-task-caption";
@@ -65,6 +66,20 @@ export function connectedPlainText(
 	const detachedCodeFrameHeaders: Array<
 		Readonly<{ element: Element; parent: Node; nextSibling: ChildNode | null }>
 	> = [];
+	const detachedBackdropCarriers: Array<
+		Readonly<{ element: Element; parent: Node; nextSibling: ChildNode | null }>
+	> = [];
+	const restoreBackdropCarriers = (): void => {
+		while (detachedBackdropCarriers.length) {
+			const entry = detachedBackdropCarriers.pop();
+			if (!entry) continue;
+			if (entry.nextSibling?.parentNode === entry.parent) {
+				entry.parent.insertBefore(entry.element, entry.nextSibling);
+			} else {
+				entry.parent.appendChild(entry.element);
+			}
+		}
+	};
 	const mediaAttributeSnapshots = snapshotPlainTextMediaAttributes(root);
 	const normalizations = EXPORT_TEXT_NORMALIZATIONS.get(root) ?? new Map();
 	const restoreCodeText = (property: "original" | "encoded"): void => {
@@ -98,6 +113,18 @@ export function connectedPlainText(
 				});
 				parent.removeChild(element);
 			});
+		Array.from(root.querySelectorAll("*"))
+			.filter((element) => THEME_IMAGE_BACKDROP_CARRIERS.has(element))
+			.forEach((element) => {
+				const parent = element.parentNode;
+				if (!parent) return;
+				detachedBackdropCarriers.push({
+					element,
+					parent,
+					nextSibling: element.nextSibling,
+				});
+				parent.removeChild(element);
+			});
 		host = document.createElement("div");
 		// `innerText` uses layout only while a node is connected. Keep this host
 		// outside the viewport without using `display:none` or `visibility:hidden`,
@@ -120,6 +147,7 @@ export function connectedPlainText(
 		const connectedText = normalizedPlainText(
 			root.innerText || root.textContent || "",
 		);
+		restoreBackdropCarriers();
 		// jsdom and other non-layout DOM implementations flatten a connected
 		// clone too. When the real Preview exposes line-aware `innerText`, retain
 		// those source boundaries only in that no-layout case; the normalized
@@ -137,6 +165,7 @@ export function connectedPlainText(
 	} finally {
 		host?.remove();
 		restorePlainTextMediaAttributes(mediaAttributeSnapshots);
+		restoreBackdropCarriers();
 		detachedCodeFrameHeaders
 			.reverse()
 			.forEach(({ element, parent, nextSibling }) => {

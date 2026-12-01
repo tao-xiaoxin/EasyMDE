@@ -81,13 +81,23 @@ describe('createBrowserWechatClipboard', () => {
     expect(holder.querySelector('h1 > span[aria-hidden="true"] img')?.getAttribute('style')).not.toContain(
       'height:auto'
     );
-    const overlayStyle = holder.querySelector('h1 > img')?.getAttribute('style') ?? '';
-    expect(overlayStyle).toContain('left:0');
-    expect(overlayStyle).toContain('transform:translateY(-50%)');
-    expect(overlayStyle).toContain('z-index:-1');
-    expect(overlayStyle).not.toContain('translateX(-50%)');
-    expect(overlayStyle).not.toContain('translate(-50%,-50%)');
-    expect(holder.querySelector('h1')?.getAttribute('style')).toContain('isolation:isolate');
+    const carrier = holder.querySelector('h1 > span[aria-hidden="true"]:first-child');
+    const carrierStyle = carrier?.getAttribute('style') ?? '';
+    const overlayImage = carrier?.querySelector('img');
+    const overlayStyle = overlayImage?.getAttribute('style') ?? '';
+    expect(carrierStyle).toContain('display:flex');
+    expect(carrierStyle).toContain('justify-content:flex-start');
+    expect(carrierStyle).toContain('align-items:center');
+    expect(carrierStyle).toContain('height:40px');
+    expect(carrierStyle).toContain('margin-bottom:-40px');
+    expect(carrierStyle).toContain('overflow:visible');
+    expect(carrierStyle).not.toContain('line-height:0');
+    expect(overlayImage?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    expect(overlayStyle).toContain('width:100%');
+    expect(overlayStyle).toContain('height:100%');
+    expect(overlayStyle).not.toContain('position:absolute');
+    expect(overlayStyle).not.toContain('z-index:');
+    expect(overlayStyle).not.toContain('transform:');
     expect(html).not.toContain('background-image:url("data:');
     expect(html).not.toContain(imageUrl);
   });

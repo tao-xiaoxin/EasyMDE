@@ -766,7 +766,8 @@ retain their existing values.
 Materialize only bounded same-origin theme backgrounds as data images. Preserve
 repeating backgrounds as CSS instead of flattening them. For a non-repeating
 multi-layer background retain gradients and materialize every safe image in
-source order with its matching size, position, and isolated stacking level.
+CSS paint order (lower layers earlier in DOM, upper layers later, all preceding
+host content) with its matching size and position.
 Expand and compact `background-repeat`, `background-position`, and
 `background-size` with CSS repeated-final-layer semantics after removed layers.
 Preserve omitted/`auto` intrinsic sizing, `cover`/`contain` object-fit
@@ -823,12 +824,26 @@ transaction boundaries; DOM mutation freshness alone is insufficient.
 Textual pseudo content remains unchanged. The modern and synchronous serializers
 use the same actual-appended-layer decision.
 
-Materialized overlays sit at an isolated negative stacking level behind copied
-text. Normalize percentage positions before centered-axis composition; follow
-CSS missing-axis defaults for one-token positions and axis order for
-keyword/offset pairs. Do not reactivate fixed/sticky positioning; neutralize
-offsets inert under static positioning when creating a relative containing
-block. Preserve safe non-root decoration dimensions, positioning, flex sizing,
+Single empty-decoration theme images stay direct normal-flow `<img>` children to
+preserve intrinsic decoration footprints. Materialized overlays behind content,
+multi-layer stacks, and `cover`/`contain` layers use normal-flow `aria-hidden`
+flex backdrop carriers (`height` paired with compensating negative
+`margin-bottom`, `overflow:visible`, and negative padding-box offsets when the
+host has padding) wrapping a non-positioned slot `<span>` and static `<img>`
+with no `position:absolute`, no `z-index`, no `transform` on `<img>`, and no
+`line-height:0`, so native WeChat Paste/Save `position` stripping and `<img>`
+static-wrapping cannot displace the backdrop or inflate host height. When a
+`flex`/`inline-flex` host carries a materialized overlay, convert the outer host
+to `block`/`inline-block` and move its flex-container declarations and original
+children into a following `isolation:isolate` flex wrapper so prepended backdrop
+carriers stack behind the content row without collapsing flex-item margins or
+changing DOM paint order. Detach generated backdrop carriers during connected
+plain-text measurement and restore them before final checks so `text/plain`
+stays unchanged. Normalize percentage positions before centered-axis
+composition; follow CSS missing-axis defaults for one-token positions and axis
+order for keyword/offset pairs. Do not reactivate fixed/sticky positioning;
+neutralize stale offset declarations when a source host was `fixed`/`sticky`.
+Preserve safe non-root decoration dimensions, positioning, flex sizing,
 float, overflow, box sizing, borders, and quoted-literal pseudo-element
 decoration. Omit `attr()` and counter pseudo content. Exporter-owned
 `aria-hidden` and `leaf` markers may remain.

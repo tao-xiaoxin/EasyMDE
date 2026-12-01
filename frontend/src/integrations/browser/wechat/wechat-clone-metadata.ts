@@ -381,6 +381,7 @@ export const WECHAT_PNG_VISUAL_CLONES = new WeakMap<
 export const CODE_FRAME_PSEUDO_CLONES = new WeakSet<Element>();
 export const CODE_FRAME_HEADER_CLONES = new WeakSet<Element>();
 export const INLINE_TEXT_MARKER_CLONES = new WeakSet<Element>();
+export const GENERATED_TEXT_LEAF_WRAPPERS = new WeakSet<Element>();
 
 export function markVisualRasterizationClone(
   source: Element,

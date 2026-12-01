@@ -4,6 +4,7 @@ import {
   type ClipboardItemConstructor,
   createBrowserWechatClipboard
 } from './create-browser-wechat-clipboard';
+import { pseudoTransformCollapsesArea } from './wechat-pseudo-elements';
 
 import {
   blobText,
@@ -526,6 +527,410 @@ describe('createBrowserWechatClipboard', () => {
         delete (document as unknown as { execCommand?: unknown }).execCommand;
       }
     }
+  });
+
+  it('classifies zero-area vs non-singular CSS transforms strictly', () => {
+    for (const collapsing of [
+      'matrix(0, 0, 0, 1, 0, 0)',
+      'matrix(1, 0, 0, 0, 0, 0)',
+      'matrix(0, 0, 0, 0, 0, 0)',
+      'matrix(1, 2, 2, 4, 10, -5)',
+      'matrix(1e-16, 0, 0, 1, 0, 0)',
+      'matrix3d(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)',
+      'matrix3d(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)',
+      'scaleX(0)',
+      'scaleY(0)',
+      'scale(0)',
+      'scale(1, 0)',
+      'scale(0, 1)',
+      'scale(0%)',
+      'scale3d(0, 1, 1)',
+      'scale3d(1, 0, 1)',
+      'translateY(-50%) scaleX(0)'
+    ]) {
+      expect(pseudoTransformCollapsesArea(collapsing), collapsing).toBe(true);
+    }
+
+    for (const preserved of [
+      '',
+      'none',
+      'rotate(-24deg)',
+      'translateY(-50%)',
+      'matrix(1, 0, 0, 1, 0, -8)',
+      'matrix(0.9135, -0.4067, 0.4067, 0.9135, 0, 0)',
+      'skewX(15deg)',
+      'scale(0.5)',
+      'scale(-1, 1)',
+      'scaleZ(0)',
+      'scale3d(1, 1, 0)',
+      'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)',
+      'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1)',
+      'matrix(0, 0, 0, 1, 0)',
+      'scale(0,)',
+      'scaleX(0) bogus(1)',
+      'rotateY(90deg) scaleX(0) rotateY(-90deg)'
+    ]) {
+      expect(pseudoTransformCollapsesArea(preserved), preserved).toBe(false);
+    }
+  });
+
+  it.each([
+    ['absolute + empty + matrix(0, 0, 0, 1, 0, 0)', 'absolute', '""', 'matrix(0, 0, 0, 1, 0, 0)'],
+    ['absolute + whitespace + matrix(1, 0, 0, 0, 0, 0)', 'absolute', '" "', 'matrix(1, 0, 0, 0, 0, 0)'],
+    ['fixed + empty + scaleX(0)', 'fixed', '""', 'scaleX(0)'],
+    ['fixed + nbsp + scaleY(0)', 'fixed', '"\\a0"', 'scaleY(0)'],
+    ['absolute + empty + scale(0)', 'absolute', '""', 'scale(0)'],
+    [
+      'absolute + empty + singular matrix3d',
+      'absolute',
+      '""',
+      'matrix3d(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)'
+    ]
+  ] as const)(
+    'omits zero-area out-of-flow empty pseudo (%s) across modern and legacy sync/prepared paths',
+    async (_label, position, content, transform) => {
+      const createPreview = (): HTMLElement => {
+        const preview = document.createElement('article');
+        preview.setAttribute('data-easymde-preview-html-sink', '1');
+        preview.innerHTML = '<h1>Spring Heading</h1>';
+        Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Spring Heading' });
+        return preview;
+      };
+      const getComputedStyle = (element: Element, pseudoElement?: string): CSSStyleDeclaration => {
+        if ('H1' === element.tagName && '::after' === pseudoElement) {
+          return declaration({
+            'background-image': 'linear-gradient(90deg, rgba(152, 251, 152, 0), rgb(232, 244, 238))',
+            content,
+            display: 'block',
+            height: '28.75px',
+            left: '0px',
+            opacity: '1',
+            position,
+            top: '0px',
+            transform,
+            visibility: 'visible',
+            width: '100%'
+          });
+        }
+        if (pseudoElement) return declaration({ content: 'none' });
+        return declaration({ display: 'block', position: 'H1' === element.tagName ? 'relative' : 'static' });
+      };
+
+      class ClipboardItemStub {
+        constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+      }
+      let modernHtml = '';
+      const modern = createBrowserWechatClipboard({
+        blob: Blob,
+        clipboardItem: ClipboardItemStub,
+        document,
+        getComputedStyle,
+        getSelection: window.getSelection.bind(window),
+        pageOffset: () => ({ x: 0, y: 0 }),
+        scrollTo: vi.fn(),
+        write: async (items) => {
+          const html = (items[0] as ClipboardItemStub).payload['text/html'];
+          if (!html) throw new Error('modern HTML missing');
+          modernHtml = await blobText(html);
+        }
+      });
+      await expect(modern.copy(createPreview())).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+
+      const originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
+      let preparedLegacyHtml = '';
+      let syncFallbackHtml = '';
+      let currentTarget: 'prepared' | 'sync' = 'prepared';
+      Object.defineProperty(document, 'execCommand', {
+        configurable: true,
+        value: vi.fn(() => {
+          const captured = document.querySelector('.easymde-copy-sandbox')?.innerHTML ?? '';
+          if ('prepared' === currentTarget) preparedLegacyHtml = captured;
+          else syncFallbackHtml = captured;
+          dispatchSuccessfulLegacyCopy();
+          return true;
+        })
+      });
+      try {
+        const legacy = createBrowserWechatClipboard({
+          blob: Blob,
+          clipboardItem: null,
+          document,
+          getComputedStyle,
+          getSelection: window.getSelection.bind(window),
+          pageOffset: () => ({ x: 0, y: 0 }),
+          scrollTo: vi.fn(),
+          write: null
+        });
+        const preparedPreview = createPreview();
+        await prepareClipboard(legacy, preparedPreview);
+        await expect(legacy.copy(preparedPreview)).resolves.toEqual({ method: 'legacy', status: 'copied' });
+
+        currentTarget = 'sync';
+        class ThrowingClipboardItem {
+          constructor(_payload: Record<string, Blob | PromiseLike<Blob>>) {
+            throw new Error('forced-synchronous-fallback');
+          }
+        }
+        const syncFallback = createBrowserWechatClipboard({
+          blob: Blob,
+          clipboardItem: ThrowingClipboardItem,
+          document,
+          getComputedStyle,
+          getSelection: window.getSelection.bind(window),
+          pageOffset: () => ({ x: 0, y: 0 }),
+          scrollTo: vi.fn(),
+          write: vi.fn(async () => undefined)
+        });
+        await expect(syncFallback.copy(createPreview())).resolves.toEqual({ method: 'legacy', status: 'copied' });
+      } finally {
+        if (originalExecCommand) Object.defineProperty(document, 'execCommand', originalExecCommand);
+        else delete (document as unknown as { execCommand?: unknown }).execCommand;
+      }
+
+      expect(modernHtml).not.toContain('aria-hidden="true"');
+      expect(preparedLegacyHtml).toBe(modernHtml);
+      expect(syncFallbackHtml).toBe(modernHtml);
+    }
+  );
+
+  it('preserves non-singular transforms, normal-flow zero-scale pseudos, and textual pseudos across modern and legacy paths', async () => {
+    const createPreview = (): HTMLElement => {
+      const preview = document.createElement('article');
+      preview.setAttribute('data-easymde-preview-html-sink', '1');
+      preview.innerHTML = [
+        '<h1 id="rotate">Rotated</h1>',
+        '<h1 id="translate">Translated</h1>',
+        '<h1 id="matrix-translate">Matrix translated</h1>',
+        '<h2 id="static-zero">Static flow zero-scale</h2>',
+        '<h2 id="relative-zero">Relative flow zero-scale</h2>',
+        '<h3 id="textual-zero">Textual zero-scale</h3>'
+      ].join('');
+      Object.defineProperty(preview, 'innerText', {
+        configurable: true,
+        value: 'Rotated\nTranslated\nMatrix translated\nStatic flow zero-scale\nRelative flow zero-scale\nTextual zero-scale'
+      });
+      return preview;
+    };
+    const pseudoStyles: Record<string, Record<string, string>> = {
+      rotate: {
+        'background-color': 'rgb(16, 185, 129)',
+        content: '""',
+        display: 'block',
+        height: '12px',
+        position: 'absolute',
+        transform: 'rotate(-24deg)',
+        width: '12px'
+      },
+      translate: {
+        'background-color': 'rgb(16, 185, 129)',
+        content: '""',
+        display: 'block',
+        height: '12px',
+        position: 'absolute',
+        transform: 'translateY(-50%)',
+        width: '12px'
+      },
+      'matrix-translate': {
+        'background-color': 'rgb(16, 185, 129)',
+        content: '""',
+        display: 'block',
+        height: '12px',
+        position: 'absolute',
+        transform: 'matrix(1, 0, 0, 1, 0, -8)',
+        width: '12px'
+      },
+      'static-zero': {
+        'background-color': 'rgb(62, 161, 115)',
+        content: '""',
+        display: 'block',
+        height: '2.5px',
+        'margin-top': '8px',
+        position: 'static',
+        transform: 'scaleX(0)',
+        width: '120px'
+      },
+      'relative-zero': {
+        'background-color': 'rgb(62, 161, 115)',
+        content: '""',
+        display: 'block',
+        height: '2.5px',
+        position: 'relative',
+        transform: 'matrix(0, 0, 0, 1, 0, 0)',
+        width: '120px'
+      },
+      'textual-zero': {
+        color: 'rgb(6, 98, 30)',
+        content: '"Badge"',
+        display: 'inline-block',
+        opacity: '1',
+        position: 'absolute',
+        transform: 'scaleX(0)',
+        visibility: 'visible'
+      }
+    };
+    const getComputedStyle = (element: Element, pseudoElement?: string): CSSStyleDeclaration => {
+      if ('::after' === pseudoElement && element instanceof HTMLElement && element.id in pseudoStyles) {
+        return declaration({
+          opacity: '1',
+          visibility: 'visible',
+          ...pseudoStyles[element.id]
+        });
+      }
+      if (pseudoElement) return declaration({ content: 'none' });
+      return declaration({ display: 'block' });
+    };
+
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    let modernHtml = '';
+    const modern = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      getComputedStyle,
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        const html = (items[0] as ClipboardItemStub).payload['text/html'];
+        if (!html) throw new Error('modern HTML missing');
+        modernHtml = await blobText(html);
+      }
+    });
+    await expect(modern.copy(createPreview())).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+
+    const originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
+    let syncLegacyHtml = '';
+    class ThrowingClipboardItem {
+      constructor(_payload: Record<string, Blob | PromiseLike<Blob>>) {
+        throw new Error('forced-synchronous-fallback');
+      }
+    }
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: vi.fn(() => {
+        syncLegacyHtml = document.querySelector('.easymde-copy-sandbox')?.innerHTML ?? '';
+        dispatchSuccessfulLegacyCopy();
+        return true;
+      })
+    });
+    try {
+      const legacy = createBrowserWechatClipboard({
+        blob: Blob,
+        clipboardItem: ThrowingClipboardItem,
+        document,
+        getComputedStyle,
+        getSelection: window.getSelection.bind(window),
+        pageOffset: () => ({ x: 0, y: 0 }),
+        scrollTo: vi.fn(),
+        write: vi.fn(async () => undefined)
+      });
+      await expect(legacy.copy(createPreview())).resolves.toEqual({ method: 'legacy', status: 'copied' });
+    } finally {
+      if (originalExecCommand) Object.defineProperty(document, 'execCommand', originalExecCommand);
+      else delete (document as unknown as { execCommand?: unknown }).execCommand;
+    }
+
+    expect(syncLegacyHtml).toBe(modernHtml);
+    const holder = document.createElement('div');
+    holder.innerHTML = modernHtml;
+    const headings = Array.from(holder.querySelectorAll('h1, h2, h3'));
+    expect(headings).toHaveLength(6);
+    const expectedMarkers = [
+      { label: 'rotate', style: 'transform:rotate(-24deg)' },
+      { label: 'translate', style: 'transform:translateY(-50%)' },
+      { label: 'matrix-translate', style: 'transform:matrix(1, 0, 0, 1, 0, -8)' },
+      { label: 'static-zero', style: 'transform:scaleX(0)' },
+      { label: 'relative-zero', style: 'transform:matrix(0, 0, 0, 1, 0, 0)' },
+      { label: 'textual-zero', style: 'transform:scaleX(0)', text: 'Badge' }
+    ] as const;
+    expectedMarkers.forEach((expected, index) => {
+      const heading = headings[index];
+      expect(heading, expected.label).toBeDefined();
+      const marker = heading?.querySelector(':scope > span[aria-hidden="true"]') ?? null;
+      expect(marker, `${expected.label} pseudo marker`).not.toBeNull();
+      expect(marker?.getAttribute('style') ?? '', `${expected.label} style`).toContain(expected.style);
+      if ('text' in expected) {
+        expect(marker?.textContent).toBe(expected.text);
+      }
+    });
+  });
+
+  it('invalidates prepared pseudo freshness when transform toggles between zero-scale and non-zero-scale', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    let headingTransform = 'matrix(0, 0, 0, 1, 0, 0)';
+    let rootTransform = 'matrix(0, 0, 0, 1, 0, 0)';
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<h1>Hover wipe heading</h1>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Hover wipe heading' });
+
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      getComputedStyle: (element, pseudoElement) => {
+        if ('H1' === element.tagName && '::after' === pseudoElement) {
+          return declaration({
+            'background-color': 'rgb(232, 244, 238)',
+            content: '""',
+            display: 'block',
+            height: '28.75px',
+            position: 'absolute',
+            transform: headingTransform,
+            width: '100%'
+          });
+        }
+        if ('ARTICLE' === element.tagName && '::after' === pseudoElement) {
+          return declaration({
+            'background-color': 'rgb(200, 220, 210)',
+            content: '""',
+            display: 'block',
+            height: '8px',
+            position: 'absolute',
+            transform: rootTransform,
+            width: '40px'
+          });
+        }
+        if (pseudoElement) return declaration({ content: 'none' });
+        return declaration({ display: 'block', position: 'relative' });
+      },
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        writes.push(items);
+      }
+    });
+    const readHtml = async (index: number): Promise<string> => {
+      const html = (writes[index] as ClipboardItemStub[])[0]?.payload['text/html'];
+      if (!html) throw new Error('clipboard html missing');
+      return blobText(html);
+    };
+
+    await prepareClipboard(clipboard, preview);
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    expect(await readHtml(0)).not.toContain('aria-hidden="true"');
+
+    headingTransform = 'matrix(1, 0, 0, 1, 0, 0)';
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const expandedHeadingHtml = await readHtml(1);
+    expect(expandedHeadingHtml).toContain('aria-hidden="true"');
+    expect(expandedHeadingHtml).toContain('background-color:rgb(232, 244, 238)');
+
+    headingTransform = 'matrix(0, 0, 0, 1, 0, 0)';
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    expect(await readHtml(2)).not.toContain('aria-hidden="true"');
+
+    rootTransform = 'matrix(1, 0, 0, 1, 0, 0)';
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const expandedRootHtml = await readHtml(3);
+    expect(expandedRootHtml).toContain('aria-hidden="true"');
+    expect(expandedRootHtml).toContain('background-color:rgb(200, 220, 210)');
   });
 
 });

@@ -797,6 +797,15 @@ materialized image would otherwise start after the inherited line box and paint
 outside the pseudo's fixed geometry. Repeating raster backgrounds, gradients,
 colors, shadows, filtered SVG/remote URLs, and other CSS-only empty decorations
 still retain the whitespace carrier because they do not append an image child.
+Omit an out-of-flow (`position: absolute` or `position: fixed`) empty or
+whitespace-only pseudo-element without SVG content when its computed `transform`
+collapses painted 2D area to zero (singular 2D `matrix(...)`, zero-X/Y
+`matrix3d(...)` projection, or an explicit zero-scale function in a planar
+CSSOM transform list), because WeChat strips positioning on Save+Refresh and
+turns zero-area overlays into phantom normal-flow blocks. Preserve non-singular
+transforms, authored textual pseudos, and normal-flow (`static`/`relative`)
+pseudos whose layout box participates in Preview spacing. Pseudo `transform`
+participates in freshness across root and non-root elements.
 
 Eligible static inline pseudo paint is captured once while the existing
 asynchronous or synchronous XHTML style walk already owns the computed owner

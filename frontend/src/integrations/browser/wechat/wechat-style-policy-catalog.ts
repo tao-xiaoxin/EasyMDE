@@ -409,7 +409,7 @@ export const SIGNATURE_SVG_PROPERTIES = uniqueStyleProperties(
 
 export const SIGNATURE_ORDINARY_ROOT_PSEUDO_PROPERTIES = uniqueStyleProperties(
 	SIGNATURE_ORDINARY_ROOT_PROPERTIES,
-	["content", "width", "height", "box-sizing"],
+	["content", "width", "height", "box-sizing", "transform"],
 );
 
 export const SIGNATURE_ORDINARY_PSEUDO_PROPERTIES = uniqueStyleProperties(

@@ -1,0 +1,612 @@
+import {
+	backgroundImagePosition,
+	backgroundPositionAxis,
+} from "./wechat-background-images";
+import { WECHAT_STRUCTURE_REPLACEMENTS } from "./wechat-clone-metadata";
+import { splitCssDeclarations, splitCssList } from "./wechat-css-list";
+import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
+import {
+	formatSvgNumber,
+	parseSafeStaticHrSvg,
+	SVG_NAMESPACE,
+	type SafeStaticHrSvg,
+	type SafeStaticHrSvgNode,
+} from "./wechat-hr-svg-sanitize";
+import { finitePixelValue } from "./wechat-style-policy-content-box";
+
+export {
+	extractSingleSvgDataUrlMarkup,
+	isSafeStaticSvgColor,
+	MAX_HR_SVG_COORDINATE,
+	MAX_HR_SVG_DATA_URL_LENGTH,
+	MAX_HR_SVG_DEPTH,
+	MAX_HR_SVG_ELEMENTS,
+	MAX_HR_SVG_MARKUP_LENGTH,
+	MAX_HR_SVG_POINTS,
+	parseSafeStaticHrSvg,
+	type SafeStaticHrSvg,
+	type SafeStaticHrSvgNode,
+} from "./wechat-hr-svg-sanitize";
+
+const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+
+export const MAX_HR_SVG_TILES = 32;
+
+const MOBILE_ARTICLE_WIDTH_PX = 288;
+const DESKTOP_FALLBACK_WIDTH_PX = 655;
+
+const STRIPPED_HR_DECLARATION_PROPERTIES: ReadonlySet<string> = new Set([
+	"background",
+	"background-image",
+	"background-position",
+	"background-repeat",
+	"background-size",
+	"display",
+	"flex-direction",
+	"flex-wrap",
+	"flex-flow",
+	"justify-content",
+	"align-items",
+	"overflow",
+	"overflow-x",
+	"overflow-y",
+	"box-sizing",
+]);
+
+const HR_FRESHNESS_STYLE_PROPERTIES = [
+	"background",
+	"background-image",
+	"background-repeat",
+	"background-size",
+	"background-position",
+	"display",
+	"visibility",
+	"content-visibility",
+	"opacity",
+	"width",
+	"max-width",
+	"height",
+] as const;
+
+export type WechatHrSvgBackgroundCapture = Readonly<{
+	source: Element;
+	svg: SafeStaticHrSvg;
+	tileCount: number;
+	graphicWidth: number;
+	graphicHeight: number;
+	alignItems: "flex-start" | "center" | "flex-end";
+	justifyContent:
+		| "flex-start"
+		| "center"
+		| "flex-end"
+		| "space-between"
+		| "space-around";
+	continuousTile: boolean;
+}>;
+
+type ParsedBackgroundRepeat = Readonly<{
+	x: "repeat" | "no-repeat" | "space" | "round";
+	y: "repeat" | "no-repeat" | "space" | "round";
+}>;
+
+function parseBackgroundRepeatAxis(
+	token: string,
+): "repeat" | "no-repeat" | "space" | "round" | null {
+	const normalized = token.trim().toLowerCase();
+	if (
+		"repeat" === normalized ||
+		"no-repeat" === normalized ||
+		"space" === normalized ||
+		"round" === normalized
+	) {
+		return normalized;
+	}
+	return null;
+}
+
+function parseBackgroundRepeat(
+	computed: CSSStyleDeclaration,
+): ParsedBackgroundRepeat {
+	const raw = splitCssList(computed.getPropertyValue("background-repeat"))[0]
+		?.trim()
+		.toLowerCase();
+	if (!raw) return { x: "repeat", y: "repeat" };
+	const tokens = raw.split(/\s+/u).filter(Boolean);
+	if (1 === tokens.length) {
+		const only = tokens[0] ?? "";
+		if ("repeat-x" === only) return { x: "repeat", y: "no-repeat" };
+		if ("repeat-y" === only) return { x: "no-repeat", y: "repeat" };
+		const axis = parseBackgroundRepeatAxis(only);
+		if (axis) return { x: axis, y: axis };
+		return { x: "repeat", y: "repeat" };
+	}
+	const x = parseBackgroundRepeatAxis(tokens[0] ?? "") ?? "repeat";
+	const y = parseBackgroundRepeatAxis(tokens[1] ?? "") ?? "repeat";
+	return { x, y };
+}
+
+function parseSizeLength(token: string, basis: number): number | null {
+	const trimmed = token.trim().toLowerCase();
+	if (!trimmed || "auto" === trimmed) return null;
+	const px = finitePixelValue(trimmed);
+	if (null !== px) return px > 0 ? px : null;
+	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(trimmed);
+	if (pctMatch?.[1]) {
+		const pct = Number(pctMatch[1]);
+		if (Number.isFinite(pct) && pct > 0 && basis > 0) {
+			return (basis * pct) / 100;
+		}
+	}
+	return null;
+}
+
+function resolveTileGeometry(
+	computed: CSSStyleDeclaration,
+	svg: SafeStaticHrSvg,
+	containerWidth: number,
+	containerHeight: number,
+	repeatX: ParsedBackgroundRepeat["x"],
+): Readonly<{
+	slotWidth: number;
+	slotHeight: number;
+	graphicWidth: number;
+	graphicHeight: number;
+}> | null {
+	const vbW = svg.viewBox[2];
+	const vbH = svg.viewBox[3];
+	const aspect = vbW / vbH;
+	if (!Number.isFinite(aspect) || aspect <= 0) return null;
+
+	const rawSize =
+		splitCssList(computed.getPropertyValue("background-size"))[0]
+			?.trim()
+			.toLowerCase() ?? "";
+	const tokens = rawSize.split(/\s+/u).filter(Boolean);
+
+	let slotWidth: number;
+	let slotHeight: number;
+
+	if (
+		0 === tokens.length ||
+		("auto" === tokens[0] && (!tokens[1] || "auto" === tokens[1]))
+	) {
+		if (null !== svg.intrinsicWidth && null !== svg.intrinsicHeight) {
+			slotWidth = svg.intrinsicWidth;
+			slotHeight = svg.intrinsicHeight;
+		} else if ("no-repeat" === repeatX) {
+			const scale = Math.min(containerWidth / vbW, containerHeight / vbH);
+			slotWidth = vbW * scale;
+			slotHeight = vbH * scale;
+		} else {
+			slotHeight = containerHeight;
+			slotWidth = containerHeight * aspect;
+		}
+	} else if ("contain" === tokens[0]) {
+		const scale = Math.min(containerWidth / vbW, containerHeight / vbH);
+		slotWidth = vbW * scale;
+		slotHeight = vbH * scale;
+	} else if ("cover" === tokens[0]) {
+		const scale = Math.max(containerWidth / vbW, containerHeight / vbH);
+		slotWidth = Math.min(containerWidth, vbW * scale);
+		slotHeight = Math.min(containerHeight, vbH * scale);
+	} else {
+		const rawW = tokens[0] ?? "auto";
+		const rawH = tokens[1] ?? "auto";
+		const parsedW =
+			"auto" === rawW ? null : parseSizeLength(rawW, containerWidth);
+		const parsedH =
+			"auto" === rawH ? null : parseSizeLength(rawH, containerHeight);
+		if ("auto" !== rawW && null === parsedW) return null;
+		if ("auto" !== rawH && null === parsedH) return null;
+		if (null !== parsedW && null !== parsedH) {
+			slotWidth = parsedW;
+			slotHeight = parsedH;
+		} else if (null !== parsedW) {
+			slotWidth = parsedW;
+			slotHeight = parsedW / aspect;
+		} else if (null !== parsedH) {
+			slotHeight = parsedH;
+			slotWidth = parsedH * aspect;
+		} else {
+			slotHeight = containerHeight;
+			slotWidth = containerHeight * aspect;
+		}
+	}
+
+	if (
+		!Number.isFinite(slotWidth) ||
+		!Number.isFinite(slotHeight) ||
+		slotWidth <= 0 ||
+		slotHeight <= 0
+	) {
+		return null;
+	}
+
+	let graphicWidth: number;
+	let graphicHeight: number;
+	if ("none" === svg.preserveAspectRatio) {
+		graphicWidth = slotWidth;
+		graphicHeight = slotHeight;
+	} else {
+		const fitScale = Math.min(slotWidth / vbW, slotHeight / vbH);
+		graphicWidth = vbW * fitScale;
+		graphicHeight = vbH * fitScale;
+	}
+
+	if (
+		!Number.isFinite(graphicWidth) ||
+		!Number.isFinite(graphicHeight) ||
+		graphicWidth <= 0 ||
+		graphicHeight <= 0
+	) {
+		return null;
+	}
+
+	return { slotWidth, slotHeight, graphicWidth, graphicHeight };
+}
+
+function mapPositionAxisToFlex(
+	axisValue: string,
+	axis: "x" | "y",
+	fallback: "flex-start" | "center" | "flex-end",
+): "flex-start" | "center" | "flex-end" {
+	const mapped = backgroundPositionAxis(axisValue, axis);
+	if ("start" === mapped) return "flex-start";
+	if ("center" === mapped) return "center";
+	if ("end" === mapped) return "flex-end";
+	const pctMatch = /^(-?\d+(?:\.\d+)?)%$/u.exec(mapped.trim());
+	if (pctMatch?.[1]) {
+		const pct = Number(pctMatch[1]);
+		if (Number.isFinite(pct)) {
+			if (pct <= 33) return "flex-start";
+			if (pct >= 67) return "flex-end";
+			return "center";
+		}
+	}
+	return fallback;
+}
+
+function findMatchingUrlEnd(value: string): number {
+	let quote = "";
+	for (let index = 4; index < value.length; index += 1) {
+		const ch = value[index];
+		if ("\\" === ch && quote) {
+			index += 1;
+			continue;
+		}
+		if (quote) {
+			if (ch === quote) quote = "";
+			continue;
+		}
+		if ('"' === ch || "'" === ch) {
+			quote = ch;
+			continue;
+		}
+		if (")" === ch) return index;
+	}
+	return -1;
+}
+
+function readHrBackgroundImageValue(computed: CSSStyleDeclaration): string {
+	const backgroundImage = computed.getPropertyValue("background-image").trim();
+	if (backgroundImage && "none" !== backgroundImage.toLowerCase()) {
+		return backgroundImage;
+	}
+	const background = computed.getPropertyValue("background").trim();
+	if (
+		background &&
+		/data:image\/svg\+xml/iu.test(background) &&
+		1 === splitCssList(background).length &&
+		!/gradient\s*\(/iu.test(background)
+	) {
+		const urlStart = background.toLowerCase().indexOf("url(");
+		if (urlStart >= 0) {
+			const tail = background.slice(urlStart);
+			const endParen = findMatchingUrlEnd(tail);
+			if (endParen > 0) return tail.slice(0, endParen + 1);
+		}
+	}
+	return "";
+}
+
+export function captureWechatHrSvgBackground(
+	source: Element,
+	computed: CSSStyleDeclaration,
+	dimensionSemantics: WechatDimensionSemanticsContext | null,
+	previewRoot: HTMLElement,
+): WechatHrSvgBackgroundCapture | null {
+	if ("HR" !== source.tagName || XHTML_NAMESPACE !== source.namespaceURI) {
+		return null;
+	}
+	const display = computed.getPropertyValue("display").trim().toLowerCase();
+	const visibility = computed
+		.getPropertyValue("visibility")
+		.trim()
+		.toLowerCase();
+	const contentVisibility = computed
+		.getPropertyValue("content-visibility")
+		.trim()
+		.toLowerCase();
+	const opacity = Number.parseFloat(computed.getPropertyValue("opacity"));
+	if (
+		"none" === display ||
+		"hidden" === visibility ||
+		"collapse" === visibility ||
+		"hidden" === contentVisibility ||
+		(Number.isFinite(opacity) && opacity <= 0)
+	) {
+		return null;
+	}
+
+	const rawBgImage = readHrBackgroundImageValue(computed);
+	if (!rawBgImage || !/data:image\/svg\+xml/iu.test(rawBgImage)) {
+		return null;
+	}
+
+	const svg = parseSafeStaticHrSvg(rawBgImage, source.ownerDocument);
+	if (!svg) return null;
+
+	const rect = source.getBoundingClientRect?.();
+	const semanticComputed = dimensionSemantics?.getComputedStyle(source) ?? null;
+
+	const rawWidthToken =
+		semanticComputed?.getPropertyValue("width").trim() ||
+		computed.getPropertyValue("width").trim();
+	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(rawWidthToken);
+	const widthPercent =
+		pctMatch?.[1] && Number.isFinite(Number(pctMatch[1]))
+			? Math.min(100, Math.max(1, Number(pctMatch[1])))
+			: null;
+	const semanticWidthPx = semanticComputed
+		? finitePixelValue(semanticComputed.getPropertyValue("width"))
+		: null;
+	const computedWidthPx = finitePixelValue(computed.getPropertyValue("width"));
+	const previewRectWidth = previewRoot.getBoundingClientRect?.().width;
+	const previewBaseWidth =
+		Number.isFinite(previewRectWidth) && previewRectWidth > 0
+			? previewRectWidth
+			: DESKTOP_FALLBACK_WIDTH_PX;
+
+	const containerWidth =
+		rect && Number.isFinite(rect.width) && rect.width > 0
+			? rect.width
+			: null !== computedWidthPx && computedWidthPx > 0
+				? computedWidthPx
+				: null !== widthPercent
+					? (previewBaseWidth * widthPercent) / 100
+					: previewBaseWidth;
+
+	const computedHeightPx = finitePixelValue(
+		computed.getPropertyValue("height"),
+	);
+	const rectHeight =
+		rect && Number.isFinite(rect.height) && rect.height > 0
+			? rect.height
+			: null;
+	const containerHeight =
+		null !== computedHeightPx && computedHeightPx > 0
+			? computedHeightPx
+			: rectHeight;
+	if (null === containerHeight || containerHeight <= 0) return null;
+
+	const repeat = parseBackgroundRepeat(computed);
+	const tile = resolveTileGeometry(
+		computed,
+		svg,
+		containerWidth,
+		containerHeight,
+		repeat.x,
+	);
+	if (!tile) return null;
+
+	const estimatedMobileWidth =
+		null !== widthPercent
+			? (MOBILE_ARTICLE_WIDTH_PX * widthPercent) / 100
+			: null !== semanticWidthPx && semanticWidthPx > 0
+				? Math.min(MOBILE_ARTICLE_WIDTH_PX, semanticWidthPx)
+				: MOBILE_ARTICLE_WIDTH_PX;
+
+	const slotGap = Math.max(0, tile.slotWidth - tile.graphicWidth);
+	const isSpacedTile = slotGap > tile.graphicWidth * 0.05;
+
+	const position = backgroundImagePosition(computed, 0);
+	const alignItems = mapPositionAxisToFlex(position.y, "y", "center");
+	const positionalJustify = mapPositionAxisToFlex(
+		position.x,
+		"x",
+		"flex-start",
+	);
+
+	let tileCount: number;
+	let justifyContent: WechatHrSvgBackgroundCapture["justifyContent"];
+	let continuousTile = false;
+
+	if ("no-repeat" === repeat.x) {
+		tileCount = 1;
+		justifyContent = positionalJustify;
+	} else if ("space" === repeat.x) {
+		const desired = Math.max(1, Math.floor(containerWidth / tile.slotWidth));
+		const minTileStep =
+			tile.graphicWidth + Math.min(4, tile.graphicWidth * 0.125);
+		const mobileMax = Math.max(
+			1,
+			Math.floor(estimatedMobileWidth / Math.max(1, minTileStep)),
+		);
+		tileCount = Math.min(MAX_HR_SVG_TILES, desired, mobileMax);
+		justifyContent = tileCount > 1 ? "space-between" : "center";
+	} else if (isSpacedTile || "round" === repeat.x) {
+		const rawCount =
+			"round" === repeat.x
+				? Math.round(containerWidth / tile.slotWidth)
+				: Math.floor(containerWidth / tile.slotWidth);
+		const desired = Math.max(1, rawCount);
+		const minTileStep =
+			tile.graphicWidth + Math.min(4, tile.graphicWidth * 0.125);
+		const mobileMax = Math.max(
+			1,
+			Math.floor(estimatedMobileWidth / Math.max(1, minTileStep)),
+		);
+		tileCount = Math.min(MAX_HR_SVG_TILES, desired, mobileMax);
+		justifyContent = "space-around";
+	} else {
+		tileCount = Math.min(
+			MAX_HR_SVG_TILES,
+			Math.max(1, Math.ceil(containerWidth / tile.slotWidth)),
+		);
+		justifyContent = positionalJustify;
+		continuousTile = true;
+	}
+
+	return Object.freeze({
+		source,
+		svg,
+		tileCount,
+		graphicWidth: tile.graphicWidth,
+		graphicHeight: tile.graphicHeight,
+		alignItems,
+		justifyContent,
+		continuousTile,
+	});
+}
+
+function buildSafeSvgTileElement(
+	document: Document,
+	capture: WechatHrSvgBackgroundCapture,
+): SVGSVGElement {
+	const svgEl = document.createElementNS(SVG_NAMESPACE, "svg");
+	svgEl.setAttribute("xmlns", SVG_NAMESPACE);
+	svgEl.setAttribute(
+		"viewBox",
+		capture.svg.viewBox.map(formatSvgNumber).join(" "),
+	);
+	if (capture.svg.preserveAspectRatio) {
+		svgEl.setAttribute("preserveAspectRatio", capture.svg.preserveAspectRatio);
+	}
+	const widthStr = formatSvgNumber(capture.graphicWidth);
+	const heightStr = formatSvgNumber(capture.graphicHeight);
+	svgEl.setAttribute("width", widthStr);
+	svgEl.setAttribute("height", heightStr);
+	svgEl.setAttribute("aria-hidden", "true");
+	for (const [name, value] of capture.svg.rootAttributes) {
+		svgEl.setAttribute(name, value);
+	}
+	svgEl.setAttribute(
+		"style",
+		[
+			"display:block",
+			`width:${widthStr}px`,
+			`height:${heightStr}px`,
+			"max-width:100%",
+			capture.continuousTile ? "flex:0 0 auto" : "flex:0 1 auto",
+		].join(";"),
+	);
+
+	const appendNode = (parent: Element, node: SafeStaticHrSvgNode): void => {
+		const el = document.createElementNS(SVG_NAMESPACE, node.tag);
+		for (const [name, value] of node.attributes) {
+			el.setAttribute(name, value);
+		}
+		for (const child of node.children) {
+			appendNode(el, child);
+		}
+		parent.appendChild(el);
+	};
+
+	for (const child of capture.svg.children) {
+		appendNode(svgEl, child);
+	}
+	return svgEl;
+}
+
+function buildProjectedSectionStyle(
+	hrClone: Element,
+	capture: WechatHrSvgBackgroundCapture,
+): string {
+	const existingStyle = hrClone.getAttribute("style") ?? "";
+	const retained: string[] = [];
+	let hasExplicitMaxWidth = false;
+
+	for (const declaration of splitCssDeclarations(existingStyle)) {
+		if (STRIPPED_HR_DECLARATION_PROPERTIES.has(declaration.property)) {
+			continue;
+		}
+		if ("max-width" === declaration.property) {
+			if ("none" === declaration.value.trim().toLowerCase()) {
+				continue;
+			}
+			hasExplicitMaxWidth = true;
+		}
+		retained.push(
+			`${declaration.property}:${declaration.value}${declaration.important ? "!important" : ""}`,
+		);
+	}
+
+	if (!hasExplicitMaxWidth) {
+		retained.push("max-width:100%");
+	}
+	retained.push(
+		"display:flex",
+		"flex-direction:row",
+		"flex-wrap:nowrap",
+		`align-items:${capture.alignItems}`,
+		`justify-content:${capture.justifyContent}`,
+		"overflow:hidden",
+		"box-sizing:border-box",
+	);
+	return retained.join(";");
+}
+
+export function applyWechatHrSvgBackgroundProjections(
+	finalizedRoot: HTMLElement,
+	captures: readonly WechatHrSvgBackgroundCapture[],
+	cloneIdentity: ReadonlyMap<Element, Element>,
+): void {
+	if (!captures.length) return;
+	const document = finalizedRoot.ownerDocument;
+	for (const capture of captures) {
+		const hrClone = cloneIdentity.get(capture.source);
+		if (
+			!hrClone ||
+			!finalizedRoot.contains(hrClone) ||
+			"HR" !== hrClone.tagName ||
+			hrClone.childNodes.length > 0
+		) {
+			continue;
+		}
+		const section = document.createElement("section");
+		for (const attribute of Array.from(hrClone.attributes)) {
+			if ("style" === attribute.name.toLowerCase()) continue;
+			section.setAttribute(attribute.name, attribute.value);
+		}
+		section.setAttribute(
+			"style",
+			buildProjectedSectionStyle(hrClone, capture),
+		);
+		for (let index = 0; index < capture.tileCount; index += 1) {
+			section.appendChild(buildSafeSvgTileElement(document, capture));
+		}
+		WECHAT_STRUCTURE_REPLACEMENTS.set(hrClone, section);
+		hrClone.replaceWith(section);
+	}
+}
+
+export function hrSvgBackgroundFreshnessSignature(
+	element: Element,
+	computed: CSSStyleDeclaration,
+	dimensionSemantics: WechatDimensionSemanticsContext | null,
+): string {
+	if ("HR" !== element.tagName || XHTML_NAMESPACE !== element.namespaceURI) {
+		return "";
+	}
+	const rawBgImage = readHrBackgroundImageValue(computed);
+	if (!rawBgImage || !/data:image\/svg\+xml/iu.test(rawBgImage)) {
+		return "";
+	}
+	const semantic = dimensionSemantics?.getComputedStyle(element) ?? null;
+	const computedSignature = HR_FRESHNESS_STYLE_PROPERTIES.map(
+		(property) => `${property}=${computed.getPropertyValue(property)}`,
+	).join(";");
+	const semanticWidth = semantic?.getPropertyValue("width") ?? "";
+	const semanticMaxWidth = semantic?.getPropertyValue("max-width") ?? "";
+	return `hr-svg-bg:${computedSignature}|raw-w=${semanticWidth}|raw-mw=${semanticMaxWidth}`;
+}

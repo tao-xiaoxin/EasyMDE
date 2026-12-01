@@ -17,6 +17,10 @@ import {
 	WECHAT_PNG_VISUAL_CLONES,
 	WECHAT_STRUCTURE_REPLACEMENTS,
 } from "./wechat-clone-metadata";
+import {
+	applyWechatHrSvgBackgroundProjections,
+	type WechatHrSvgBackgroundCapture,
+} from "./wechat-hr-svg-background";
 import { normalizePortableTables } from "./wechat-list-table-layout";
 import {
 	applyNestedOrdinaryListProjection,
@@ -272,6 +276,7 @@ export function finalizeMarkup(
 	tableNativeGridPlans: readonly WechatTableNativeGridSerializationPlan[] = [],
 	nestedListProjectionCaptures: readonly WechatNestedListProjectionCapture[] = [],
 	cloneIdentity: ReadonlyMap<Element, Element> = new Map(),
+	hrSvgBackgroundCaptures: readonly WechatHrSvgBackgroundCapture[] = [],
 ): HTMLElement {
 	wrapKaTeXVisualRoots(clone);
 	const themeHeadingSuffixClones: Element[] = [];
@@ -404,6 +409,11 @@ export function finalizeMarkup(
 	if (exportTextNormalizations)
 		EXPORT_TEXT_NORMALIZATIONS.set(normalized, exportTextNormalizations);
 	assertTaskCheckboxCaptionRuns(normalized, exportTextNormalizations);
+	applyWechatHrSvgBackgroundProjections(
+		normalized,
+		hrSvgBackgroundCaptures,
+		cloneIdentity,
+	);
 	markWechatGradientDarkmodeExemptions(normalized);
 	return normalized;
 }

@@ -774,6 +774,21 @@ equivalence, numeric size tokens, four-value edge offsets, and `max-width:none`
 for fixed decoration images. Generated image dimensions must not be overwritten
 by generic responsive media rules.
 
+For a visible HTML `<hr>` whose computed background is a single safe static
+`data:image/svg+xml` URL, both asynchronous and synchronous serialization
+capture a strictly validated static geometric SVG AST (`svg`, `g`, `path`,
+`circle`, `ellipse`, `rect`, `line`, `polygon`, `polyline` only; finite bounded
+numeric attributes and safe solid colors; no scripts, event handlers, external
+references, `url()`, `foreignObject`, `use`, `image`, `style`, `text`, or
+animation) and project the finalized `<hr>` clone into a portable responsive
+`section` flexbox container (`max-width:100%`, preserved semantic margins,
+responsive width, height, and opacity, with no fixed desktop width override and
+no plain-text artifacts) holding inline `<svg>` tiles sized and distributed
+from `background-repeat`, `background-size`, and `background-position`. Unsafe,
+multi-layer, invalid, or oversized SVG data URLs fail closed and remain stripped
+to `none`. Source `<hr>` SVG background inputs participate in freshness
+signatures so style changes invalidate prepared payloads.
+
 An empty generated pseudo retains an invisible whitespace carrier only when no
 image child is actually materialized, except for the task checkbox paint path
 defined below. A safe non-repeating raster child itself keeps the pseudo clone

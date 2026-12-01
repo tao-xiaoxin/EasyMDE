@@ -11,6 +11,7 @@ import { createWechatMarkupPreparationTimings } from "./wechat-copy-timing";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import { createDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import { preparedDimensionGeometrySignature } from "./wechat-fidelity-signature";
+import type { WechatHrSvgBackgroundCapture } from "./wechat-hr-svg-background";
 import type {
 	WechatInlinePseudoPaintRawCapture,
 	WechatInlinePseudoPaintReadiness,
@@ -154,6 +155,7 @@ export async function createMarkup(
 	const cloneIdentity = new Map<Element, Element>();
 	const inlinePseudoPaintCaptures: WechatInlinePseudoPaintRawCapture[] = [];
 	const nestedListProjectionCaptures: WechatNestedListProjectionCapture[] = [];
+	const hrSvgBackgroundCaptures: WechatHrSvgBackgroundCapture[] = [];
 	const omittedInlinePseudoPaintSources = new Set<Element>();
 	let mathVectorPlan: WechatMathVectorBoundPlan | null = null;
 	const svgIntegration = createWechatSvgPortableIntegration(
@@ -209,6 +211,8 @@ export async function createMarkup(
 			quoteFlowCollector,
 			inlinePseudoPaintCaptures,
 			nestedListProjectionCaptures,
+			undefined,
+			hrSvgBackgroundCaptures,
 		);
 		markupTimings.inlineStyles.finish("success");
 		throwIfBackgroundPreparationAborted(signal);
@@ -283,6 +287,7 @@ export async function createMarkup(
 					tableNativeGridPlans,
 					nestedListProjectionCaptures,
 					cloneIdentity,
+					hrSvgBackgroundCaptures,
 				),
 		);
 		materializeHeadingAfterEmptyPseudoFlows(
@@ -374,6 +379,7 @@ export function createMarkupSynchronously(
 	const cloneIdentity = new Map<Element, Element>();
 	const inlinePseudoPaintCaptures: WechatInlinePseudoPaintRawCapture[] = [];
 	const nestedListProjectionCaptures: WechatNestedListProjectionCapture[] = [];
+	const hrSvgBackgroundCaptures: WechatHrSvgBackgroundCapture[] = [];
 	const omittedInlinePseudoPaintSources = new Set<Element>();
 	let mathVectorPlan: WechatMathVectorBoundPlan | null = null;
 	const svgIntegration = createWechatSvgPortableIntegration(
@@ -422,6 +428,8 @@ export function createMarkupSynchronously(
 				quoteFlowCollector,
 				inlinePseudoPaintCaptures,
 				nestedListProjectionCaptures,
+				undefined,
+				hrSvgBackgroundCaptures,
 			)
 		)
 			return null;
@@ -479,6 +487,7 @@ export function createMarkupSynchronously(
 					tableNativeGridPlans,
 					nestedListProjectionCaptures,
 					cloneIdentity,
+					hrSvgBackgroundCaptures,
 				),
 		);
 		materializeHeadingAfterEmptyPseudoFlows(

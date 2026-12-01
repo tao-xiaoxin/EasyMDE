@@ -385,6 +385,7 @@ export async function inlineStyles(
 		fidelity.preserveRepeatingBackground ? [] : fidelity.imageLayers,
 		fidelity.exportComputed,
 		!source.textContent?.trim() && !source.children.length,
+		source,
 	);
 }
 
@@ -524,6 +525,7 @@ export function inlineStylesSynchronously(
 		fidelity.preserveRepeatingBackground ? [] : fidelity.imageLayers,
 		fidelity.exportComputed,
 		!source.textContent?.trim() && !source.children.length,
+		source,
 	);
 	return true;
 }

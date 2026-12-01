@@ -312,10 +312,12 @@ export function registerMathCloneRole(
 export const MERMAID_SVG_ROOTS = new WeakSet<Element>();
 export const MERMAID_FOREIGN_OBJECTS = new WeakSet<Element>();
 export const THEME_IMAGE_CLONES = new WeakSet<Element>();
+export const THEME_IMAGE_BACKDROP_CARRIERS = new WeakSet<Element>();
 export type WechatThemeImageClone = Readonly<{
   owner: Element;
   layerIndex: number;
   slot: 'leading' | 'trailing';
+  carrier?: Element;
 }>;
 export const THEME_IMAGE_CLONE_OWNERS = new WeakMap<Element, WechatThemeImageClone>();
 export type WechatGeneratedPseudoClone = Readonly<{

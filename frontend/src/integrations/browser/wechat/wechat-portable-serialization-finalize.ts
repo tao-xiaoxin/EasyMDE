@@ -19,6 +19,7 @@ import {
 	WECHAT_PNG_VISUAL_CLONES,
 	WECHAT_STRUCTURE_REPLACEMENTS,
 } from "./wechat-clone-metadata";
+import { splitCssDeclarations } from "./wechat-css-list";
 import {
 	applyWechatHrSvgBackgroundProjections,
 	type WechatHrSvgBackgroundCapture,
@@ -42,6 +43,7 @@ import {
 	wrapMermaidLabelContents,
 } from "./wechat-portable-content";
 import { normalizePortableMedia } from "./wechat-portable-media";
+import { finiteCssPixelValue } from "./wechat-preview-measurement";
 import { generatedHeadingAfterContentIsEmpty } from "./wechat-pseudo-elements";
 import { replaceDeclarations } from "./wechat-style-declarations";
 import {
@@ -277,6 +279,73 @@ export function removeOmittedNodes(
 	}
 }
 
+export const MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX = 16;
+
+const PORTABLE_ROOT_PADDING_LONGHANDS = [
+	"padding-top",
+	"padding-right",
+	"padding-bottom",
+	"padding-left",
+] as const;
+
+const PORTABLE_ROOT_PADDING_PROPERTIES = new Set<string>([
+	"padding",
+	...PORTABLE_ROOT_PADDING_LONGHANDS,
+]);
+
+/**
+ * Caps excessive desktop horizontal padding on the serialized root `<section>`
+ * so wide theme side margins (such as 50px on desktop preview panes) do not
+ * crush narrow mobile WeChat Reader columns, while leaving themes at or below
+ * the cap, vertical padding, borders, backgrounds, and descendants untouched.
+ */
+export function clampPortableRootHorizontalPadding(root: HTMLElement): void {
+	const style = root.style;
+	if (!style) return;
+	const leftPixels = finiteCssPixelValue(
+		style.getPropertyValue("padding-left"),
+	);
+	const rightPixels = finiteCssPixelValue(
+		style.getPropertyValue("padding-right"),
+	);
+	const clampLeft =
+		null !== leftPixels && leftPixels > MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX;
+	const clampRight =
+		null !== rightPixels &&
+		rightPixels > MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX;
+	if (!clampLeft && !clampRight) return;
+
+	// Emit effective padding longhands in strict TRBL order while removing any
+	// competing shorthand or stale longhands so browsers and CSSOM agree.
+	const updatedPaddingDeclarations: string[] = [];
+	for (const property of PORTABLE_ROOT_PADDING_LONGHANDS) {
+		const rawValue = style.getPropertyValue(property).trim();
+		if (!rawValue) continue;
+		const clampedValue =
+			("padding-left" === property && clampLeft) ||
+			("padding-right" === property && clampRight)
+				? `${MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX}px`
+				: rawValue;
+		const important =
+			"important" === style.getPropertyPriority(property) ? "!important" : "";
+		updatedPaddingDeclarations.push(`${property}:${clampedValue}${important}`);
+	}
+	const existing = root.getAttribute("style") ?? "";
+	const retained = splitCssDeclarations(existing)
+		.filter(
+			(declaration) =>
+				!PORTABLE_ROOT_PADDING_PROPERTIES.has(declaration.property),
+		)
+		.map(
+			(declaration) =>
+				`${declaration.property}:${declaration.value}${declaration.important ? "!important" : ""}`,
+		);
+	root.setAttribute(
+		"style",
+		[...retained, ...updatedPaddingDeclarations].filter(Boolean).join(";"),
+	);
+}
+
 export function finalizeMarkup(
 	clone: HTMLElement,
 	fragmentIds: Set<string>,
@@ -308,6 +377,7 @@ export function finalizeMarkup(
 	projectCompleteTaskListStructures(normalized);
 	retainReferencedFragmentIds(normalized, fragmentIds);
 	appendDeclarations(normalized, ["max-width:100%", "margin:0 auto"]);
+	clampPortableRootHorizontalPadding(normalized);
 	normalized.querySelectorAll("img, video").forEach((element) => {
 		const generatedVisualOwner =
 			element.parentElement?.getAttribute("data-ignore-width") === "";

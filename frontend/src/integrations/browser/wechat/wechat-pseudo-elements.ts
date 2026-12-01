@@ -31,13 +31,17 @@ import {
   type HeadingEmptyPseudoFlowExpectation,
   applyHeadingAfterEmptyPseudoFlow,
   applyHeadingEmptyPseudoFlow,
+  cssBoxShadowPaintIsVisible,
   generatedHeadingAfterBorderPaintIsVisible,
   generatedHeadingAfterContentIsEmpty,
+  generatedHeadingBoxShadowPaintIsVisible,
   headingAfterEmptyPseudoFlowFor,
-  headingEmptyPseudoFlowFor
+  headingEmptyPseudoFlowFor,
+  headingEmptyPseudoPaintColorIsVisible
 } from './wechat-heading-pseudo-flow';
 import { finiteCssPixelValue } from './wechat-preview-measurement';
 import {
+  WECHAT_GRADIENT_FUNCTION,
   appendDeclarations,
   appendPortableStyleDeclaration,
   createStyleDeclarationContext,
@@ -71,8 +75,10 @@ export {
   type HeadingEmptyPseudoFlowExpectation,
   applyHeadingEmptyPseudoFlow,
   assertHeadingEmptyPseudoFlows,
+  cssBoxShadowPaintIsVisible,
   generatedHeadingAfterBorderPaintIsVisible,
   generatedHeadingAfterContentIsEmpty,
+  generatedHeadingBoxShadowPaintIsVisible,
   headingEmptyPseudoFinitePixel,
   headingEmptyPseudoFlowFor,
   headingEmptyPseudoFlowNumberMatches,
@@ -180,20 +186,84 @@ export function isCodeFramePseudo(
   );
 }
 
-export function isVisiblePaintedThemeHeadingSuffix(source: Element, computed: CSSStyleDeclaration): boolean {
+function hasVisiblePortableBackgroundPaint(
+  source: Element,
+  portableDeclarations: readonly string[],
+  imageLayers: readonly ThemeImageLayer[]
+): boolean {
+  if (imageLayers.length > 0) return true;
+  const paint = source.ownerDocument.createElement('span').style;
+  let sawBackgroundImage = false;
+  let declaredBackgroundImage = '';
+  let sawBackgroundColor = false;
+  let declaredBackgroundColor = '';
+  let declaredBackground = '';
+  portableDeclarations.forEach((declaration) => {
+    const separator = declaration.indexOf(':');
+    if (separator < 0) return;
+    const property = declaration.slice(0, separator).trim().toLowerCase();
+    if (!['background', 'background-image', 'background-color'].includes(property)) return;
+    const value = declaration
+      .slice(separator + 1)
+      .replace(/\s*!important$/iu, '')
+      .trim();
+    if ('background' === property) {
+      declaredBackground = value;
+      sawBackgroundImage = false;
+      declaredBackgroundImage = '';
+      sawBackgroundColor = false;
+      declaredBackgroundColor = '';
+    } else if ('background-image' === property) {
+      sawBackgroundImage = true;
+      declaredBackgroundImage = value;
+    } else if ('background-color' === property) {
+      sawBackgroundColor = true;
+      declaredBackgroundColor = value;
+    }
+    paint.setProperty(property, value);
+  });
+  const backgroundImage = (
+    paint.getPropertyValue('background-image') || (sawBackgroundImage ? declaredBackgroundImage : declaredBackground)
+  )
+    .trim()
+    .toLowerCase();
+  const backgroundColor = (paint.getPropertyValue('background-color') || (sawBackgroundColor ? declaredBackgroundColor : ''))
+    .trim()
+    .toLowerCase();
+  return (
+    /(?:url\(|gradient\()/u.test(backgroundImage) ||
+    WECHAT_GRADIENT_FUNCTION.test(backgroundImage) ||
+    headingEmptyPseudoPaintColorIsVisible(backgroundColor)
+  );
+}
+
+export function isVisiblePaintedThemeHeadingSuffix(
+  source: Element,
+  computed: CSSStyleDeclaration,
+  portableDeclarations?: readonly string[],
+  imageLayers?: readonly ThemeImageLayer[],
+  predicates?: WechatTreePredicateCache
+): boolean {
+  const isPrefix = source.classList.contains('prefix');
+  const isSuffix = source.classList.contains('suffix');
   if (
     'SPAN' !== source.tagName ||
-    !source.classList.contains('suffix') ||
+    (!isPrefix && !isSuffix) ||
     source.classList.length !== 1 ||
     source.childNodes.length !== 0
   )
     return false;
   const heading = source.parentElement;
-  if (!heading || !['H1', 'H2', 'H3', 'H4'].includes(heading.tagName)) return false;
+  if (
+    !heading ||
+    !['H1', 'H2', 'H3', 'H4'].includes(heading.tagName) ||
+    (predicates ? predicates.supportsSpecialLayout(heading) : supportsSpecialLayout(heading))
+  )
+    return false;
   const directElements = Array.from(heading.children);
   if (
     directElements.length !== 3 ||
-    directElements[2] !== source ||
+    directElements[isPrefix ? 0 : 2] !== source ||
     directElements.some(
       (element, index) =>
         'SPAN' !== element.tagName ||
@@ -213,18 +283,23 @@ export function isVisiblePaintedThemeHeadingSuffix(source: Element, computed: CS
   const rect = source.getBoundingClientRect();
   if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0)
     return false;
+  if (portableDeclarations) {
+    return (
+      hasVisiblePortableBackgroundPaint(source, portableDeclarations, imageLayers ?? []) ||
+      generatedHeadingAfterBorderPaintIsVisible(computed, portableDeclarations) ||
+      generatedHeadingBoxShadowPaintIsVisible(computed, portableDeclarations)
+    );
+  }
   const backgroundImage = computed.getPropertyValue('background-image').trim().toLowerCase();
   const backgroundColor = computed.getPropertyValue('background-color').trim().toLowerCase();
   const background = computed.getPropertyValue('background').trim().toLowerCase();
-  const rgbaAlpha = /^rgba\([^)]*,\s*([^,)]+)\)$/u.exec(backgroundColor)?.[1];
-  const slashAlpha = /\/\s*([^\s)]+)\s*\)$/u.exec(backgroundColor)?.[1];
-  const alpha = rgbaAlpha ?? slashAlpha;
-  const visibleBackgroundColor =
-    'transparent' !== backgroundColor && (undefined === alpha || Number.parseFloat(alpha) > 0);
   return (
     (Boolean(backgroundImage) && 'none' !== backgroundImage) ||
-    (Boolean(backgroundColor) && visibleBackgroundColor) ||
-    /(?:url\(|gradient\()/u.test(background)
+    headingEmptyPseudoPaintColorIsVisible(backgroundColor) ||
+    /(?:url\(|gradient\()/u.test(background) ||
+    WECHAT_GRADIENT_FUNCTION.test(background) ||
+    generatedHeadingAfterBorderPaintIsVisible(computed, []) ||
+    cssBoxShadowPaintIsVisible(computed.getPropertyValue('box-shadow'), computed.getPropertyValue('color'))
   );
 }
 
@@ -235,13 +310,14 @@ export function isGeneratedEmptyHeadingAfter(
   content: string,
   portableDeclarations: readonly string[],
   imageLayers: readonly ThemeImageLayer[],
-  root: boolean
+  root: boolean,
+  predicates?: WechatTreePredicateCache
 ): boolean {
   if (
     root ||
-    '::after' !== pseudo ||
+    ('::before' !== pseudo && '::after' !== pseudo) ||
     !['H1', 'H2', 'H3', 'H4'].includes(source.tagName) ||
-    source.closest('svg, math, .katex, .easymde-math-block, .easymde-math-inline') ||
+    (predicates ? predicates.supportsSpecialLayout(source) : supportsSpecialLayout(source)) ||
     !generatedHeadingAfterContentIsEmpty(content)
   )
     return false;
@@ -252,7 +328,7 @@ export function isGeneratedEmptyHeadingAfter(
   const width = finiteCssPixelValue(computed.getPropertyValue('width'));
   const height = finiteCssPixelValue(computed.getPropertyValue('height'));
   if (
-    'block' !== display ||
+    !['block', 'inline-block'].includes(display) ||
     !['static', 'relative'].includes(position) ||
     'visible' !== visibility ||
     (Number.isFinite(opacity) && opacity <= 0) ||
@@ -265,28 +341,10 @@ export function isGeneratedEmptyHeadingAfter(
   const hasPortableDeclaration = (property: string): boolean =>
     portableDeclarations.some((declaration) => declaration.startsWith(`${property}:`));
   if (!hasPortableDeclaration('width') || !hasPortableDeclaration('height')) return false;
-  if (imageLayers.length > 0) return true;
-  const paint = source.ownerDocument.createElement('span').style;
-  portableDeclarations.forEach((declaration) => {
-    const separator = declaration.indexOf(':');
-    if (separator < 0) return;
-    const property = declaration.slice(0, separator);
-    if (!['background', 'background-image', 'background-color'].includes(property)) return;
-    paint.setProperty(property, declaration.slice(separator + 1));
-  });
-  const backgroundImage = paint.getPropertyValue('background-image').trim().toLowerCase();
-  const backgroundColor = paint.getPropertyValue('background-color').trim().toLowerCase();
-  const rgbaAlpha = /^rgba\([^)]*,\s*([^,)]+)\)$/u.exec(backgroundColor)?.[1];
-  const slashAlpha = /\/\s*([^\s)]+)\s*\)$/u.exec(backgroundColor)?.[1];
-  const alpha = rgbaAlpha ?? slashAlpha;
-  const visibleBackgroundColor =
-    Boolean(backgroundColor) &&
-    'transparent' !== backgroundColor &&
-    (undefined === alpha || Number.parseFloat(alpha) > 0);
   return (
-    /(?:url\(|gradient\()/u.test(backgroundImage) ||
-    visibleBackgroundColor ||
-    generatedHeadingAfterBorderPaintIsVisible(computed, portableDeclarations)
+    hasVisiblePortableBackgroundPaint(source, portableDeclarations, imageLayers) ||
+    generatedHeadingAfterBorderPaintIsVisible(computed, portableDeclarations) ||
+    generatedHeadingBoxShadowPaintIsVisible(computed, portableDeclarations)
   );
 }
 
@@ -479,7 +537,8 @@ export function createPseudoMarker(
     textContent,
     portableDeclarations,
     imageLayers,
-    root
+    root,
+    predicates
   );
   const marker = clone.ownerDocument.createElement('span');
   marker.setAttribute('aria-hidden', 'true');

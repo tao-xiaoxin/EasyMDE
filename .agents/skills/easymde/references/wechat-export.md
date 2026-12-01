@@ -961,29 +961,37 @@ node containing one ASCII space with U+2060 so native Save retains its paint.
 Keep other marker content, ordinary whitespace, other pseudos, Source and all
 frame styles unchanged; the paint-only header still adds no plaintext character.
 The PHP-generated H1-H4 prefix/content/suffix template may preserve an empty
-painted suffix with one U+2060 Text node. Identify the complete ordered template
-in the paired Source/clone walk; require an empty Source suffix, finite positive
-geometry, its own visible computed state and background paint. Measurement-host
+painted prefix or suffix with one U+2060 Text node. Identify the complete
+ordered non-special-layout template in the paired Source/clone walk; require an
+empty Source prefix or suffix, finite positive geometry, its own visible
+computed state, and visible retained paint (background paint, a visible border
+edge with positive width, or a visible non-zero `box-shadow`). Measurement-host
 opacity does not suppress a valid candidate. After normalizing text leaves,
-append only to a marked suffix still contained in the output and still empty.
-Keep image, pseudo, authored, hidden, transparent and ordinary nodes unchanged.
-Root-scoped export Text records restore its empty original value during connected
-plaintext measurement and restore encoded values in `finally`, alongside the
-fenced-code records; this must add no plaintext character or line boundary.
-The paired pseudo serializer may apply the same transport only to a generated
-H1-H4 `::after` whose parsed content is empty or whitespace-only, whose visible
-block-flow box has positive emitted dimensions, and whose emitted CSS retains
-paint after URL filtering or materialization. Retained paint is background
-paint or at least one border edge with a visible color and positive emitted
-width; zero-alpha transparent edges supply geometry only, while nonzero-alpha
-colors count as visible paint. A shape whose every border color is transparent
-or invisible stays on the existing path. Root, special-layout, textual, hidden,
+append only to a marked prefix or suffix still contained in the output and
+still empty. Keep image, pseudo, authored, hidden, transparent and ordinary
+nodes unchanged. Both template prefix and suffix visibility participate in
+freshness. Root-scoped export Text records restore its empty original value
+during connected plaintext measurement and restore encoded values in `finally`,
+alongside the fenced-code records; this must add no plaintext character or line
+boundary.
+The paired pseudo serializer may apply the same transport to a generated
+normal-flow (`block` or `inline-block`) H1-H4 `::before` or `::after` whose
+parsed content is empty or whitespace-only, whose visible box has positive
+emitted dimensions (preserving raw positive bounded percentage `width`/`height`
+for normal-flow pseudos), and whose emitted CSS retains paint after URL
+filtering or materialization. Retained paint is background paint, at least one
+border edge with a visible color and positive emitted width (excluding explicit
+`none`/`hidden` styles), or a visible non-zero `box-shadow`; zero-alpha
+transparent edges supply geometry only, while nonzero-alpha colors count as
+visible paint. A shape whose paint is transparent, hidden, or zero-extent stays
+on the existing path. Root, special-layout, textual, hidden,
 absolute/fixed/sticky, zero-size, and unexportable pseudos remain on the
 existing path. Replace only
 the generated clone's whitespace Text (space, tab, or non-breaking space) with
 one U+2060 glyph, and register its original whitespace content and the encoded
-glyph with the same root Text owner. The heading-after visibility input
-participates in freshness without widening unrelated pseudo signatures.
+glyph with the same root Text owner. Heading `::before` and `::after`
+visibility inputs and raw normal-flow pseudo percentage dimensions participate
+in freshness without widening unrelated pseudo signatures.
 The canonical `pseudoContent()` boundary decodes CSSOM quoted strings with CSS
 character escapes before this qualification: up to six hexadecimal digits and
 one following CSS whitespace code point form one code point (`\9 ` and

@@ -35,6 +35,7 @@ import {
 	semanticMarginSource,
 	semanticMarginValueForEligibleStyle,
 	semanticPaddingValueForEligibleStyle,
+	semanticPseudoPercentageDimension,
 	transportableTransformOriginSemantics,
 } from "./wechat-style-policy-semantics";
 import {
@@ -116,6 +117,7 @@ export {
 	semanticMarginValueForEligibleStyle,
 	semanticPaddingSignature,
 	semanticPaddingValue,
+	semanticPseudoPercentageDimension,
 	semanticTransformOriginSignature,
 	signatureStyleProperties,
 	transportableTransformOriginSemantics,
@@ -695,6 +697,16 @@ export function appendPortableStyleDeclaration(
 					context.dimensionSemantics,
 				)
 			: null;
+	const semanticPseudoDimensionCandidate =
+		context.pseudoElement &&
+		!context.root &&
+		!context.specialLayout &&
+		context.semanticMarginEligible
+			? semanticPseudoPercentageDimension(
+					property,
+					context.semanticMarginComputed,
+				)
+			: null;
 	// Ordinary `transform-origin` transports the raw percentage/pixel/keyword
 	// semantics when the raw context still exposes them, so the origin stays
 	// relative to the paste target's own box instead of the source measurement
@@ -709,6 +721,7 @@ export function appendPortableStyleDeclaration(
 			? semanticCandidate
 			: (semanticPaddingCandidate ??
 				semanticMarginCandidate ??
+				semanticPseudoDimensionCandidate ??
 				(isOrdinaryDimension && semanticCandidate
 					? semanticCandidate
 					: materializedValue)));
@@ -733,7 +746,7 @@ export function appendPortableStyleDeclaration(
 			pseudoElement: context.pseudoElement,
 			pseudoElementContent,
 			root: context.root,
-			sourceValue: value,
+			sourceValue: semanticPseudoDimensionCandidate ?? value,
 			svgElement: context.svg,
 		})
 	) {

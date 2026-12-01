@@ -32,6 +32,10 @@ import {
 } from "./wechat-clone-metadata";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import {
+	captureWechatHrSvgBackground,
+	type WechatHrSvgBackgroundCapture,
+} from "./wechat-hr-svg-background";
+import {
 	captureWechatInlinePseudoPaintInput,
 	type WechatInlinePseudoPaintRawCapture,
 } from "./wechat-inline-pseudo-paint";
@@ -247,6 +251,7 @@ export async function inlineStyles(
 	inlinePseudoPaintCaptures?: WechatInlinePseudoPaintRawCapture[],
 	nestedListProjectionCaptures?: WechatNestedListProjectionCapture[],
 	predicates?: WechatTreePredicateCache,
+	hrSvgBackgroundCaptures?: WechatHrSvgBackgroundCapture[],
 ): Promise<void> {
 	throwIfBackgroundPreparationAborted(signal);
 	if (!(source instanceof Element) || !(clone instanceof Element)) return;
@@ -336,6 +341,7 @@ export async function inlineStyles(
 				inlinePseudoPaintCaptures,
 				nestedListProjectionCaptures,
 				activePredicates,
+				hrSvgBackgroundCaptures,
 			);
 		}
 	}
@@ -377,6 +383,15 @@ export async function inlineStyles(
 			{ captures: nestedListProjectionCaptures },
 		);
 	}
+	if (hrSvgBackgroundCaptures && "HR" === source.tagName) {
+		const hrSvgCapture = captureWechatHrSvgBackground(
+			source,
+			computed,
+			dimensionSemantics,
+			previewRoot,
+		);
+		if (hrSvgCapture) hrSvgBackgroundCaptures.push(hrSvgCapture);
+	}
 	throwIfBackgroundPreparationAborted(signal);
 	await yieldToBrowser?.();
 	throwIfBackgroundPreparationAborted(signal);
@@ -404,6 +419,7 @@ export function inlineStylesSynchronously(
 	inlinePseudoPaintCaptures?: WechatInlinePseudoPaintRawCapture[],
 	nestedListProjectionCaptures?: WechatNestedListProjectionCapture[],
 	predicates?: WechatTreePredicateCache,
+	hrSvgBackgroundCaptures?: WechatHrSvgBackgroundCapture[],
 ): boolean {
 	if (!(source instanceof Element) || !(clone instanceof Element)) return true;
 	const activePredicates = predicates ?? createWechatTreePredicateCache();
@@ -477,6 +493,7 @@ export function inlineStylesSynchronously(
 				inlinePseudoPaintCaptures,
 				nestedListProjectionCaptures,
 				activePredicates,
+				hrSvgBackgroundCaptures,
 			)
 		)
 			return false;
@@ -518,6 +535,15 @@ export function inlineStylesSynchronously(
 			dimensionSemantics,
 			{ captures: nestedListProjectionCaptures },
 		);
+	}
+	if (hrSvgBackgroundCaptures && "HR" === source.tagName) {
+		const hrSvgCapture = captureWechatHrSvgBackground(
+			source,
+			computed,
+			dimensionSemantics,
+			previewRoot,
+		);
+		if (hrSvgCapture) hrSvgBackgroundCaptures.push(hrSvgCapture);
 	}
 	appendThemeImages(
 		clone,

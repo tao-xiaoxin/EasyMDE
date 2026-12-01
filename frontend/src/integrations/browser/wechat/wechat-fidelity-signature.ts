@@ -14,6 +14,7 @@ import {
 } from "./wechat-clone-metadata";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import { headingAfterPseudoFlowFreshnessSignature } from "./wechat-heading-pseudo-flow";
+import { hrSvgBackgroundFreshnessSignature } from "./wechat-hr-svg-background";
 import {
 	listMarkerSignature,
 	tableHeaderPaintFreshnessSignature,
@@ -548,7 +549,15 @@ function auxiliaryFidelitySignature(
 					dimensionSemantics,
 				)
 			: "";
-	const result = `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidAdmission}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}`;
+	const hrSvgBackgroundSignature =
+		"HR" === element.tagName
+			? hrSvgBackgroundFreshnessSignature(
+					element,
+					computed ?? runtime.getComputedStyle(element),
+					dimensionSemantics,
+				)
+			: "";
+	const result = `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidAdmission}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}:${hrSvgBackgroundSignature}`;
 	if (includeContentBoxInput) {
 		const mermaidInputsOnly =
 			!contentBoxInputsOnly &&
@@ -560,7 +569,7 @@ function auxiliaryFidelitySignature(
 		if (mermaidInputsOnly !== mermaidAdmission) {
 			return {
 				layout: result,
-				contentBoxInput: `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidInputsOnly}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}`,
+				contentBoxInput: `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidInputsOnly}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}:${hrSvgBackgroundSignature}`,
 			};
 		}
 	}

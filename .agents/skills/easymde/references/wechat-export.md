@@ -58,14 +58,19 @@ activation. The static WeChat glyph retains the control's geometry while Copy
 is pending; only an unavailable capability uses native `disabled`.
 
 An article-theme, code-theme, or Custom CSS change owns cancellation of an
-active Copy. The session returns `status: cancelled` with
-`wechat-copy-cancelled`, emits an info diagnostic for the intentional
-cancellation, and emits neither a success nor a failure status. A real Adapter
-failure or residual upload remains an explicit diagnostic and side-effect
-result; cancellation does not erase it. The appearance change refreshes
-Preview only and never starts Copy automatically, so a new theme requires a
-new explicit Copy. While the new style is loading, both Copy controls remain
-focusable and expose `aria-disabled="true"` without `aria-busy`.
+active Copy and invalidation of stale Copy feedback. While Copy is in flight,
+the session returns `status: cancelled` with `wechat-copy-cancelled`, emits an
+info diagnostic for the intentional cancellation, and emits neither a success
+nor a failure status. A real Adapter failure or residual upload remains an
+explicit diagnostic and side-effect result; cancellation does not erase it. When
+an appearance change happens while idle after a previous Copy succeeded or
+failed, the editor clears stale `copied` control feedback, dismisses any stale
+`wechat-export` status notice, and cancels pending feedback reset timers without
+emitting a cancellation diagnostic or racing a subsequent explicit Copy. The
+appearance change refreshes Preview only and never starts Copy automatically, so
+a new theme requires a new explicit Copy. While the new style is loading, both
+Copy controls remain focusable and expose `aria-disabled="true"` without
+`aria-busy`.
 
 ## Activation and preparation
 

@@ -761,7 +761,13 @@ strips any zero line-height segment from the `font` shorthand and omits zero
 `line-height` declarations so Normalize-style `line-height: 0` rules do not
 trigger WeChat's `#1.3 line-height` structure warning; non-zero line heights,
 block script elements, ordinary elements, task checkbox text pseudos, SVG nodes, and native PNG
-capture remain unchanged.
+capture remain unchanged. For a task checkbox pseudo whose parsed content is a
+single checkmark/cross glyph (`✓`, `✔`, `✕`, `✖`, `✗`, `✘`), when its computed
+font stack relies on a non-system `@font-face` or non-sans-serif family that
+WeChat cannot load, portable style serialization normalizes the `font` shorthand
+family list and `font-family` to a portable system sans-serif stack while
+preserving size, weight, line-height, and already-portable system sans-serif
+declarations unchanged.
 
 For ordinary flow elements and generated pseudo-elements, map computed logical
 `text-align:start` and `text-align:end` to physical `left` or `right` using the
@@ -1146,9 +1152,11 @@ paint is admitted only when the source owner has the approved zero-border and
 zero-padding, auto-height flow, finite first/last direct child border edges,
 non-negative margins, and no inline, float, transform, clearance,
 fragmentation, authored inline text, or unsupported paint semantics; its
-source-relative offsets become one neutral wrapper gradient. Tasks, `ol`,
-counters, custom marker/image semantics, and mixed unsupported list trees stay
-on the existing path. The exporter never emits `ol > section`; projecting a
+source-relative offsets become one neutral wrapper gradient. Admission also
+covers unordered lists whose `list-style-type` is a static quoted string and
+unordered items with `list-style-type: none` whose `::before` is a proven
+visible, static inline text marker. Tasks, `ol`, counters, `list-style-image`,
+unsupported pseudos, and mixed unsupported list trees stay on the existing path. The exporter never emits `ol > section`; projecting a
 mixed list into task sections plus rebuilt ordinary list runs inside a legal
 block container remains UNVERIFIED. Never change source controls, invent platform colors or
 emoji, duplicate native list bullets, or keep an INPUT as proof of a
@@ -1257,7 +1265,8 @@ and non-horizontal writing remain unchanged. Measurement uses a temporary
 native marker probe, participates in freshness, cleans up on every exit, and
 fails explicitly when geometry is unavailable.
 An exporter-generated direct text leaf immediately following a proven visible,
-static inline `LI::before` text marker omits the internal `leaf` attribute and
+static inline `LI::before` text marker (including after that `LI` is projected
+to `section[role=listitem]`) omits the internal `leaf` attribute and
 keeps ordinary inline display. This prevents WeChat from upgrading that one
 text run to a block `SECTION`; every other generated or authored leaf retains
 the existing path. Eligibility is generation-owned and excludes tasks,

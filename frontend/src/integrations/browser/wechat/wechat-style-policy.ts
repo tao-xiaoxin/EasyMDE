@@ -46,6 +46,7 @@ import {
 import {
 	fontWithoutZeroLineHeight,
 	shouldOmitZeroLineHeight,
+	taskCheckboxPortableGlyphFont,
 } from "./wechat-task-checkbox-style";
 import type { WechatTreePredicateCache } from "./wechat-tree-predicates";
 
@@ -152,14 +153,39 @@ export function portableStyleValue(
 	computedContent = "",
 	specialLayout?: boolean,
 ): string {
-	if ("font" === property)
-		return fontWithoutZeroLineHeight(
+	if ("font" === property) {
+		const decodedPseudoContent = pseudoElement
+			? (pseudoContent(computedContent) ?? "")
+			: "";
+		const withoutZeroLineHeight = fontWithoutZeroLineHeight(
 			source,
 			value,
 			pseudoElement,
-			taskCheckboxPseudoHasTextContent(pseudoElement, computedContent),
+			"" !== decodedPseudoContent,
 			{ computed },
 		);
+		return taskCheckboxPortableGlyphFont(
+			source,
+			"font",
+			withoutZeroLineHeight,
+			pseudoElement,
+			decodedPseudoContent,
+			{ computed },
+		);
+	}
+	if ("font-family" === property) {
+		const decodedPseudoContent = pseudoElement
+			? (pseudoContent(computedContent) ?? "")
+			: "";
+		return taskCheckboxPortableGlyphFont(
+			source,
+			"font-family",
+			value,
+			pseudoElement,
+			decodedPseudoContent,
+			{ computed },
+		);
+	}
 	if (
 		"box-sizing" === property &&
 		!(specialLayout ?? supportsSpecialLayout(source)) &&

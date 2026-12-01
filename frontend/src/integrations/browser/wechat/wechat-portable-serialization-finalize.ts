@@ -197,8 +197,12 @@ export function wrapTextLeaves(root: HTMLElement): void {
 				previousSibling.parentElement === parent,
 		);
 		if (directTaskCaptionText) return;
+		const isListItemOwner =
+			"LI" === parent.tagName ||
+			("SECTION" === parent.tagName &&
+				"listitem" === parent.getAttribute("role"));
 		const inlineMarkerLeaf = Boolean(
-			"LI" === parent.tagName &&
+			isListItemOwner &&
 				parent.childNodes.length === 2 &&
 				previousSibling instanceof Element &&
 				INLINE_TEXT_MARKER_CLONES.has(previousSibling) &&

@@ -354,6 +354,12 @@ export function transparentTablePaint(computed: CSSStyleDeclaration): boolean {
   return 0 === alpha && !hasTablePaintImage(computed);
 }
 
+export function isZeroBorderSpacing(value: string): boolean {
+  const tokens = value.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  if (tokens.length < 1 || tokens.length > 2) return false;
+  return tokens.every((token) => /^0(?:\.0+)?(?:px)?$/u.test(token));
+}
+
 export function tableHeaderBackgroundMetadata(source: Element, runtime: BrowserWechatClipboardRuntime): string | null {
   if ('THEAD' !== source.tagName) return null;
   const thead = source;
@@ -369,10 +375,13 @@ export function tableHeaderBackgroundMetadata(source: Element, runtime: BrowserW
 
   const tableComputed = runtime.getComputedStyle(table);
   const theadComputed = runtime.getComputedStyle(thead);
+  const borderCollapse = tableComputed.getPropertyValue('border-collapse').trim().toLowerCase();
+  const hasZeroGap =
+    'collapse' === borderCollapse || isZeroBorderSpacing(tableComputed.getPropertyValue('border-spacing'));
   if (
     'table' !== tableComputed.getPropertyValue('display').trim().toLowerCase() ||
     'table-header-group' !== theadComputed.getPropertyValue('display').trim().toLowerCase() ||
-    '0px' !== tableComputed.getPropertyValue('border-spacing').trim().toLowerCase() ||
+    !hasZeroGap ||
     hasTablePaintImage(theadComputed)
   )
     return null;
@@ -422,7 +431,14 @@ export function tableHeaderBackgroundProjection(clone: Element): string | null {
 export function tableHeaderPaintFreshnessSignature(source: Element, runtime: BrowserWechatClipboardRuntime): string {
   if (!['TABLE', 'THEAD', 'TR', 'TH'].includes(source.tagName)) return '';
   const computed = runtime.getComputedStyle(source);
-  const properties = ['display', 'background', 'background-color', 'background-image', 'border-spacing'];
+  const properties = [
+    'display',
+    'background',
+    'background-color',
+    'background-image',
+    'border-collapse',
+    'border-spacing'
+  ];
   const attributes = ['rowspan', 'colspan']
     .map((attribute) => `${attribute}=${source.getAttribute(attribute) ?? ''}`)
     .join(';');

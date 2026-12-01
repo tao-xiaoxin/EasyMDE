@@ -1079,10 +1079,15 @@ plaintext normalization, which restores and then reinstates only that owned
 Text record. Source remains unchanged. This transport requires independent
 native Paste/Save retention verification; PRE or heading-after evidence does
 not prove this before-carrier's native behavior or cross-width fidelity.
-The exporter-owned portable root projection adds only `max-width:100%` and
-`margin:0 auto` after computed Preview styles. This root-level declaration step
-is separate from hidden-surface measurement, whose lease retains the original paper
-geometry; it does not encode a fixed MDNice spacing value.
+The exporter-owned portable root projection adds `max-width:100%` and
+`margin:0 auto` after computed Preview styles, and clamps finite positive pixel
+`padding-left` and `padding-right` values exceeding `16px` on the serialized
+root `<section>` to `16px` so wide desktop theme side padding cannot crush
+narrow mobile WeChat Reader columns; values at or below `16px`, non-pixel
+values, vertical root padding, borders, backgrounds, and descendant padding
+remain unchanged. This root-level declaration step is separate from
+hidden-surface measurement, whose lease retains the original paper geometry; it
+does not encode a fixed MDNice spacing value.
 
 ## Layout and special content
 
@@ -1279,10 +1284,14 @@ Save keeps the caption in the task item's inline formatting context. Nested
 formatting, atomic elements, authored or unregistered text, intervening nodes,
 and ambiguous ownership retain the existing text-leaf path; no other text leaf
 may use this exception.
-For an ordinary zero-spacing table, an opaque solid `THEAD` paint may be copied
-onto otherwise transparent `TH` cells because WeChat removes group background
-paint. Cell/row paint, images, gradients, alpha, row spans, contents layout, and
-math/SVG tables remain unchanged. A separate ordinary table whose Source owns
+For an ordinary table with `border-collapse: collapse` or zero
+`border-spacing` (including multi-token CSSOM values such as `0px 0px` and
+unitless zero tokens), an opaque solid `THEAD` paint may be copied onto
+otherwise transparent `TH` cells because WeChat removes group background
+paint; both `border-collapse` and `border-spacing` participate in table header
+paint freshness. Cell/row paint, images, gradients, alpha, row spans, contents
+layout, non-zero `separate` border spacing, and math/SVG tables remain
+unchanged. A separate ordinary table whose Source owns
 `separate` borders, a positive radius, and two-axis `hidden`/`clip` retains that
 collapse and clip metadata while the outer generated section remains the sole
 horizontal scroll owner.

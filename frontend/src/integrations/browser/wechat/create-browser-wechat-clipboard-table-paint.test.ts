@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBrowserWechatClipboard } from './create-browser-wechat-clipboard';
+import {
+  isZeroBorderSpacing,
+  tableHeaderBackgroundMetadata,
+  tableHeaderPaintFreshnessSignature
+} from './wechat-list-table-layout';
 
 import {
   blobText,
   declaration,
   deferred,
   installClipboardTestEnvironment,
+  mockStyleRuntime,
   prepareClipboard,
   dispatchSuccessfulLegacyCopy
 } from './wechat-clipboard-test-fixtures';
@@ -628,6 +634,200 @@ describe('createBrowserWechatClipboard', () => {
       url: imageUrl
     } as unknown as Response);
     await expect(preparation).rejects.toThrow('wechat-copy-stale');
+  });
+
+  it('accepts Chromium two-token zero border-spacing and collapsed tables in tableHeaderBackgroundMetadata while rejecting non-zero separate spacing', () => {
+    expect(isZeroBorderSpacing('0px')).toBe(true);
+    expect(isZeroBorderSpacing('0px 0px')).toBe(true);
+    expect(isZeroBorderSpacing('0')).toBe(true);
+    expect(isZeroBorderSpacing('0 0')).toBe(true);
+    expect(isZeroBorderSpacing('0px 0')).toBe(true);
+    expect(isZeroBorderSpacing('0 0px')).toBe(true);
+    expect(isZeroBorderSpacing('0.0px 0.0px')).toBe(true);
+    expect(isZeroBorderSpacing('2px')).toBe(false);
+    expect(isZeroBorderSpacing('2px 2px')).toBe(false);
+    expect(isZeroBorderSpacing('0px 2px')).toBe(false);
+    expect(isZeroBorderSpacing('')).toBe(false);
+
+    const buildTable = (): { table: HTMLTableElement; thead: HTMLTableSectionElement } => {
+      const container = document.createElement('div');
+      container.innerHTML =
+        '<table><thead><tr><th>Col A</th><th>Col B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>';
+      const table = container.querySelector('table');
+      const thead = container.querySelector('thead');
+      if (!table || !thead) throw new Error('table fixture missing');
+      return { table, thead };
+    };
+
+    const runCase = (borderCollapse: string, borderSpacing: string): string | null => {
+      const { thead } = buildTable();
+      const runtime = mockStyleRuntime((element, pseudo) => {
+        if (pseudo) return declaration({ content: 'none' });
+        if ('TABLE' === element.tagName) {
+          return declaration({
+            'border-collapse': borderCollapse,
+            'border-spacing': borderSpacing,
+            display: 'table'
+          });
+        }
+        if ('THEAD' === element.tagName) {
+          return declaration({
+            'background-color': 'rgb(255, 243, 228)',
+            'background-image': 'none',
+            display: 'table-header-group'
+          });
+        }
+        if ('TR' === element.tagName) {
+          return declaration({
+            'background-color': 'rgba(0, 0, 0, 0)',
+            'background-image': 'none',
+            display: 'table-row'
+          });
+        }
+        if ('TH' === element.tagName) {
+          return declaration({
+            'background-color': 'rgba(0, 0, 0, 0)',
+            'background-image': 'none',
+            display: 'table-cell'
+          });
+        }
+        return declaration({ display: 'table-cell' });
+      });
+      return tableHeaderBackgroundMetadata(thead, runtime);
+    };
+
+    expect(runCase('separate', '0px 0px')).toBe('rgb(255, 243, 228)');
+    expect(runCase('separate', '0')).toBe('rgb(255, 243, 228)');
+    expect(runCase('separate', '0px 0')).toBe('rgb(255, 243, 228)');
+    expect(runCase('collapse', '2px 2px')).toBe('rgb(255, 243, 228)');
+    expect(runCase('collapse', '0px 0px')).toBe('rgb(255, 243, 228)');
+    expect(runCase('separate', '2px 2px')).toBeNull();
+    expect(runCase('separate', '2px')).toBeNull();
+    expect(runCase('separate', '0px 2px')).toBeNull();
+
+    const { table } = buildTable();
+    const collapseSig = tableHeaderPaintFreshnessSignature(
+      table,
+      mockStyleRuntime(() =>
+        declaration({
+          'border-collapse': 'collapse',
+          'border-spacing': '2px 2px',
+          display: 'table'
+        })
+      )
+    );
+    const separateSig = tableHeaderPaintFreshnessSignature(
+      table,
+      mockStyleRuntime(() =>
+        declaration({
+          'border-collapse': 'separate',
+          'border-spacing': '2px 2px',
+          display: 'table'
+        })
+      )
+    );
+    expect(collapseSig).not.toBe(separateSig);
+  });
+
+  it('projects THEAD background onto transparent TH cells for Chromium collapsed tables end-to-end and invalidates when border-collapse changes', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub { constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {  }  }
+    let borderCollapse = 'collapse';
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML =
+      '<table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody><tr><td>A</td><td>1</td></tr></tbody></table>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Name\tValue\nA\t1' });
+    const styleFor = (element: Element, pseudoElement?: string): CSSStyleDeclaration => {
+      if (pseudoElement) return declaration({ content: 'none' });
+      if ('TABLE' === element.tagName) {
+        return declaration({
+          'background-color': 'rgba(0, 0, 0, 0)',
+          'background-image': 'none',
+          'border-collapse': borderCollapse,
+          'border-spacing': '2px 2px',
+          display: 'table',
+          width: '100%'
+        });
+      }
+      if ('THEAD' === element.tagName) {
+        return declaration({
+          background: 'rgb(255, 243, 228) none repeat scroll 0% 0% / auto padding-box border-box',
+          'background-color': 'rgb(255, 243, 228)',
+          'background-image': 'none',
+          display: 'table-header-group'
+        });
+      }
+      if ('TR' === element.tagName) {
+        return declaration({
+          background: 'rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box',
+          'background-color': 'rgba(0, 0, 0, 0)',
+          'background-image': 'none',
+          display: 'table-row'
+        });
+      }
+      if ('TH' === element.tagName) {
+        return declaration({
+          background: 'rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box',
+          'background-color': 'rgba(0, 0, 0, 0)',
+          'background-image': 'none',
+          'border-top-width': '1px',
+          'border-top-style': 'solid',
+          'border-top-color': 'rgb(243, 214, 179)',
+          display: 'table-cell',
+          'font-weight': '700',
+          'padding-top': '6px',
+          'padding-right': '13px',
+          'padding-bottom': '6px',
+          'padding-left': '13px'
+        });
+      }
+      if ('TD' === element.tagName) return declaration({ display: 'table-cell' });
+      return declaration({ display: 'block' });
+    };
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      getComputedStyle: styleFor,
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        writes.push(items);
+      }
+    });
+
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const firstItem = (writes[0] as ClipboardItemStub[])[0];
+    const firstHtmlBlob = firstItem?.payload['text/html'];
+    if (!firstHtmlBlob) throw new Error('collapsed table payload missing');
+    const firstHolder = document.createElement('div');
+    firstHolder.innerHTML = await blobText(firstHtmlBlob);
+    const firstHeaders = [...firstHolder.querySelectorAll('table th')];
+    expect(firstHeaders).toHaveLength(2);
+    firstHeaders.forEach((cell) => {
+      expect((cell.getAttribute('style') ?? '').replaceAll(/\s+/gu, '')).toContain(
+        'background-color:rgb(255,243,228)'
+      );
+    });
+
+    // Switching border-collapse to separate while border-spacing remains non-zero
+    // must invalidate the warm cache and stop projecting THEAD paint onto TH cells.
+    borderCollapse = 'separate';
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const secondItem = (writes[1] as ClipboardItemStub[])[0];
+    const secondHtmlBlob = secondItem?.payload['text/html'];
+    if (!secondHtmlBlob) throw new Error('separate table payload missing');
+    const secondHolder = document.createElement('div');
+    secondHolder.innerHTML = await blobText(secondHtmlBlob);
+    const secondHeaders = [...secondHolder.querySelectorAll('table th')];
+    expect(secondHeaders).toHaveLength(2);
+    secondHeaders.forEach((cell) => {
+      expect((cell.getAttribute('style') ?? '').replaceAll(/\s+/gu, '')).not.toContain(
+        'background-color:rgb(255,243,228)'
+      );
+    });
   });
 
 });

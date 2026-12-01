@@ -39,6 +39,7 @@ import {
 	semanticMarginSource,
 	semanticMarginValueForEligibleStyle,
 	semanticPaddingSignature,
+	semanticPseudoPercentageDimension,
 	semanticTransformOriginSignature,
 	signatureStyleProperties,
 	supportsSpecialLayout,
@@ -119,10 +120,17 @@ function preparedPseudoStyleAndMarginSignature(
 		pseudoBody += pseudoBody ? `;${property}=${value}` : `${property}=${value}`;
 	}
 	const signature = `${pseudoElement}:${pseudoBody}`;
+	const semanticPseudoWidth =
+		!root && marginEligible
+			? semanticPseudoPercentageDimension("width", semanticComputed)
+			: null;
+	const semanticPseudoHeight =
+		!root && marginEligible
+			? semanticPseudoPercentageDimension("height", semanticComputed)
+			: null;
+	const semanticPseudoDimensions = `${semanticPseudoWidth ? `;semantic-width=${semanticPseudoWidth}` : ""}${semanticPseudoHeight ? `;semantic-height=${semanticPseudoHeight}` : ""}`;
 	const generatedHeadingVisibility =
-		!root &&
-		"::after" === pseudoElement &&
-		["H1", "H2", "H3", "H4"].includes(element.tagName)
+		!root && ["H1", "H2", "H3", "H4"].includes(element.tagName)
 			? `;visibility=${exported.getPropertyValue("visibility")}`
 			: "";
 	let childMargin = "";
@@ -140,7 +148,7 @@ function preparedPseudoStyleAndMarginSignature(
 	return {
 		childMargin,
 		rawContent,
-		style: `${signature}${generatedHeadingVisibility}`,
+		style: `${signature}${semanticPseudoDimensions}${generatedHeadingVisibility}`,
 	};
 }
 
@@ -458,6 +466,27 @@ function inlinePseudoPaintSignature(
 	return null === raw ? "" : `${raw.family}:${raw.rawKey}`;
 }
 
+function themeHeadingTemplateEdgeVisibilitySignature(
+	element: Element,
+	runtime: BrowserWechatClipboardRuntime,
+	computed?: CSSStyleDeclaration,
+): string {
+	if (
+		"SPAN" !== element.tagName ||
+		1 !== element.classList.length ||
+		(!element.classList.contains("prefix") &&
+			!element.classList.contains("suffix"))
+	) {
+		return "";
+	}
+	const parent = element.parentElement;
+	if (!parent || !["H1", "H2", "H3", "H4"].includes(parent.tagName)) {
+		return "";
+	}
+	const style = computed ?? runtime.getComputedStyle(element);
+	return `heading-edge-visibility=${style.getPropertyValue("visibility")}`;
+}
+
 function auxiliaryFidelitySignature(
 	element: Element,
 	runtime: BrowserWechatClipboardRuntime,
@@ -548,7 +577,9 @@ function auxiliaryFidelitySignature(
 					dimensionSemantics,
 				)
 			: "";
-	const result = `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidAdmission}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}`;
+	const headingTemplateEdgeVisibility =
+		themeHeadingTemplateEdgeVisibilitySignature(element, runtime, computed);
+	const result = `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidAdmission}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}:${headingTemplateEdgeVisibility}`;
 	if (includeContentBoxInput) {
 		const mermaidInputsOnly =
 			!contentBoxInputsOnly &&
@@ -560,7 +591,7 @@ function auxiliaryFidelitySignature(
 		if (mermaidInputsOnly !== mermaidAdmission) {
 			return {
 				layout: result,
-				contentBoxInput: `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidInputsOnly}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}`,
+				contentBoxInput: `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidInputsOnly}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}:${headingTemplateEdgeVisibility}`,
 			};
 		}
 	}

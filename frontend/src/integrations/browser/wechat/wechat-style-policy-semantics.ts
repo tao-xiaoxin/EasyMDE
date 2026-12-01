@@ -86,6 +86,25 @@ export function semanticMarginValueForEligibleStyle(
 	return semantic;
 }
 
+/**
+ * Returns a positive bounded percentage width/height from the raw semantic
+ * mirror for a normal-flow pseudo-element so responsive percentage bars
+ * (such as `width: 90%`) are preserved instead of being frozen to desktop
+ * pixels or dropped by the fixed-pixel pseudo dimension cap.
+ */
+export function semanticPseudoPercentageDimension(
+	property: string,
+	semanticStyle: CSSStyleDeclaration | null,
+): string | null {
+	if ("width" !== property && "height" !== property) return null;
+	const semantic = semanticStyle?.getPropertyValue(property).trim();
+	if (!semantic || !CSS_PERCENTAGE_TOKEN.test(semantic)) return null;
+	const parsed = Number.parseFloat(semantic.slice(0, -1));
+	return Number.isFinite(parsed) && parsed > 0 && parsed <= 100
+		? semantic
+		: null;
+}
+
 export function semanticMarginValue(
 	property: string,
 	source: Element,

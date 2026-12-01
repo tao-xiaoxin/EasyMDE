@@ -200,7 +200,15 @@ function applyNodeFidelity(
 			predicates,
 		);
 	}
-	if (isVisiblePaintedThemeHeadingSuffix(source, computed)) {
+	if (
+		isVisiblePaintedThemeHeadingSuffix(
+			source,
+			computed,
+			portableDeclarations,
+			imageLayers,
+			predicates,
+		)
+	) {
 		THEME_HEADING_SUFFIX_CLONES.add(clone);
 	}
 	if (predicates.isKaTeXVisualNode(source)) {

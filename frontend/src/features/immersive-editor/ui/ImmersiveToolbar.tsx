@@ -39,7 +39,6 @@ export function ImmersiveToolbar({
   styleControls,
   toolbar,
   wechatCopyStatus,
-  wechatCopied,
   onCopyWechat,
   onExit,
   onHistory,
@@ -54,7 +53,6 @@ export function ImmersiveToolbar({
   styleControls: ReactNode;
   toolbar: ReactNode;
   wechatCopyStatus: WechatCopyStatusStore;
-  wechatCopied: boolean;
   onCopyWechat: () => void;
   onExit: () => void;
   onHistory: () => void;
@@ -63,6 +61,7 @@ export function ImmersiveToolbar({
   onTable: () => void;
 }>) {
   const {
+    copied: wechatCopied,
     pending: wechatCopyPending,
     unavailable: wechatCopyUnavailable
   } = useWechatCopyStatus(wechatCopyStatus);

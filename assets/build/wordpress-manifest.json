@@ -3,8 +3,8 @@
   "entries": {
     "frontend/src/entrypoints/admin-editor.tsx": {
       "handle": "easymde-admin-editor-toolbar",
-      "file": "assets/admin-editor-CSDP17lg.js",
-      "asset": "assets/admin-editor-CSDP17lg.asset.php",
+      "file": "assets/admin-editor-Ci28VDE7.js",
+      "asset": "assets/admin-editor-Ci28VDE7.asset.php",
       "moduleFormat": "esm",
       "dependencies": [
         "wp-api-fetch",

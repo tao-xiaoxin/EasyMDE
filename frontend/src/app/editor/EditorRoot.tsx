@@ -99,15 +99,6 @@ export function EditorRoot(props: EditorRootProps) {
   const wechatCopyPendingRef = useRef(false);
   const wechatCopySequenceRef = useRef(0);
 
-  const cancelWechatCopyForThemeChange = useCallback(() => {
-    const hadPendingCopy = wechatCopyPendingRef.current;
-    wechatSessionRef.current?.cancelPending('theme-change');
-    if (!hadPendingCopy) return;
-    wechatCopySequenceRef.current += 1;
-    wechatCopyPendingRef.current = false;
-    wechatCopyStatus.setPending(false);
-  }, [wechatCopyStatus]);
-
   const contextMenuReadinessListenersRef = useRef(new Set<() => void>());
   const subscribeContextMenuReadiness = useCallback(
     (listener: () => void): (() => void) => {
@@ -187,6 +178,21 @@ export function EditorRoot(props: EditorRootProps) {
     visualEditorRuntimeRef,
     visualPreviewEditingRef
   });
+
+  const cancelWechatCopyForThemeChange = useCallback(() => {
+    const hadPendingCopy = wechatCopyPendingRef.current;
+    wechatSessionRef.current?.cancelPending('theme-change');
+    wechatCopyStatus.clearCopied();
+    session.setEditorStatusState((currentState) =>
+      'wechat-export' === currentState.status?.id
+        ? { focused: false, status: null }
+        : currentState
+    );
+    if (!hadPendingCopy) return;
+    wechatCopySequenceRef.current += 1;
+    wechatCopyPendingRef.current = false;
+    wechatCopyStatus.setPending(false);
+  }, [session.setEditorStatusState, wechatCopyStatus]);
 
   const visual = useEditorVisualPreviewBridge({
     cancelVisualUnlockPreparationRef,

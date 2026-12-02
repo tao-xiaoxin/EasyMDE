@@ -6,6 +6,7 @@ import {
 } from "vitest";
 
 import { createBrowserWechatClipboard } from "./create-browser-wechat-clipboard";
+import { resolveAdjoiningAfterMargin } from "./wechat-heading-after-layout-analysis";
 import {
 	blobText,
 	declaration,
@@ -27,6 +28,37 @@ import {
 
 describe("WeChat heading-after ancestor layout", () => {
 	installClipboardTestEnvironment();
+
+	it.each([
+		["<p><a>Link</a></p>", "A", "inline", 17.6],
+		["<p><em>Emphasis</em></p>", "EM", "inline", 17.6],
+		["<p><code>Code</code></p>", "CODE", "inline", 17.6],
+		["<ul><li><input type='checkbox'> Task</li></ul>", "INPUT", "inline-block", 16],
+	] as const)("ends the adjoining margin walk at the leading inline box in %s", (markup, tag, display, expected) => {
+		const parent = document.createElement("article");
+		parent.innerHTML = `<h2>Heading</h2>${markup}`;
+		const heading = parent.querySelector("h2") as HTMLElement;
+		const inline = parent.querySelector(tag) as HTMLElement;
+		const inlineBoxes = vi.spyOn(inline, "getClientRects");
+		inlineBoxes.mockReturnValue([new DOMRect(0, 0, 12, 16)] as unknown as DOMRectList);
+		let position = "static";
+		const computed = (element: Element, pseudo?: string | null) => {
+			if (pseudo) return declaration({ content: "none" });
+			if (element === inline) return declaration({ display, position });
+			if (element.tagName === "LI") return declaration({ display: "list-item", "margin-top": "8px" });
+			return declaration({ display: "block", "margin-top": `${expected}px` });
+		};
+		try {
+			expect(resolveAdjoiningAfterMargin(heading, computed)).toBe(expected);
+			position = "absolute";
+			expect(resolveAdjoiningAfterMargin(heading, computed)).toBeNull();
+			position = "static";
+			inlineBoxes.mockReturnValue([new DOMRect(0, 0, 0, 16)] as unknown as DOMRectList);
+			expect(resolveAdjoiningAfterMargin(heading, computed)).toBeNull();
+		} finally {
+			inlineBoxes.mockRestore();
+		}
+	});
 
 	it.each([
 		{ name: "inconsistent top", styles: { top: "0px" } },

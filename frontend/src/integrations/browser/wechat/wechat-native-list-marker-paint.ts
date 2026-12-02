@@ -85,13 +85,23 @@ export function nativeListMarkerPaintSignature(
 		.join(";");
 }
 
+export function transferNativeListMarkerPaint(
+	clone: Element,
+	replacement: Element,
+): void {
+	const deltas = nativeMarkerPaint.get(clone);
+	if (deltas) nativeMarkerPaint.set(replacement, deltas);
+}
+
 export function applyNativeListMarkerPaint(root: HTMLElement): void {
-	for (const item of root.querySelectorAll<HTMLLIElement>("ol > li, ul > li")) {
+	for (const item of root.querySelectorAll(
+		"ol > li, ul > li, section[role=listitem]",
+	)) {
 		const deltas = nativeMarkerPaint.get(item);
 		if (!deltas) continue;
-		// A native marker inherits from its LI when theme CSS is absent. Preserve
-		// the LI's original text inheritance on direct children (including the
-		// serializer's already wrapped bare text), but keep explicit child paint.
+		// A native marker inherits from its list-item box without theme CSS.
+		// Preserve original text inheritance on direct children, including the
+		// serializer's already wrapped bare text, while keeping explicit paint.
 		for (const child of item.children) {
 			if (!(child instanceof HTMLElement || child instanceof SVGElement))
 				continue;

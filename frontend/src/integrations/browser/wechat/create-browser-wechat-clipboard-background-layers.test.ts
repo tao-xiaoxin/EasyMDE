@@ -843,4 +843,218 @@ describe('createBrowserWechatClipboard', () => {
     expect(carrierStyle).toContain('margin-bottom:-80px');
   });
 
+  it('uses <span> for display:flex phrasing hosts (fullstack-blue h3 and p > span) while keeping <section> for flow hosts', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML =
+      '<h3 class="fullstack-h3"><span class="content">Fullstack Blue H3</span></h3>' +
+      '<p class="para-host"><span class="flex-in-p">Flex inside paragraph</span></p>' +
+      '<div class="flow-flex-host"><p>Block child</p></div>';
+    Object.defineProperty(preview, 'innerText', {
+      configurable: true,
+      value: 'Fullstack Blue H3\nFlex inside paragraph\nBlock child'
+    });
+    const imageUrl = new URL('/assets/images/fullstack-blue-h3.png', document.baseURI).href;
+    const fetch = vi.fn(
+      async () =>
+        ({ ok: true, blob: async () => new window.Blob(['theme image'], { type: 'image/png' }) }) as unknown as Response
+    );
+    const clipboard = createBrowserWechatClipboard({
+      blob: window.Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle: (element, pseudoElement) => {
+        if (
+          !pseudoElement &&
+          (element.classList.contains('fullstack-h3') ||
+            element.classList.contains('flex-in-p') ||
+            element.classList.contains('flow-flex-host'))
+        ) {
+          return declaration({
+            display: 'flex',
+            'justify-content': 'center',
+            height: '38px',
+            'background-image': `url("${imageUrl}")`,
+            'background-position': 'center',
+            'background-repeat': 'no-repeat',
+            'background-size': '30px 30px'
+          });
+        }
+        return computedStyle(element, pseudoElement);
+      },
+      getSelection: window.getSelection.bind(window),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        writes.push(items);
+      },
+      pageOffset: () => ({ x: 0, y: 0 })
+    });
+
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const item = (writes[0] as ClipboardItemStub[])[0];
+    const htmlBlob = item?.payload['text/html'];
+    if (!htmlBlob) throw new Error('clipboard html missing');
+    const serializedHtml = await blobText(htmlBlob);
+    const holder = document.createElement('div');
+    holder.innerHTML = serializedHtml;
+
+    const rootSection = holder.firstElementChild;
+    const heading = rootSection?.children[0];
+    const paragraph = rootSection?.children[1];
+    const flowHost = rootSection?.children[2];
+
+    expect(heading?.tagName).toBe('H3');
+    expect(heading?.querySelector('section')).toBeNull();
+    expect(heading?.children[0]?.getAttribute('aria-hidden')).toBe('true');
+    expect(heading?.children[1]?.tagName).toBe('SPAN');
+    expect(heading?.children[1]?.textContent).toBe('Fullstack Blue H3');
+
+    expect(paragraph?.tagName).toBe('P');
+    expect(paragraph?.querySelector('section')).toBeNull();
+    const flexSpanInP = paragraph?.firstElementChild;
+    expect(flexSpanInP?.tagName).toBe('SPAN');
+    expect(flexSpanInP?.children[0]?.getAttribute('aria-hidden')).toBe('true');
+    expect(flexSpanInP?.children[1]?.tagName).toBe('SPAN');
+    expect(flexSpanInP?.children[1]?.textContent).toBe('Flex inside paragraph');
+    // Confirm HTML5 innerHTML reparse did not split or implicitly close <p>.
+    expect(rootSection?.querySelectorAll(':scope > p')).toHaveLength(1);
+    expect(paragraph?.textContent).toBe('Flex inside paragraph');
+
+    expect(flowHost?.tagName).toBe('SECTION');
+    expect(flowHost?.children[0]?.getAttribute('aria-hidden')).toBe('true');
+    expect(flowHost?.children[1]?.tagName).toBe('SECTION');
+    expect(flowHost?.children[1]?.querySelector('p')?.textContent).toBe('Block child');
+  });
+
+  it('serializes a task checkbox caption with a multi-layer backdrop pseudo-element without missing-record errors', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML =
+      '<ul class="task-list"><li class="task-list-item"><p><input class="easymde-task-checkbox" type="checkbox"> <strong class="layered-badge">Task caption</strong></p></li></ul>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Task caption' });
+    const layerA = new URL('/assets/images/cupid-busy-heart.png', document.baseURI).href;
+    const layerB = new URL('/assets/images/fullstack-blue-h3.png', document.baseURI).href;
+    const fetch = vi.fn(
+      async (input: RequestInfo | URL) =>
+        ({
+          ok: true,
+          blob: async () => new window.Blob([String(input)], { type: 'image/png' })
+        }) as unknown as Response
+    );
+    const originalRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect');
+    const originalRangeClientRects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: function (this: HTMLElement): DOMRect {
+        if (this.matches('input.easymde-task-checkbox')) {
+          return { bottom: 112, height: 12, left: 100, right: 112, top: 100, width: 12, x: 100, y: 100 } as DOMRect;
+        }
+        if (this.matches('article, ul.task-list')) {
+          return { bottom: 140, height: 40, left: 0, right: 400, top: 0, width: 400, x: 0, y: 0 } as DOMRect;
+        }
+        if (this.matches('li.task-list-item, p')) {
+          return { bottom: 130, height: 30, left: 100, right: 400, top: 100, width: 300, x: 100, y: 100 } as DOMRect;
+        }
+        return (
+          originalRect?.value?.call(this) ??
+          ({ bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0, x: 0, y: 0 } as DOMRect)
+        );
+      }
+    });
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      configurable: true,
+      value: function (this: Range): DOMRect[] {
+        const value = this.startContainer.nodeValue?.slice(this.startOffset, this.endOffset) ?? '';
+        const width = value.trim() ? 64 : 0;
+        return [{ bottom: 122, height: 16, left: 112, right: 112 + width, top: 102, width, x: 112, y: 102 } as DOMRect];
+      }
+    });
+    try {
+      const clipboard = createBrowserWechatClipboard({
+        blob: window.Blob,
+        clipboardItem: ClipboardItemStub,
+        document,
+        fetch,
+        getComputedStyle: (element, pseudoElement) => {
+          if ('INPUT' === element.tagName && pseudoElement) return declaration({ content: 'none' });
+          if ('INPUT' === element.tagName) {
+            return declaration({
+              appearance: 'none',
+              display: 'block',
+              height: '12px',
+              position: 'absolute',
+              width: '12px'
+            });
+          }
+          if (element.classList.contains('layered-badge') && '::before' === pseudoElement) {
+            return declaration({
+              content: '""',
+              display: 'inline-block',
+              position: 'static',
+              'white-space': 'normal',
+              width: '20px',
+              height: '20px',
+              'background-image': `url("${layerA}"), url("${layerB}")`,
+              'background-position': 'left top, right bottom',
+              'background-repeat': 'no-repeat, no-repeat',
+              'background-size': '10px 10px, 12px 12px'
+            });
+          }
+          if (pseudoElement) return computedStyle(element, pseudoElement);
+          if ('ARTICLE' === element.tagName) {
+            return declaration({
+              'border-bottom-width': '0px',
+              'border-left-width': '0px',
+              'border-right-width': '0px',
+              'border-top-width': '0px',
+              'box-sizing': 'content-box',
+              display: 'block',
+              'padding-bottom': '0px',
+              'padding-left': '0px',
+              'padding-right': '0px',
+              'padding-top': '0px',
+              'white-space': 'normal'
+            });
+          }
+          if (['SPAN', 'STRONG'].includes(element.tagName)) {
+            return declaration({ display: 'inline', 'white-space': 'normal' });
+          }
+          return declaration({ display: 'block', 'white-space': 'normal' });
+        },
+        getSelection: window.getSelection.bind(window),
+        scrollTo: vi.fn(),
+        write: async (items) => {
+          writes.push(items);
+        },
+        pageOffset: () => ({ x: 0, y: 0 })
+      });
+
+      await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+      const item = (writes[0] as ClipboardItemStub[])[0];
+      const htmlBlob = item?.payload['text/html'];
+      if (!htmlBlob) throw new Error('clipboard html missing');
+      const holder = document.createElement('div');
+      holder.innerHTML = await blobText(htmlBlob);
+      const strong = holder.querySelector('strong');
+      const images = Array.from(strong?.querySelectorAll('span[aria-hidden="true"] span[aria-hidden="true"] img') ?? []);
+      expect(strong?.textContent).toContain('Task caption');
+      expect(images).toHaveLength(2);
+      expect(images.every((img) => (img.getAttribute('src') ?? '').startsWith('data:image/png;base64,'))).toBe(true);
+    } finally {
+      if (originalRect) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', originalRect);
+      else delete (HTMLElement.prototype as unknown as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      if (originalRangeClientRects) Object.defineProperty(Range.prototype, 'getClientRects', originalRangeClientRects);
+      else delete (Range.prototype as unknown as { getClientRects?: unknown }).getClientRects;
+    }
+  });
+
 });

@@ -432,6 +432,23 @@ const FLEX_CONTAINER_STYLE_PROPERTIES = new Set([
   'column-gap',
   'row-gap'
 ]);
+const FLOW_OVERLAY_WRAPPER_HOSTS = new Set([
+  'DIV',
+  'SECTION',
+  'ARTICLE',
+  'ASIDE',
+  'MAIN',
+  'HEADER',
+  'FOOTER',
+  'NAV',
+  'BLOCKQUOTE',
+  'LI',
+  'TD',
+  'TH',
+  'DD',
+  'FIGURE',
+  'FIGCAPTION'
+]);
 
 function formatOverlayPx(value: number): string {
   const rounded = Math.round(value * 10_000) / 10_000;
@@ -528,9 +545,14 @@ function prepareNormalFlowOverlayHost(clone: Element, computed: CSSStyleDeclarat
   // Moving the original flex children into a dedicated inner flex wrapper
   // preserves row alignment and non-collapsing margins while letting zero-height
   // normal-flow backdrop carriers stack behind the content row. Use `<section>`
-  // for block-level `display:flex` hosts (except `<p>`, which auto-closes on
-  // `<section>` in HTML5 parsing) so block children are not nested inside `<span>`.
-  const wrapperTag = 'inline-flex' === display || 'P' === clone.tagName ? 'span' : 'section';
+  // only for flow-container `display:flex` hosts outside `<p>` and heading
+  // (`h1`–`h6`) phrasing scopes so block children are not nested inside `<span>`
+  // and phrasing hosts (such as `<h3>` or `<p><span>`) never emit `<section>`.
+  const canWrapInSection =
+    'flex' === display &&
+    FLOW_OVERLAY_WRAPPER_HOSTS.has(clone.tagName.toUpperCase()) &&
+    !clone.closest('p, h1, h2, h3, h4, h5, h6');
+  const wrapperTag = canWrapInSection ? 'section' : 'span';
   const contentWrapper = clone.ownerDocument.createElement(wrapperTag);
   const wrapperDeclarations = [
     'display:flex',
@@ -734,7 +756,6 @@ function createNormalFlowBackdropCarrier(
         'pointer-events:none'
       ].join(';')
     );
-    THEME_IMAGE_CLONES.add(layerBox);
     layerBox.appendChild(slot);
     carrier.appendChild(layerBox);
   });

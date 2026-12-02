@@ -233,6 +233,7 @@ function ordinaryBlockShell(
 }
 
 export function mathCloneRole(source: Element): WechatMathCloneRoleName | null {
+  if (!source.hasAttribute('class')) return null;
   return source.classList.contains('easymde-math-block')
     ? 'block'
     : source.classList.contains('katex-display')

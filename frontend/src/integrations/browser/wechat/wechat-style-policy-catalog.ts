@@ -400,10 +400,42 @@ export const SIGNATURE_SPECIAL_PROPERTIES = uniqueStyleProperties(
 	["direction"],
 );
 
+export const SVG_GEOMETRY_LAYOUT_PROPERTIES = [
+	"display",
+	...SEMANTIC_MARGIN_PROPERTIES,
+	"opacity",
+	"color",
+	"transform",
+	"transform-origin",
+	"overflow",
+	"overflow-x",
+	"overflow-y",
+] as const;
+
+export const SVG_GEOMETRY_STYLE_PROPERTIES = uniqueStyleProperties(
+	SVG_GEOMETRY_LAYOUT_PROPERTIES,
+	SVG_STYLE_PROPERTIES,
+);
+
+export const SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES =
+	SVG_GEOMETRY_STYLE_PROPERTIES.filter(
+		(property) => "stop-color" !== property && "stop-opacity" !== property,
+	);
+
 export const SIGNATURE_SVG_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	SVG_STYLE_PROPERTIES,
 	SPECIAL_LAYOUT_PROPERTIES,
+	["direction"],
+);
+
+export const SIGNATURE_SVG_GEOMETRY_PROPERTIES = uniqueStyleProperties(
+	SVG_GEOMETRY_STYLE_PROPERTIES,
+	["direction"],
+);
+
+export const SIGNATURE_SVG_GEOMETRY_NON_STOP_PROPERTIES = uniqueStyleProperties(
+	SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES,
 	["direction"],
 );
 

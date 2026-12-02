@@ -14,6 +14,8 @@ import {
 	SAFE_DISPLAY_VALUES,
 	SEMANTIC_MARGIN_PROPERTIES,
 	SPECIAL_LAYOUT_PROPERTIES,
+	SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES,
+	SVG_GEOMETRY_STYLE_PROPERTIES,
 	SVG_STYLE_PROPERTIES,
 	TASK_LIST_CHECKBOX_STYLE_PROPERTIES,
 	TRANSIENT_ATTRIBUTE,
@@ -48,7 +50,10 @@ import {
 	shouldOmitZeroLineHeight,
 	taskCheckboxPortableGlyphFont,
 } from "./wechat-task-checkbox-style";
-import type { WechatTreePredicateCache } from "./wechat-tree-predicates";
+import {
+	isInteriorSvgGeometryElement,
+	type WechatTreePredicateCache,
+} from "./wechat-tree-predicates";
 
 export { splitSelectorList } from "../../../shared/css/selector-list";
 export {
@@ -80,9 +85,14 @@ export {
 	SIGNATURE_ORDINARY_ROOT_PSEUDO_PROPERTIES,
 	SIGNATURE_SPECIAL_PROPERTIES,
 	SIGNATURE_SPECIAL_PSEUDO_PROPERTIES,
+	SIGNATURE_SVG_GEOMETRY_NON_STOP_PROPERTIES,
+	SIGNATURE_SVG_GEOMETRY_PROPERTIES,
 	SIGNATURE_SVG_PROPERTIES,
 	SIGNATURE_SVG_PSEUDO_PROPERTIES,
 	SPECIAL_LAYOUT_PROPERTIES,
+	SVG_GEOMETRY_LAYOUT_PROPERTIES,
+	SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES,
+	SVG_GEOMETRY_STYLE_PROPERTIES,
 	SVG_STYLE_PROPERTIES,
 	TASK_LIST_CHECKBOX_STYLE_PROPERTIES,
 	TRANSIENT_ATTRIBUTE,
@@ -222,6 +232,30 @@ export type KeepStyleOptions = Readonly<{
 	svgElement?: boolean | undefined;
 }>;
 
+const ROOT_DISPLAY_VALUES = new Set(["block", "inline", "table"]);
+const SAFE_CONTAINER_TYPES = new Set([
+	"normal",
+	"size",
+	"inline-size",
+	"style",
+]);
+const SAFE_FLOAT_VALUES = new Set([
+	"none",
+	"left",
+	"right",
+	"inline-start",
+	"inline-end",
+]);
+const SAFE_CLEAR_VALUES = new Set([
+	"none",
+	"left",
+	"right",
+	"both",
+	"inline-start",
+	"inline-end",
+]);
+const SAFE_POSITION_VALUES = new Set(["static", "relative", "absolute"]);
+
 export function keepStyle(
 	property: string,
 	value: string,
@@ -265,11 +299,7 @@ export function keepStyle(
 			!isTransparentBorderColor)
 	)
 		return false;
-	if (
-		root &&
-		"display" === property &&
-		!["block", "inline", "table"].includes(value)
-	)
+	if (root && "display" === property && !ROOT_DISPLAY_VALUES.has(value))
 		return false;
 	const isSvg =
 		svgElement ??
@@ -284,28 +314,11 @@ export function keepStyle(
 	}
 	if ("display" === property && true !== SAFE_DISPLAY_VALUES[value])
 		return false;
-	if (
-		"container-type" === property &&
-		!["normal", "size", "inline-size", "style"].includes(value)
-	)
+	if ("container-type" === property && !SAFE_CONTAINER_TYPES.has(value))
 		return false;
-	if (
-		"float" === property &&
-		!["none", "left", "right", "inline-start", "inline-end"].includes(value)
-	)
-		return false;
-	if (
-		"clear" === property &&
-		!["none", "left", "right", "both", "inline-start", "inline-end"].includes(
-			value,
-		)
-	)
-		return false;
-	if (
-		"position" === property &&
-		!["static", "relative", "absolute"].includes(value)
-	)
-		return false;
+	if ("float" === property && !SAFE_FLOAT_VALUES.has(value)) return false;
+	if ("clear" === property && !SAFE_CLEAR_VALUES.has(value)) return false;
+	if ("position" === property && !SAFE_POSITION_VALUES.has(value)) return false;
 	const preservesInheritedDefault =
 		PRESERVE_INHERITED_DEFAULT_STYLE_PROPERTIES.has(property);
 	if (
@@ -322,7 +335,7 @@ export function keepStyle(
 	) {
 		return false;
 	}
-	if (pseudoElement && ["width", "height"].includes(property)) {
+	if (pseudoElement && ("width" === property || "height" === property)) {
 		const sourceMatch =
 			/^(\d+(?:\.\d+)?)(?:px|em|rem|%|cqi|cqw|cqb|cqh|cqmin|cqmax)$/.exec(
 				sourceValue,
@@ -574,6 +587,11 @@ export function portableStyleProperties(
 			: PORTABLE_ORDINARY_ROOT_PROPERTIES;
 	}
 	const isStop = svg && "stop" === source.localName.toLowerCase();
+	if (svg && !taskCheckbox && !pseudoElement && isInteriorSvgGeometryElement(source)) {
+		return isStop
+			? SVG_GEOMETRY_STYLE_PROPERTIES
+			: SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES;
+	}
 	if (svg && specialLayout && !taskCheckbox) {
 		return isStop
 			? PORTABLE_SVG_SPECIAL_PROPERTIES

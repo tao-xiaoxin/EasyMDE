@@ -17,12 +17,15 @@ import {
 	SIGNATURE_ORDINARY_ROOT_PSEUDO_PROPERTIES,
 	SIGNATURE_SPECIAL_PROPERTIES,
 	SIGNATURE_SPECIAL_PSEUDO_PROPERTIES,
+	SIGNATURE_SVG_GEOMETRY_NON_STOP_PROPERTIES,
+	SIGNATURE_SVG_GEOMETRY_PROPERTIES,
 	SIGNATURE_SVG_PROPERTIES,
 	SIGNATURE_SVG_PSEUDO_PROPERTIES,
 	WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE,
 } from "./wechat-style-policy-catalog";
 import {
 	hasSpecialLayoutAncestor,
+	isInteriorSvgGeometryElement,
 	isSvgElement,
 	supportsSpecialLayout,
 	type WechatTreePredicateCache,
@@ -302,7 +305,14 @@ export function signatureStyleProperties(
 			? SIGNATURE_ORDINARY_ROOT_PSEUDO_PROPERTIES
 			: SIGNATURE_ORDINARY_PSEUDO_PROPERTIES;
 	}
-	if (svg) return SIGNATURE_SVG_PROPERTIES;
+	if (svg) {
+		if (isInteriorSvgGeometryElement(source)) {
+			return "stop" === source.localName.toLowerCase()
+				? SIGNATURE_SVG_GEOMETRY_PROPERTIES
+				: SIGNATURE_SVG_GEOMETRY_NON_STOP_PROPERTIES;
+		}
+		return SIGNATURE_SVG_PROPERTIES;
+	}
 	if (special) return SIGNATURE_SPECIAL_PROPERTIES;
 	return root
 		? SIGNATURE_ORDINARY_ROOT_PROPERTIES

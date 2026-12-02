@@ -13,6 +13,53 @@ export const SVG_DEFINITION_TAGS = new Set([
 	"symbol",
 ]);
 
+/**
+ * SVG-namespace elements that require the full style/layout property set:
+ * outer `<svg>` viewport, text-rendering elements, `<foreignObject>` host,
+ * `<a>` links (which may appear inside `<text>`), and `<image>`.
+ * HTML elements inside `<foreignObject>` use the XHTML namespace and are
+ * already excluded by the `SVG_NAMESPACE` check.
+ */
+export const SVG_FULL_STYLE_TAGS = new Set([
+	"a",
+	"foreignobject",
+	"image",
+	"svg",
+	"text",
+	"textpath",
+	"tspan",
+]);
+
+const NON_RENDERED_SVG_METADATA_TAGS = new Set([
+	"desc",
+	"metadata",
+	"stop",
+	"style",
+	"title",
+]);
+
+export function isInteriorSvgGeometryElement(source: Element): boolean {
+	return (
+		SVG_NAMESPACE === source.namespaceURI &&
+		!SVG_FULL_STYLE_TAGS.has(source.localName.toLowerCase())
+	);
+}
+
+export function isNonRenderedSvgRectElement(
+	source: Element,
+	predicates?: WechatTreePredicateCache,
+): boolean {
+	if (SVG_NAMESPACE !== source.namespaceURI) return false;
+	const localName = source.localName.toLowerCase();
+	return (
+		NON_RENDERED_SVG_METADATA_TAGS.has(localName) ||
+		localName.startsWith("fe") ||
+		(predicates
+			? predicates.isSvgDefinition(source)
+			: isSvgDefinition(source))
+	);
+}
+
 function hasAncestorWithClass(source: Element, className: string): boolean {
 	let current: Element | null = source;
 	while (current) {

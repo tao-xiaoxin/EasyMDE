@@ -27,6 +27,110 @@ export type BrowserWechatClipboardRuntime = Readonly<{
 
 export type SerializationYield = (() => Promise<void>) & { shouldYield: () => boolean };
 
+export type SliceGetComputedStyleCache = Readonly<{
+  clear: () => void;
+  getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'];
+}>;
+
+export type SliceComputedStyleCache = Readonly<{
+  clear: () => void;
+  getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'];
+  runtime: BrowserWechatClipboardRuntime;
+}>;
+
+/**
+ * Memoizes `getComputedStyle(element, pseudoElement)` within a single
+ * synchronous work slice. Callers MUST invoke `clear()` across every browser
+ * yield or async suspension so mid-walk style mutations are never missed.
+ */
+export function createSliceGetComputedStyleCache(
+  getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle']
+): SliceGetComputedStyleCache {
+  let elementStyles = new WeakMap<Element, CSSStyleDeclaration>();
+  let beforeStyles = new WeakMap<Element, CSSStyleDeclaration>();
+  let afterStyles = new WeakMap<Element, CSSStyleDeclaration>();
+  let otherPseudoStyles = new WeakMap<Element, Map<string, CSSStyleDeclaration>>();
+
+  const cachedGetComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'] = (element, pseudoElement) => {
+    if (!pseudoElement) {
+      const cached = elementStyles.get(element);
+      if (undefined !== cached) return cached;
+      const computed = getComputedStyle(element);
+      elementStyles.set(element, computed);
+      return computed;
+    }
+    if ('::before' === pseudoElement) {
+      const cached = beforeStyles.get(element);
+      if (undefined !== cached) return cached;
+      const computed = getComputedStyle(element, pseudoElement);
+      beforeStyles.set(element, computed);
+      return computed;
+    }
+    if ('::after' === pseudoElement) {
+      const cached = afterStyles.get(element);
+      if (undefined !== cached) return cached;
+      const computed = getComputedStyle(element, pseudoElement);
+      afterStyles.set(element, computed);
+      return computed;
+    }
+    let map = otherPseudoStyles.get(element);
+    if (map) {
+      const cached = map.get(pseudoElement);
+      if (undefined !== cached) return cached;
+    } else {
+      map = new Map<string, CSSStyleDeclaration>();
+      otherPseudoStyles.set(element, map);
+    }
+    const computed = getComputedStyle(element, pseudoElement);
+    map.set(pseudoElement, computed);
+    return computed;
+  };
+
+  return {
+    clear: () => {
+      elementStyles = new WeakMap<Element, CSSStyleDeclaration>();
+      beforeStyles = new WeakMap<Element, CSSStyleDeclaration>();
+      afterStyles = new WeakMap<Element, CSSStyleDeclaration>();
+      otherPseudoStyles = new WeakMap<Element, Map<string, CSSStyleDeclaration>>();
+    },
+    getComputedStyle: cachedGetComputedStyle
+  };
+}
+
+export function createSliceComputedStyleCache(
+  runtime: BrowserWechatClipboardRuntime,
+  options?: Readonly<{ clearOnFetch?: boolean }>
+): SliceComputedStyleCache {
+  const baseCache = createSliceGetComputedStyleCache(runtime.getComputedStyle);
+  const clear = baseCache.clear;
+  const wrappedFetch =
+    options?.clearOnFetch && runtime.fetch
+      ? async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+          clear();
+          try {
+            return await runtime.fetch!(input, init);
+          } finally {
+            clear();
+          }
+        }
+      : runtime.fetch;
+  const cachedRuntime: BrowserWechatClipboardRuntime = wrappedFetch
+    ? {
+        ...runtime,
+        fetch: wrappedFetch,
+        getComputedStyle: baseCache.getComputedStyle
+      }
+    : {
+        ...runtime,
+        getComputedStyle: baseCache.getComputedStyle
+      };
+  return {
+    clear,
+    getComputedStyle: baseCache.getComputedStyle,
+    runtime: cachedRuntime
+  };
+}
+
 export const WECHAT_COPY_TIMING_NAMES = {
   candidateCapture: 'easymde.wechat.copy.candidate.capture',
   candidateGeometry: 'easymde.wechat.copy.candidate.geometry',

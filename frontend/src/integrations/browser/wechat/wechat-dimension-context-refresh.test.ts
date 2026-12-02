@@ -113,6 +113,18 @@ describe("WeChat dimension context refresh", () => {
 			expect(
 				mirrorRoot?.getAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE),
 			).toBe("1");
+
+			// A subsequent refresh with unchanged attributes performs zero DOM mutations on mirrorRoot.
+			if (!mirrorRoot) throw new Error("mirrorRoot missing");
+			const setRootAttrSpy = vi.spyOn(mirrorRoot, "setAttribute");
+			const removeRootAttrSpy = vi.spyOn(mirrorRoot, "removeAttribute");
+			context.refresh();
+			expect(context.getRefreshGeneration()).toBe(3);
+			expect(setRootAttrSpy).not.toHaveBeenCalled();
+			expect(removeRootAttrSpy).not.toHaveBeenCalled();
+			expect(
+				mirrorRoot.getAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE),
+			).toBe("1");
 		} finally {
 			context.cleanup();
 			wrapper.remove();

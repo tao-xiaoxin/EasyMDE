@@ -25,6 +25,7 @@ import {
 	type WechatHrSvgBackgroundCapture,
 } from "./wechat-hr-svg-background";
 import { normalizePortableTables } from "./wechat-list-table-layout";
+import { applyNativeListMarkerPaint } from "./wechat-native-list-marker-paint";
 import {
 	applyNestedOrdinaryListProjection,
 	type WechatNestedListProjectionCapture,
@@ -454,6 +455,7 @@ export function finalizeMarkup(
 	wrapCodeLines(normalized);
 	preserveCodeLineWhitespace(normalized);
 	wrapTextLeaves(normalized);
+	applyNativeListMarkerPaint(normalized);
 	preserveAnchorTextLeafStyles(normalized, inlinePseudoPaintLinkClones);
 	normalizeCodeWhitespace(normalized);
 	wrapCodeRows(normalized);

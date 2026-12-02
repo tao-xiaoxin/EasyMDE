@@ -50,6 +50,7 @@ import {
 	tableHeaderBackgroundProjection,
 	tableScrollOwnerMetadata,
 } from "./wechat-list-table-layout";
+import { captureNativeListMarkerPaint } from "./wechat-native-list-marker-paint";
 import {
 	collectNestedOrdinaryListProjection,
 	type WechatNestedListProjectionCapture,
@@ -167,6 +168,8 @@ function applyNodeFidelity(
 		const direction = listMarkerDirection(source, computed);
 		if (markerGutter && direction)
 			applyListMarkerGutter(clone, markerGutter, direction);
+	} else if ("LI" === source.tagName) {
+		captureNativeListMarkerPaint(source, clone, computed, runtime);
 	}
 	if (source.hasAttribute("class")) {
 		if (source.classList.contains("katex")) KATEX_VISUAL_ROOTS.add(clone);

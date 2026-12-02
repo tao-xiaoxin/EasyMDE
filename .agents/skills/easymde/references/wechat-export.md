@@ -191,7 +191,7 @@ root pseudo `box-sizing` remain covered, and the relevant style/layout sets
 remain covered for each node class. Any such optimization must still visit all
 nodes, retain source markup, element dimensions, viewport signature,
 cancellation, and the initial/current/final comparisons.
-For each pseudo-element, a non-emitted value (`pseudoContent(rawContent) ===
+For `::before` and `::after`, a non-emitted value (`pseudoContent(rawContent) ===
 null`, including `none`, `normal`, and unsupported values) contributes only its
 raw `content` sentinel to freshness and skips unused pseudo-style reads,
 serialization, and asset fetch. Quoted empty and text pseudos retain full styles
@@ -1269,6 +1269,17 @@ positive padding, task lists, custom counters/images/pseudos, mixed directions,
 and non-horizontal writing remain unchanged. Measurement uses a temporary
 native marker probe, participates in freshness, cleans up on every exit, and
 fails explicitly when geometry is unavailable.
+For ordinary native `ol`/`ul` markers, the portable serializer copies computed
+`::marker` foreground color, font weight, and font size only when they differ
+from the item's text. After structural normalization, surviving native `li`
+clones carry those values for marker inheritance; their direct content keeps
+its original text paint through the existing text leaves and child styles.
+No marker glyph, stylesheet, or replacement numbering is emitted. The same
+paint inputs participate in prepared-payload freshness on both Copy paths.
+Task owners, custom marker content, counters, marker images, non-native types,
+and items already replaced by a separate structure projection keep their
+existing handling. This paint transfer is independent of the zero-padding
+gutter measurement and does not change Preview.
 An exporter-generated direct text leaf immediately following a proven visible,
 static inline `LI::before` text marker (including after that `LI` is projected
 to `section[role=listitem]`) omits the internal `leaf` attribute and

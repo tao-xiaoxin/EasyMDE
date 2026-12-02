@@ -1,5 +1,6 @@
 import {
 	type BrowserWechatClipboardRuntime,
+	createSliceComputedStyleCache,
 	type SerializationYield,
 	throwIfBackgroundPreparationAborted,
 } from "./wechat-clipboard-runtime";
@@ -12,7 +13,10 @@ import {
 	visualRasterizationKind,
 	type WechatTreePredicateCache,
 } from "./wechat-clone-metadata";
-import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
+import {
+	createSliceDimensionSemanticsCache,
+	type WechatDimensionSemanticsContext,
+} from "./wechat-dimension-semantics";
 import { headingAfterPseudoFlowFreshnessSignature } from "./wechat-heading-pseudo-flow";
 import { hrSvgBackgroundFreshnessSignature } from "./wechat-hr-svg-background";
 import {
@@ -52,9 +56,58 @@ import {
 import { wechatTableNativeGridAuxiliarySignature } from "./wechat-table-native-grid-integration";
 import { taskListCheckboxFreshnessSignature } from "./wechat-task-geometry";
 import { isTaskSvgPseudoContent } from "./wechat-task-paint";
-import { hasSpecialLayoutAncestor } from "./wechat-tree-predicates";
+import {
+	hasSpecialLayoutAncestor,
+	isNonRenderedSvgRectElement,
+	SVG_NAMESPACE,
+} from "./wechat-tree-predicates";
 
 const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml" as const;
+const SVG_EMPTY_PSEUDO_SIGNATURE =
+	"::before:content=none|::after:content=none" as const;
+const HEADING_TAGS = new Set(["H1", "H2", "H3", "H4"]);
+const TABLE_HEADER_PAINT_TAGS = new Set(["TABLE", "THEAD", "TR", "TH"]);
+const ORDINARY_BOX_DIMENSION_PROPERTIES: readonly string[] = [
+	"box-sizing",
+	...ORDINARY_DIMENSION_PROPERTIES,
+];
+
+const SVG_MARKER_DECISION_PROPERTIES = [
+	"display",
+	"visibility",
+	"overflow",
+	"color",
+	"fill",
+	"fill-opacity",
+	"fill-rule",
+	"opacity",
+	"stroke",
+	"stroke-dasharray",
+	"stroke-dashoffset",
+	"stroke-linecap",
+	"stroke-linejoin",
+	"stroke-miterlimit",
+	"stroke-opacity",
+	"stroke-width",
+	"shape-rendering",
+	"paint-order",
+	"marker-start",
+	"marker-mid",
+	"marker-end",
+	"transform",
+	"transform-origin",
+	"transform-box",
+	"clip-path",
+	"mask",
+	"filter",
+	"mix-blend-mode",
+	"vector-effect",
+] as const;
+
+const SVG_MARKER_DECISION_INDEX_BY_PROPERTY: ReadonlyMap<string, number> =
+	new Map(
+		SVG_MARKER_DECISION_PROPERTIES.map((property, index) => [property, index]),
+	);
 
 export function normalizeSignatureStyleValue(
 	property: string,
@@ -78,6 +131,16 @@ function preparedPseudoStyleAndMarginSignature(
 	projectRoot: boolean,
 	predicates?: WechatTreePredicateCache,
 ): Readonly<{ childMargin: string; rawContent: string; style: string }> {
+	// SVG-namespace elements cannot generate CSS ::before / ::after boxes.
+	// HTML elements inside <foreignObject> have the XHTML namespace and keep
+	// full pseudo-element inspection.
+	if (SVG_NAMESPACE === element.namespaceURI) {
+		return {
+			childMargin: "",
+			rawContent: "none",
+			style: `${pseudoElement}:content=none`,
+		};
+	}
 	const computed = runtime.getComputedStyle(element, pseudoElement);
 	const exported = projectRoot
 		? rootExportComputedStyle(
@@ -131,7 +194,7 @@ function preparedPseudoStyleAndMarginSignature(
 			: null;
 	const semanticPseudoDimensions = `${semanticPseudoWidth ? `;semantic-width=${semanticPseudoWidth}` : ""}${semanticPseudoHeight ? `;semantic-height=${semanticPseudoHeight}` : ""}`;
 	const generatedHeadingVisibility =
-		!root && ["H1", "H2", "H3", "H4"].includes(element.tagName)
+		!root && HEADING_TAGS.has(element.tagName)
 			? `;visibility=${exported.getPropertyValue("visibility")}`
 			: "";
 	let childMargin = "";
@@ -179,7 +242,7 @@ export function preparedChildPseudoMarginSignature(
 	dimensionSemantics: WechatDimensionSemanticsContext | null,
 	predicates?: WechatTreePredicateCache,
 ): string {
-	if (!dimensionSemantics) return "";
+	if (!dimensionSemantics || SVG_NAMESPACE === element.namespaceURI) return "";
 	return PREPARED_PSEUDO_ELEMENTS.map((pseudoElement) => {
 		const computed = runtime.getComputedStyle(element, pseudoElement);
 		const content = computed.getPropertyValue("content");
@@ -334,20 +397,18 @@ export function ordinaryDimensionSemanticsSignature(
 	}
 	const computed = dimensionSemantics.getComputedStyle(element);
 	if (!computed) return "";
-	const dimensions = svg
-		? ""
-		: "katex" === role
-			? mathShellDimensionSignature(element, computed)
-			: role
-				? ""
-				: !special
-					? ["box-sizing", ...ORDINARY_DIMENSION_PROPERTIES]
-							.map(
-								(property) =>
-									`${property}=${computed.getPropertyValue(property)}`,
-							)
-							.join(";")
-					: "";
+	let dimensions = "";
+	if (!svg) {
+		if ("katex" === role) {
+			dimensions = mathShellDimensionSignature(element, computed);
+		} else if (!role && !special) {
+			for (const property of ORDINARY_BOX_DIMENSION_PROPERTIES) {
+				dimensions += dimensions
+					? `;${property}=${computed.getPropertyValue(property)}`
+					: `${property}=${computed.getPropertyValue(property)}`;
+			}
+		}
+	}
 	const outerAllocation =
 		"html" === role
 			? `math-outer-allocation=${
@@ -415,39 +476,13 @@ function svgMarkerDecisionSignature(
 ): string {
 	if (!(predicates ? predicates.isSvgElement(element) : isSvgElement(element)))
 		return "";
-	return [
-		"display",
-		"visibility",
-		"overflow",
-		"color",
-		"fill",
-		"fill-opacity",
-		"fill-rule",
-		"opacity",
-		"stroke",
-		"stroke-dasharray",
-		"stroke-dashoffset",
-		"stroke-linecap",
-		"stroke-linejoin",
-		"stroke-miterlimit",
-		"stroke-opacity",
-		"stroke-width",
-		"shape-rendering",
-		"paint-order",
-		"marker-start",
-		"marker-mid",
-		"marker-end",
-		"transform",
-		"transform-origin",
-		"transform-box",
-		"clip-path",
-		"mask",
-		"filter",
-		"mix-blend-mode",
-		"vector-effect",
-	]
-		.map((property) => `${property}=${computed.getPropertyValue(property)}`)
-		.join(";");
+	let signature = "";
+	for (const property of SVG_MARKER_DECISION_PROPERTIES) {
+		signature += signature
+			? `;${property}=${computed.getPropertyValue(property)}`
+			: `${property}=${computed.getPropertyValue(property)}`;
+	}
+	return signature;
 }
 
 function inlinePseudoPaintSignature(
@@ -499,6 +534,7 @@ function auxiliaryFidelitySignature(
 	beforeRawContent?: string,
 	getTableNativeGridRulesScan?: () => AuthorPseudoWidthRulesScan,
 	includeContentBoxInput = false,
+	precomputedMarkerDecisionEntries?: readonly string[] | null,
 ): string | { layout: string; contentBoxInput: string } {
 	const activeConversion =
 		conversionActive || Boolean(dimensionSemantics?.rasterizesVisualRoots);
@@ -513,65 +549,74 @@ function auxiliaryFidelitySignature(
 	) {
 		return "";
 	}
+	const tagName = element.tagName;
 	const normalizedBeforeContent = beforeRawContent?.trim().toLowerCase();
 	const inlinePseudoPaint =
 		"none" === normalizedBeforeContent || "normal" === normalizedBeforeContent
 			? ""
 			: inlinePseudoPaintSignature(element, runtime, computed);
-	const markerSignature = ["OL", "UL"].includes(element.tagName)
-		? listMarkerSignature(
-				element,
-				computed ?? runtime.getComputedStyle(element),
-				runtime,
-			)
-		: "";
-	const inlineMarkerSignature = inlineTextMarkerFreshnessSignature(
-		element,
-		runtime,
-	);
+	const markerSignature =
+		"OL" === tagName || "UL" === tagName
+			? listMarkerSignature(
+					element,
+					computed ?? runtime.getComputedStyle(element),
+					runtime,
+				)
+			: "";
+	const inlineMarkerSignature =
+		"LI" === tagName ? inlineTextMarkerFreshnessSignature(element, runtime) : "";
 	const quotePseudoSignature =
-		"BLOCKQUOTE" === element.tagName
+		"BLOCKQUOTE" === tagName
 			? quotePseudoFlowFreshnessSignature(element, runtime, dimensionSemantics)
 			: "";
-	const headingAfterPseudoSignature = ["H1", "H2", "H3", "H4"].includes(
-		element.tagName,
-	)
+	const headingAfterPseudoSignature = HEADING_TAGS.has(tagName)
 		? headingAfterPseudoFlowFreshnessSignature(element, runtime, computed)
 		: "";
-	const taskCheckboxSignature = taskListCheckboxFreshnessSignature(
-		element,
-		runtime,
-		dimensionSemantics,
-	);
-	const tableHeaderSignature = tableHeaderPaintFreshnessSignature(
-		element,
-		runtime,
-	);
-	const tableScrollSignature = tableScrollOwnerFreshnessSignature(
-		element,
-		runtime,
-	);
-	const tableNativeGridSignature = wechatTableNativeGridAuxiliarySignature(
-		element,
-		runtime,
-		computed,
-		getTableNativeGridRulesScan,
-	);
-	const mermaidAdmission = dimensionSemantics?.rasterizesVisualRoots
-		? ""
-		: mermaidAdmissionFreshnessSignature(element, runtime, contentBoxInputsOnly);
+	const taskCheckboxSignature =
+		"INPUT" === tagName
+			? taskListCheckboxFreshnessSignature(element, runtime, dimensionSemantics)
+			: "";
+	const tableHeaderSignature = TABLE_HEADER_PAINT_TAGS.has(tagName)
+		? tableHeaderPaintFreshnessSignature(element, runtime)
+		: "";
+	const tableScrollSignature =
+		"TABLE" === tagName
+			? tableScrollOwnerFreshnessSignature(element, runtime)
+			: "";
+	const tableNativeGridSignature =
+		"TABLE" === tagName
+			? wechatTableNativeGridAuxiliarySignature(
+					element,
+					runtime,
+					computed,
+					getTableNativeGridRulesScan,
+				)
+			: "";
+	const hasMermaidClass =
+		element.hasAttribute("class") &&
+		element.classList.contains("easymde-mermaid");
+	const mermaidAdmission =
+		!hasMermaidClass || dimensionSemantics?.rasterizesVisualRoots
+			? ""
+			: mermaidAdmissionFreshnessSignature(
+					element,
+					runtime,
+					contentBoxInputsOnly,
+				);
 	const svg = predicates
 		? predicates.isSvgElement(element)
 		: isSvgElement(element);
 	const markerDecisions = svg
-		? svgMarkerDecisionSignature(
-				element,
-				computed ?? runtime.getComputedStyle(element),
-				predicates,
-			)
+		? precomputedMarkerDecisionEntries
+			? precomputedMarkerDecisionEntries.join(";")
+			: svgMarkerDecisionSignature(
+					element,
+					computed ?? runtime.getComputedStyle(element),
+					predicates,
+				)
 		: "";
 	const nestedListProjectionSignature =
-		element instanceof HTMLElement
+		"LI" === tagName && element instanceof HTMLElement
 			? nestedOrdinaryListProjectionSignature(
 					element,
 					runtime,
@@ -579,9 +624,11 @@ function auxiliaryFidelitySignature(
 				)
 			: "";
 	const headingTemplateEdgeVisibility =
-		themeHeadingTemplateEdgeVisibilitySignature(element, runtime, computed);
+		"SPAN" === tagName
+			? themeHeadingTemplateEdgeVisibilitySignature(element, runtime, computed)
+			: "";
 	const hrSvgBackgroundSignature =
-		"HR" === element.tagName
+		"HR" === tagName
 			? hrSvgBackgroundFreshnessSignature(
 					element,
 					computed ?? runtime.getComputedStyle(element),
@@ -591,6 +638,7 @@ function auxiliaryFidelitySignature(
 	const result = `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidAdmission}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}:${headingTemplateEdgeVisibility}:${hrSvgBackgroundSignature}`;
 	if (includeContentBoxInput) {
 		const mermaidInputsOnly =
+			hasMermaidClass &&
 			!contentBoxInputsOnly &&
 			!dimensionSemantics?.rasterizesVisualRoots &&
 			(mermaidAdmission ||
@@ -672,37 +720,76 @@ function collectLayoutElementSignatures(
 	ctx: LayoutSignatureContext,
 ): LayoutElementSignatureResult {
 	const { runtime, dimensionSemantics, conversionActive, predicates } = ctx;
-	const rect = element.getBoundingClientRect?.();
+	const rect = isNonRenderedSvgRectElement(element, predicates)
+		? undefined
+		: element.getBoundingClientRect?.();
 	const computed = runtime.getComputedStyle(element);
 	const root = 0 === index;
+	const svg = predicates.isSvgElement(element);
 	const styleProps = signatureStyleProperties(element, root, false, predicates);
+	const markerDecisionEntries = svg
+		? new Array<string>(SVG_MARKER_DECISION_PROPERTIES.length)
+		: null;
+	let markerDecisionCount = 0;
 	let styles = "";
 	for (const property of styleProps) {
 		const raw = computed.getPropertyValue(property);
+		if (markerDecisionEntries) {
+			const decisionIndex = SVG_MARKER_DECISION_INDEX_BY_PROPERTY.get(property);
+			if (undefined !== decisionIndex) {
+				markerDecisionEntries[decisionIndex] = `${property}=${raw}`;
+				markerDecisionCount += 1;
+			}
+		}
 		const value =
 			"text-indent" === property
 				? normalizeSignatureStyleValue(property, raw)
 				: raw;
 		styles += styles ? `;${property}=${value}` : `${property}=${value}`;
 	}
-	const pseudoEntries = PREPARED_PSEUDO_ELEMENTS.map((pseudo) =>
-		preparedPseudoStyleAndMarginSignature(
+	const precomputedMarkerDecisions =
+		markerDecisionEntries &&
+		markerDecisionCount === SVG_MARKER_DECISION_PROPERTIES.length
+			? markerDecisionEntries
+			: null;
+	let pseudoStyles: string;
+	let beforeRawContent: string | undefined;
+	let childPseudoMargin: string;
+	if (!root && SVG_NAMESPACE === element.namespaceURI) {
+		pseudoStyles = SVG_EMPTY_PSEUDO_SIGNATURE;
+		beforeRawContent = "none";
+		childPseudoMargin = "";
+	} else {
+		const beforeEntry = preparedPseudoStyleAndMarginSignature(
 			element,
-			pseudo,
+			"::before",
 			runtime,
 			root,
 			dimensionSemantics,
 			root,
 			predicates,
-		),
-	);
-	const pseudoStyles = pseudoEntries.map((entry) => entry.style).join("|");
+		);
+		const afterEntry = preparedPseudoStyleAndMarginSignature(
+			element,
+			"::after",
+			runtime,
+			root,
+			dimensionSemantics,
+			root,
+			predicates,
+		);
+		pseudoStyles = `${beforeEntry.style}|${afterEntry.style}`;
+		beforeRawContent = root ? undefined : beforeEntry.rawContent;
+		childPseudoMargin =
+			root || !dimensionSemantics
+				? ""
+				: `${beforeEntry.childMargin}|${afterEntry.childMargin}`;
+	}
 	const dimensions = ordinaryDimensionSemanticsSignature(
 		element,
 		dimensionSemantics,
 		predicates,
 	);
-	const beforeRawContent = root ? undefined : pseudoEntries[0]?.rawContent;
 	const auxiliaryResult = auxiliaryFidelitySignature(
 		element,
 		runtime,
@@ -714,12 +801,12 @@ function collectLayoutElementSignatures(
 		beforeRawContent,
 		ctx.getTableNativeGridRulesScan,
 		ctx.includeContentBoxInputLayout,
+		precomputedMarkerDecisions,
 	);
-	const auxiliary = typeof auxiliaryResult === "string" ? auxiliaryResult : auxiliaryResult.layout;
-	const childPseudoMargin =
-		root || !dimensionSemantics
-			? ""
-			: pseudoEntries.map((entry) => entry.childMargin).join("|");
+	const auxiliary =
+		typeof auxiliaryResult === "string"
+			? auxiliaryResult
+			: auxiliaryResult.layout;
 	const rootExportStyle = root
 		? preparedRootExportStyleSignature(
 				element,
@@ -755,9 +842,13 @@ function collectLayoutElementSignatures(
 					computed,
 					false,
 					predicates,
+					beforeRawContent,
+					ctx.getTableNativeGridRulesScan,
+					false,
+					precomputedMarkerDecisions,
 				)
 			: auxiliary;
-		dimensionGeometryEntry = `${domIndex}:${width},${height}:${dimensions}:${childPseudoMargin}:${rootExportStyle}:${geometryAuxiliary}`;
+		dimensionGeometryEntry = `${domIndex}:${width},${height}:${dimensions}:${childPseudoMargin}:${rootExportStyle}:${typeof geometryAuxiliary === "string" ? geometryAuxiliary : geometryAuxiliary.layout}`;
 	}
 	// `left`/`top`/`right`/`bottom` are viewport-relative and change when
 	// the user scrolls, even though the exported markup and layout did not.
@@ -788,7 +879,9 @@ function collectDimensionGeometryElementSignature(
 	if (conversionActive && predicates.hasVisualRasterizationAncestor(element)) {
 		return null;
 	}
-	const rect = element.getBoundingClientRect?.();
+	const rect = isNonRenderedSvgRectElement(element, predicates)
+		? undefined
+		: element.getBoundingClientRect?.();
 	const dimensions = ordinaryDimensionSemanticsSignature(
 		element,
 		dimensionSemantics,
@@ -827,10 +920,16 @@ function collectDimensionGeometryElementSignature(
 function createPreparedSignatureCollector(
 	options: CollectPreparedSignaturesOptions,
 ) {
+	const styleCache = createSliceComputedStyleCache(options.runtime);
+	const dimensionSemanticsCache = createSliceDimensionSemanticsCache(
+		options.dimensionSemantics ?? null,
+		options.runtime,
+		styleCache,
+	);
 	let tableNativeGridRulesScan: AuthorPseudoWidthRulesScan | null = null;
 	const ctx: LayoutSignatureContext = {
-		runtime: options.runtime,
-		dimensionSemantics: options.dimensionSemantics ?? null,
+		runtime: styleCache.runtime,
+		dimensionSemantics: dimensionSemanticsCache.dimensionSemantics,
 		conversionActive: options.conversionActive ?? false,
 		contentBoxInputsOnly: options.contentBoxInputsOnly ?? false,
 		includeContentBoxInputLayout: options.includeContentBoxInputLayout ?? false,
@@ -838,7 +937,9 @@ function createPreparedSignatureCollector(
 		includeDimensionGeometry: options.includeDimensionGeometry ?? false,
 		predicates: createWechatTreePredicateCache(),
 		getTableNativeGridRulesScan: () => {
-			tableNativeGridRulesScan ??= scanAuthorPseudoWidthRules(options.runtime);
+			tableNativeGridRulesScan ??= scanAuthorPseudoWidthRules(
+				styleCache.runtime,
+			);
 			return tableNativeGridRulesScan;
 		},
 	};
@@ -851,6 +952,10 @@ function createPreparedSignatureCollector(
 	let layoutIndex = 0;
 
 	return {
+		clearStyleCache(): void {
+			styleCache.clear();
+			dimensionSemanticsCache.clear();
+		},
 		elements,
 		shouldSkip: (domIndex: number, element: Element): boolean =>
 			0 < domIndex &&
@@ -908,7 +1013,11 @@ export async function collectPreparedSignaturesWithYield(
 		if (collector.shouldSkip(domIndex, element)) continue;
 		throwIfBackgroundPreparationAborted(signal);
 		collector.visit(domIndex, element);
-		if (yieldToBrowser.shouldYield()) await yieldToBrowser();
+		if (yieldToBrowser.shouldYield()) {
+			collector.clearStyleCache();
+			await yieldToBrowser();
+			collector.clearStyleCache();
+		}
 		throwIfBackgroundPreparationAborted(signal);
 	}
 	return collector.finish();
@@ -924,6 +1033,12 @@ export async function preparedDimensionGeometrySignatureWithYield(
 ): Promise<string> {
 	throwIfBackgroundPreparationAborted(signal);
 	const predicates = createWechatTreePredicateCache();
+	const styleCache = createSliceComputedStyleCache(runtime);
+	const dimensionSemanticsCache = createSliceDimensionSemanticsCache(
+		dimensionSemantics,
+		runtime,
+		styleCache,
+	);
 	const viewportSignature = layoutViewportSignature(layoutPreview);
 	const entries: string[] = [];
 	for (const [index, element] of previewElements(layoutPreview).entries()) {
@@ -931,14 +1046,20 @@ export async function preparedDimensionGeometrySignatureWithYield(
 		const entry = collectDimensionGeometryElementSignature(
 			element,
 			index,
-			runtime,
-			dimensionSemantics,
+			styleCache.runtime,
+			dimensionSemanticsCache.dimensionSemantics,
 			conversionActive,
 			predicates,
 		);
 		if (null === entry) continue;
 		entries.push(entry);
-		if (yieldToBrowser.shouldYield()) await yieldToBrowser();
+		if (yieldToBrowser.shouldYield()) {
+			styleCache.clear();
+			dimensionSemanticsCache.clear();
+			await yieldToBrowser();
+			styleCache.clear();
+			dimensionSemanticsCache.clear();
+		}
 		throwIfBackgroundPreparationAborted(signal);
 	}
 	return [viewportSignature, ...entries].join("\u0001");
@@ -951,14 +1072,20 @@ export function preparedDimensionGeometrySignature(
 	conversionActive = false,
 ): string {
 	const predicates = createWechatTreePredicateCache();
+	const styleCache = createSliceComputedStyleCache(runtime);
+	const dimensionSemanticsCache = createSliceDimensionSemanticsCache(
+		dimensionSemantics,
+		runtime,
+		styleCache,
+	);
 	const viewportSignature = layoutViewportSignature(layoutPreview);
 	const entries: string[] = [];
 	for (const [index, element] of previewElements(layoutPreview).entries()) {
 		const entry = collectDimensionGeometryElementSignature(
 			element,
 			index,
-			runtime,
-			dimensionSemantics,
+			styleCache.runtime,
+			dimensionSemanticsCache.dimensionSemantics,
 			conversionActive,
 			predicates,
 		);

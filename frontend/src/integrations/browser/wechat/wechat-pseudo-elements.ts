@@ -65,6 +65,7 @@ import {
   taskCheckboxSvgPaintSignature,
   validateTaskCheckboxSvgPaint
 } from './wechat-task-paint';
+import { SVG_NAMESPACE } from './wechat-tree-predicates';
 
 export {
   GENERATED_HEADING_AFTER_TRANSPORT_WHITESPACE,
@@ -836,6 +837,8 @@ export async function addPseudoElement(
   predicates?: WechatTreePredicateCache
 ): Promise<void> {
   throwIfBackgroundPreparationAborted(signal);
+  // SVG-namespace elements cannot generate CSS ::before / ::after boxes.
+  if (SVG_NAMESPACE === source.namespaceURI) return;
   const candidate = readPseudoCandidate(source, clone, pseudo, getComputedStyle, root, dimensionSemantics);
   if (candidate.skip || candidate.hiddenSvgPaint) return;
   const { computed, rawContent, svgContent, textContent } = candidate;
@@ -896,6 +899,7 @@ export function addPseudoElementSynchronously(
   quoteFlowCollector?: QuotePseudoFlowCollector,
   predicates?: WechatTreePredicateCache
 ): boolean {
+  if (SVG_NAMESPACE === source.namespaceURI) return true;
   const candidate = readPseudoCandidate(source, clone, pseudo, getComputedStyle, root, dimensionSemantics);
   if (candidate.skip || candidate.hiddenSvgPaint) return true;
   const { computed, rawContent, svgContent, textContent } = candidate;

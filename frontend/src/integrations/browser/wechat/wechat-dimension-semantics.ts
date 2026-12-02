@@ -1,5 +1,5 @@
 import { ROOT_EXPORT_STYLE_PROPERTIES, WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE } from './wechat-style-policy-catalog';
-import type { BrowserWechatClipboardRuntime } from './wechat-clipboard-runtime';
+import type { BrowserWechatClipboardRuntime, SliceComputedStyleCache } from './wechat-clipboard-runtime';
 
 export type WechatDimensionSemanticsContext = Readonly<{
   cleanup: () => void;
@@ -35,13 +35,120 @@ export function stripRawDimensionContextIdentityAttributes(root: Element): void 
   removeIdentityAttributes(root);
 }
 
-export function syncRawContextAttributes(source: Element, mirror: Element, suppressPreviewSinkIdentity = false): void {
+const DIMENSION_SEMANTICS_SOURCE_RUNTIME = new WeakMap<
+  WechatDimensionSemanticsContext,
+  BrowserWechatClipboardRuntime
+>();
+
+export function dimensionSemanticsSourceRuntime(
+  context: WechatDimensionSemanticsContext
+): BrowserWechatClipboardRuntime | undefined {
+  return DIMENSION_SEMANTICS_SOURCE_RUNTIME.get(context);
+}
+
+export type SliceDimensionSemanticsCache = Readonly<{
+  clear: () => void;
+  dimensionSemantics: WechatDimensionSemanticsContext | null;
+}>;
+
+/**
+ * Per-slice memoization wrapper around `WechatDimensionSemanticsContext` style
+ * lookups. Shares the underlying `SliceComputedStyleCache` when the context
+ * wraps the same runtime so descendant walks (e.g. KaTeX outer allocation)
+ * reuse computed styles without extra browser queries. Callers MUST clear on
+ * every yield boundary.
+ */
+export function createSliceDimensionSemanticsCache(
+  dimensionSemantics: WechatDimensionSemanticsContext | null,
+  rawRuntime: BrowserWechatClipboardRuntime,
+  styleCache: SliceComputedStyleCache
+): SliceDimensionSemanticsCache {
+  if (!dimensionSemantics) {
+    return { clear: () => undefined, dimensionSemantics: null };
+  }
+  const sharesSourceRuntime = dimensionSemanticsSourceRuntime(dimensionSemantics) === rawRuntime;
+  let elementStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
+  let beforeStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
+  let afterStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
+  let otherPseudoStyles = new WeakMap<Element, Map<string, CSSStyleDeclaration | null>>();
+  let sourceStyles = new WeakMap<Element, CSSStyleDeclaration>();
+
+  const wrapped: WechatDimensionSemanticsContext = {
+    cleanup: () => dimensionSemantics.cleanup(),
+    getComputedStyle: (source, pseudoElement) => {
+      if (!pseudoElement) {
+        const cached = elementStyles.get(source);
+        if (undefined !== cached) return cached;
+        const computed = dimensionSemantics.getComputedStyle(source);
+        elementStyles.set(source, computed);
+        return computed;
+      }
+      if ('::before' === pseudoElement) {
+        const cached = beforeStyles.get(source);
+        if (undefined !== cached) return cached;
+        const computed = dimensionSemantics.getComputedStyle(source, pseudoElement);
+        beforeStyles.set(source, computed);
+        return computed;
+      }
+      if ('::after' === pseudoElement) {
+        const cached = afterStyles.get(source);
+        if (undefined !== cached) return cached;
+        const computed = dimensionSemantics.getComputedStyle(source, pseudoElement);
+        afterStyles.set(source, computed);
+        return computed;
+      }
+      let map = otherPseudoStyles.get(source);
+      if (map) {
+        const cached = map.get(pseudoElement);
+        if (undefined !== cached) return cached;
+      } else {
+        map = new Map<string, CSSStyleDeclaration | null>();
+        otherPseudoStyles.set(source, map);
+      }
+      const computed = dimensionSemantics.getComputedStyle(source, pseudoElement);
+      map.set(pseudoElement, computed);
+      return computed;
+    },
+    getFormattingOwnerDisplay: (source) => dimensionSemantics.getFormattingOwnerDisplay(source),
+    getRefreshGeneration: () => dimensionSemantics.getRefreshGeneration(),
+    getRootComputedStyle: (source, pseudoElement) => dimensionSemantics.getRootComputedStyle(source, pseudoElement),
+    getSourceComputedStyle: sharesSourceRuntime
+      ? (source) => styleCache.getComputedStyle(source)
+      : (source) => {
+          const cached = sourceStyles.get(source);
+          if (undefined !== cached) return cached;
+          const computed = dimensionSemantics.getSourceComputedStyle(source);
+          sourceStyles.set(source, computed);
+          return computed;
+        },
+    rasterizesVisualRoots: dimensionSemantics.rasterizesVisualRoots,
+    refresh: () => dimensionSemantics.refresh()
+  };
+
+  return {
+    clear: () => {
+      elementStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
+      beforeStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
+      afterStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
+      otherPseudoStyles = new WeakMap<Element, Map<string, CSSStyleDeclaration | null>>();
+      sourceStyles = new WeakMap<Element, CSSStyleDeclaration>();
+    },
+    dimensionSemantics: wrapped
+  };
+}
+
+export function syncRawContextAttributes(
+  source: Element,
+  mirror: Element,
+  suppressPreviewSinkIdentity = false,
+  preserveExportStyleContext = false
+): void {
   const sourceAttrs = source.attributes;
   const mirrorAttrs = mirror.attributes;
   const sourceLength = sourceAttrs.length;
   const mirrorLength = mirrorAttrs.length;
   if (0 === sourceLength && 0 === mirrorLength) return;
-  if (sourceLength === mirrorLength) {
+  if (!preserveExportStyleContext && sourceLength === mirrorLength) {
     let identical = true;
     for (let index = 0; index < sourceLength; index += 1) {
       const sourceAttr = sourceAttrs[index];
@@ -63,6 +170,7 @@ export function syncRawContextAttributes(source: Element, mirror: Element, suppr
     const mirrorAttr = mirrorAttrs[index];
     if (!mirrorAttr) continue;
     const name = mirrorAttr.name;
+    if (preserveExportStyleContext && WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE === name) continue;
     if (
       !source.hasAttribute(name) ||
       (suppressPreviewSinkIdentity && RAW_DIMENSION_CONTEXT_IDENTITY_ATTRIBUTES.has(name))
@@ -74,6 +182,7 @@ export function syncRawContextAttributes(source: Element, mirror: Element, suppr
     const sourceAttr = sourceAttrs[index];
     if (!sourceAttr) continue;
     const name = sourceAttr.name;
+    if (preserveExportStyleContext && WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE === name) continue;
     if (suppressPreviewSinkIdentity && RAW_DIMENSION_CONTEXT_IDENTITY_ATTRIBUTES.has(name)) continue;
     if (mirror.getAttribute(name) !== sourceAttr.value) {
       mirror.setAttribute(name, sourceAttr.value);
@@ -184,9 +293,11 @@ export function createDimensionSemanticsContext(
     const mirrorElements = contextElements(rawMirror.root);
     sourceElements.forEach((source, index) => {
       const mirror = mirrorElements[index];
-      if (mirror) syncRawContextAttributes(source, mirror, true);
+      if (mirror) syncRawContextAttributes(source, mirror, true, mirror === rawMirror.root);
     });
-    rawMirror.root.setAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE, '1');
+    if ('1' !== rawMirror.root.getAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE)) {
+      rawMirror.root.setAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE, '1');
+    }
   };
   layoutElements.forEach((element, index) => {
     const rawElement = rawElements[index];
@@ -210,7 +321,7 @@ export function createDimensionSemanticsContext(
     }
     return null;
   };
-  return {
+  const context: WechatDimensionSemanticsContext = {
     cleanup: () => {
       refreshGeneration += 1;
       rawMirror?.cleanup();
@@ -240,4 +351,6 @@ export function createDimensionSemanticsContext(
     },
     refresh
   };
+  DIMENSION_SEMANTICS_SOURCE_RUNTIME.set(context, runtime);
+  return context;
 }

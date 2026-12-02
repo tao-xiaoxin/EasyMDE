@@ -1280,14 +1280,16 @@ fails explicitly when geometry is unavailable.
 For ordinary native `ol`/`ul` markers, the portable serializer copies computed
 `::marker` foreground color, font weight, and font size only when they differ
 from the item's text. After structural normalization, surviving native `li`
-clones carry those values for marker inheritance; their direct content keeps
-its original text paint through the existing text leaves and child styles.
+clones and nested-list `section[role=listitem]` replacements that still draw
+native markers carry those values for marker inheritance. The nested-list
+projection transfers the sampled paint to the replacement before finalization.
+Direct content keeps its original text paint through existing text leaves and
+child styles.
 No marker glyph, stylesheet, or replacement numbering is emitted. The same
 paint inputs participate in prepared-payload freshness on both Copy paths.
-Task owners, custom marker content, counters, marker images, non-native types,
-and items already replaced by a separate structure projection keep their
-existing handling. This paint transfer is independent of the zero-padding
-gutter measurement and does not change Preview.
+Task owners, custom marker content, counters, marker images, and non-native
+types keep their existing handling. This paint transfer is independent of the
+zero-padding gutter measurement and does not change Preview.
 An exporter-generated direct text leaf immediately following a proven visible,
 static inline `LI::before` text marker (including after that `LI` is projected
 to `section[role=listitem]`) omits the internal `leaf` attribute and

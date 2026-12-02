@@ -5,6 +5,7 @@ import {
 import type { BrowserWechatClipboardRuntime } from "./wechat-clipboard-runtime";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import { cssColorAlpha } from "./wechat-list-table-layout";
+import { transferNativeListMarkerPaint } from "./wechat-native-list-marker-paint";
 import { finiteCssPixelValue } from "./wechat-preview-measurement";
 import { pseudoContent } from "./wechat-pseudo-content";
 import {
@@ -863,6 +864,7 @@ export function applyNestedOrdinaryListProjection(
 			section.setAttribute(attribute.name, attribute.value);
 		});
 		section.setAttribute("role", "LI" === source.tagName ? "listitem" : "list");
+		if ("LI" === source.tagName) transferNativeListMarkerPaint(clone, section);
 		while (clone.firstChild) section.appendChild(clone.firstChild);
 		clone.replaceWith(section);
 		WECHAT_STRUCTURE_REPLACEMENTS.set(clone, section);

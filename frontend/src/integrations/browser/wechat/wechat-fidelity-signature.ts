@@ -29,6 +29,7 @@ import {
 	type WechatInlinePseudoPaintCssCapabilities,
 } from "./wechat-inline-pseudo-paint";
 import { mermaidAdmissionSignature } from "./wechat-mermaid-geometry";
+import { nativeListMarkerPaintSignature } from "./wechat-native-list-marker-paint";
 import { WechatPngConversionError } from "./wechat-png-conversion-policy";
 import { pseudoContent } from "./wechat-pseudo-content";
 import { inlineTextMarkerFreshnessSignature } from "./wechat-pseudo-elements";
@@ -562,7 +563,13 @@ function auxiliaryFidelitySignature(
 					computed ?? runtime.getComputedStyle(element),
 					runtime,
 				)
-			: "";
+			: "LI" === tagName
+				? nativeListMarkerPaintSignature(
+						element,
+						computed ?? runtime.getComputedStyle(element),
+						runtime,
+					)
+				: "";
 	const inlineMarkerSignature =
 		"LI" === tagName ? inlineTextMarkerFreshnessSignature(element, runtime) : "";
 	const quotePseudoSignature =

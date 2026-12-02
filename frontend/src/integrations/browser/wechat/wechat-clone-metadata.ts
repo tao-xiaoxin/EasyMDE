@@ -352,10 +352,13 @@ export function taskCheckboxOutputMarkers(owner: Element, pseudo: '::before' | '
 export const FULL_WIDTH_TABLE_CLONES = new WeakSet<Element>();
 export type TableScrollOwnerMetadata = Readonly<{
   borderCollapse: 'separate';
+}> & (Readonly<{
+  overflowX: 'visible';
+  overflowY: 'visible';
+}> | Readonly<{
   overflowX: 'hidden' | 'clip';
   overflowY: 'hidden' | 'clip';
-  radiusEligible: true;
-}>;
+}>);
 export const TABLE_SCROLL_OWNER_METADATA = new WeakMap<Element, TableScrollOwnerMetadata>();
 export const TABLE_HEADER_BACKGROUND_METADATA = new WeakMap<Element, string | null>();
 export const WECHAT_PNG_GENERATED_IMAGES = new WeakSet<Element>();

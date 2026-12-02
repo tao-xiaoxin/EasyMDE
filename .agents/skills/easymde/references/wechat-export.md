@@ -1316,6 +1316,9 @@ unchanged. A separate ordinary table whose Source owns
 `separate` borders, a positive radius, and two-axis `hidden`/`clip` retains that
 collapse and clip metadata while the outer generated section remains the sole
 horizontal scroll owner.
+A native auto-layout table with separate borders, zero spacing and visible
+overflow on both axes also keeps separate borders when a rounded corner meets
+a painted border. Its generated section continues to own horizontal scrolling.
 The ordinary dimension matrix must also cover modern/legacy parity for eligible
 raw tuples, the seven-field grammar and positive percentage-edge requirement,
 invalid `calc()`/negative/unit/zero-edge cases, and the excluded root, pseudo,

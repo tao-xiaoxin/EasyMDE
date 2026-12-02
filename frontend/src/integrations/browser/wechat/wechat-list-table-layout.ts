@@ -294,19 +294,55 @@ export function positiveTableRadius(value: string): boolean {
   );
 }
 
+const TABLE_BORDER_CORNERS = [
+  ['top-left', 'top', 'left'],
+  ['top-right', 'top', 'right'],
+  ['bottom-right', 'bottom', 'right'],
+  ['bottom-left', 'bottom', 'left']
+] as const;
+const TABLE_BORDER_PAINT_PROPERTIES = ['top', 'right', 'bottom', 'left'].flatMap((side) =>
+  ['width', 'style', 'color'].map((property) => `border-${side}-${property}`)
+);
+
+function hasPaintedTableCorner(computed: CSSStyleDeclaration): boolean {
+  if ('none' !== computed.getPropertyValue('border-image-source').trim()) return false;
+  return TABLE_BORDER_CORNERS.some(([corner, ...sides]) => {
+    const radii = computed.getPropertyValue(`border-${corner}-radius`).trim().split(/\s+/u);
+    if (
+      radii.length > 2 ||
+      !radii.every((radius) => /^(?:\d+(?:\.\d+)?|\.\d+)(?:px|%)$/u.test(radius) && Number.parseFloat(radius) > 0)
+    ) return false;
+    return sides.some((side) => {
+      const width = finiteCssPixelValue(computed.getPropertyValue(`border-${side}-width`));
+      const style = computed.getPropertyValue(`border-${side}-style`).trim();
+      const alpha = cssColorAlpha(computed.getPropertyValue(`border-${side}-color`));
+      return null !== width && width > 0 && !['', 'none', 'hidden'].includes(style) && null !== alpha && alpha > 0;
+    });
+  });
+}
+
+function isTableClipOverflow(value: string): value is 'hidden' | 'clip' {
+  return 'hidden' === value || 'clip' === value;
+}
+
 export function tableScrollOwnerMetadata(source: Element, computed: CSSStyleDeclaration): TableScrollOwnerMetadata | null {
   if (
     'TABLE' !== source.tagName ||
     supportsSpecialLayout(source) ||
     'table' !== computed.getPropertyValue('display').trim().toLowerCase() ||
     'separate' !== computed.getPropertyValue('border-collapse').trim().toLowerCase() ||
-    !/^0px(?:\s+0px)?$/u.test(computed.getPropertyValue('border-spacing').trim().toLowerCase()) ||
+    !isZeroBorderSpacing(computed.getPropertyValue('border-spacing')) ||
     'auto' !== computed.getPropertyValue('table-layout').trim().toLowerCase()
   )
     return null;
   const overflowX = computed.getPropertyValue('overflow-x').trim().toLowerCase();
   const overflowY = computed.getPropertyValue('overflow-y').trim().toLowerCase();
-  if (!['hidden', 'clip'].includes(overflowX) || !['hidden', 'clip'].includes(overflowY)) return null;
+  if ('visible' === overflowX && 'visible' === overflowY) {
+    // Native collapsed borders ignore the table's radius even when its cells
+    // still paint rounded corners. Keep the source model for real outer ink.
+    return hasPaintedTableCorner(computed) ? { borderCollapse: 'separate', overflowX, overflowY } : null;
+  }
+  if (!isTableClipOverflow(overflowX) || !isTableClipOverflow(overflowY)) return null;
   const radii = [
     computed.getPropertyValue('border-radius'),
     computed.getPropertyValue('border-top-left-radius'),
@@ -315,12 +351,7 @@ export function tableScrollOwnerMetadata(source: Element, computed: CSSStyleDecl
     computed.getPropertyValue('border-bottom-left-radius')
   ];
   if (!radii.some(positiveTableRadius)) return null;
-  return {
-    borderCollapse: 'separate',
-    overflowX: overflowX as 'hidden' | 'clip',
-    overflowY: overflowY as 'hidden' | 'clip',
-    radiusEligible: true
-  };
+  return { borderCollapse: 'separate', overflowX, overflowY };
 }
 
 export function cssColorAlpha(value: string): number | null {
@@ -453,10 +484,9 @@ export function tableScrollOwnerFreshnessSignature(source: Element, runtime: Bro
     'border-collapse',
     'border-spacing',
     'border-radius',
-    'border-top-left-radius',
-    'border-top-right-radius',
-    'border-bottom-right-radius',
-    'border-bottom-left-radius',
+    ...TABLE_BORDER_CORNERS.map(([corner]) => `border-${corner}-radius`),
+    'border-image-source',
+    ...TABLE_BORDER_PAINT_PROPERTIES,
     'overflow-x',
     'overflow-y',
     'table-layout'

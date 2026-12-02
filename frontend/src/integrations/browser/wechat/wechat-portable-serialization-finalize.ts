@@ -13,13 +13,17 @@ import {
 	MERMAID_SVG_ROOTS,
 	TASK_LIST_CHECKBOX_CLONES,
 	THEME_HEADING_SUFFIX_CLONES,
+	THEME_IMAGE_BACKDROP_CARRIERS,
 	THEME_IMAGE_CLONES,
 	WECHAT_MATH_EMPTY_TRANSPORT_CARRIERS,
 	WECHAT_PNG_GENERATED_IMAGES,
 	WECHAT_PNG_VISUAL_CLONES,
 	WECHAT_STRUCTURE_REPLACEMENTS,
 } from "./wechat-clone-metadata";
-import { splitCssDeclarations } from "./wechat-css-list";
+import {
+	formatCssDeclaration,
+	splitCssDeclarations,
+} from "./wechat-css-list";
 import {
 	applyWechatHrSvgBackgroundProjections,
 	type WechatHrSvgBackgroundCapture,
@@ -337,14 +341,29 @@ export function clampPortableRootHorizontalPadding(root: HTMLElement): void {
 			(declaration) =>
 				!PORTABLE_ROOT_PADDING_PROPERTIES.has(declaration.property),
 		)
-		.map(
-			(declaration) =>
-				`${declaration.property}:${declaration.value}${declaration.important ? "!important" : ""}`,
-		);
+		.map(formatCssDeclaration);
 	root.setAttribute(
 		"style",
 		[...retained, ...updatedPaddingDeclarations].filter(Boolean).join(";"),
 	);
+
+	// Synchronize negative horizontal bleed margins on direct root backdrop
+	// carriers so clamping desktop root padding never leaves them overflowing.
+	const syncedCarrierMargins: string[] = [];
+	if (clampLeft) {
+		syncedCarrierMargins.push(
+			`margin-left:-${MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX}px`,
+		);
+	}
+	if (clampRight) {
+		syncedCarrierMargins.push(
+			`margin-right:-${MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX}px`,
+		);
+	}
+	for (const child of Array.from(root.children)) {
+		if (!THEME_IMAGE_BACKDROP_CARRIERS.has(child)) continue;
+		replaceDeclarations(child, syncedCarrierMargins);
+	}
 }
 
 export function finalizeMarkup(

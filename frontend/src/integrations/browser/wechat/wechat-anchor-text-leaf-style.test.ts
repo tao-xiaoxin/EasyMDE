@@ -811,4 +811,17 @@ describe("WeChat portable anchor text-leaf style preservation", () => {
 		const svgAnchor = finalized.querySelector("svg a");
 		expect(svgAnchor?.querySelector("span[leaf]")).toBeNull();
 	});
+
+	it("does not move CSS Color 4 transparent backgrounds onto anchor text leaves", () => {
+		const root = document.createElement("section");
+		root.innerHTML = [
+			'<p><a href="https://example.com" style="color:rgb(10, 20, 30);background-color:rgb(0, 0, 0, 0)">Zero 4-arg</a></p>',
+			'<p><a href="https://example.com" style="color:rgb(10, 20, 30);background-color:#0000">Zero hex</a></p>',
+			'<p><a href="https://example.com" style="color:rgb(10, 20, 30);background-color:oklch(0.5 0 0 / 0)">Zero oklch</a></p>',
+		].join("");
+		const finalized = finalizeMarkup(root, new Set());
+		for (const leaf of Array.from(finalized.querySelectorAll("a > span[leaf]"))) {
+			expect(leaf.getAttribute("style") ?? "").not.toContain("background-color");
+		}
+	});
 });

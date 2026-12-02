@@ -4,7 +4,8 @@ import { createBrowserWechatClipboard } from './create-browser-wechat-clipboard'
 import {
   isZeroBorderSpacing,
   tableHeaderBackgroundMetadata,
-  tableHeaderPaintFreshnessSignature
+  tableHeaderPaintFreshnessSignature,
+  tableScrollOwnerMetadata
 } from './wechat-list-table-layout';
 
 import {
@@ -828,6 +829,69 @@ describe('createBrowserWechatClipboard', () => {
         'background-color:rgb(255,243,228)'
       );
     });
+  });
+
+  it('classifies painted rounded table corners accurately across CSS Color 4, hex, named colors, and border-image-source normalization', () => {
+    const table = document.createElement('table');
+    const baseStyle = (overrides: Record<string, string>) =>
+      declaration({
+        display: 'table',
+        'border-collapse': 'separate',
+        'border-spacing': '0px 0px',
+        'table-layout': 'auto',
+        'overflow-x': 'visible',
+        'overflow-y': 'visible',
+        'border-image-source': 'none',
+        'border-top-left-radius': '8px',
+        'border-top-width': '1px',
+        'border-top-style': 'solid',
+        'border-top-color': 'rgb(0, 0, 0)',
+        ...overrides
+      });
+
+    // Transparent CSS Color 4 / hex / named border colors must NOT count as painted corners.
+    for (const transparentColor of [
+      'rgb(0, 0, 0, 0)',
+      'hsl(0, 0%, 0%, 0)',
+      'rgb(0% 0% 0% / 0)',
+      'oklch(0.5 0.1 120 / 0)',
+      '#0000',
+      '#11223300',
+      'transparent'
+    ]) {
+      expect(
+        tableScrollOwnerMetadata(table, baseStyle({ 'border-top-color': transparentColor })),
+        `transparent ${transparentColor}`
+      ).toBeNull();
+    }
+
+    // Visible hex, named, and CSS Color 4 border colors DO count as painted corners.
+    for (const visibleColor of ['#333', '#112233', '#11223380', 'red', 'rebeccapurple', 'rgb(0, 0, 0, 0.5)']) {
+      expect(
+        tableScrollOwnerMetadata(table, baseStyle({ 'border-top-color': visibleColor })),
+        `visible ${visibleColor}`
+      ).toEqual({ borderCollapse: 'separate', overflowX: 'visible', overflowY: 'visible' });
+    }
+
+    // Empty and whitespace/uppercase `none` border-image-source and normalized border-style work cleanly.
+    expect(
+      tableScrollOwnerMetadata(
+        table,
+        baseStyle({ 'border-image-source': '', 'border-top-style': ' SOLID ' })
+      )
+    ).toEqual({ borderCollapse: 'separate', overflowX: 'visible', overflowY: 'visible' });
+    expect(
+      tableScrollOwnerMetadata(
+        table,
+        baseStyle({ 'border-image-source': ' NONE ', 'border-top-style': ' NONE ' })
+      )
+    ).toBeNull();
+    expect(
+      tableScrollOwnerMetadata(
+        table,
+        baseStyle({ 'border-image-source': 'url("border.png")' })
+      )
+    ).toBeNull();
   });
 
 });

@@ -3,6 +3,7 @@ import type { MermaidContentBox, MermaidContentBoxLease } from './wechat-mermaid
 import { assertPngConversionCurrent, type WechatPngConversionContext } from './wechat-png-conversion-policy';
 
 export const BACKGROUND_SERIALIZATION_YIELD_BUDGET_MS = 8;
+export const THEME_IMAGE_FETCH_TIMEOUT_MS = 10_000;
 
 export type ClipboardItemConstructor = new (payload: Record<string, Blob | PromiseLike<Blob>>) => unknown;
 
@@ -27,6 +28,11 @@ export type BrowserWechatClipboardRuntime = Readonly<{
 
 export type SerializationYield = (() => Promise<void>) & { shouldYield: () => boolean };
 
+export type SlicePseudoStyleMemo<T> = Readonly<{
+  clear: () => void;
+  read: (element: Element, pseudoElement?: string) => T;
+}>;
+
 export type SliceGetComputedStyleCache = Readonly<{
   clear: () => void;
   getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'];
@@ -39,6 +45,61 @@ export type SliceComputedStyleCache = Readonly<{
 }>;
 
 /**
+ * Memoizes `(element, pseudoElement)` lookups within a single synchronous work
+ * slice. Callers MUST invoke `clear()` across every browser yield or async
+ * suspension so mid-walk style mutations are never missed.
+ */
+export function createSlicePseudoStyleMemo<T>(
+  read: (element: Element, pseudoElement?: string) => T
+): SlicePseudoStyleMemo<T> {
+  let elementValues = new WeakMap<Element, T>();
+  let beforeValues = new WeakMap<Element, T>();
+  let afterValues = new WeakMap<Element, T>();
+  let otherPseudoValues = new WeakMap<Element, Map<string, T>>();
+
+  const cachedRead = (element: Element, pseudoElement?: string): T => {
+    if (!pseudoElement) {
+      if (elementValues.has(element)) return elementValues.get(element) as T;
+      const value = read(element);
+      elementValues.set(element, value);
+      return value;
+    }
+    if ('::before' === pseudoElement) {
+      if (beforeValues.has(element)) return beforeValues.get(element) as T;
+      const value = read(element, pseudoElement);
+      beforeValues.set(element, value);
+      return value;
+    }
+    if ('::after' === pseudoElement) {
+      if (afterValues.has(element)) return afterValues.get(element) as T;
+      const value = read(element, pseudoElement);
+      afterValues.set(element, value);
+      return value;
+    }
+    let map = otherPseudoValues.get(element);
+    if (map) {
+      if (map.has(pseudoElement)) return map.get(pseudoElement) as T;
+    } else {
+      map = new Map<string, T>();
+      otherPseudoValues.set(element, map);
+    }
+    const value = read(element, pseudoElement);
+    map.set(pseudoElement, value);
+    return value;
+  };
+
+  return {
+    clear: () => {
+      elementValues = new WeakMap<Element, T>();
+      beforeValues = new WeakMap<Element, T>();
+      afterValues = new WeakMap<Element, T>();
+      otherPseudoValues = new WeakMap<Element, Map<string, T>>();
+    },
+    read: cachedRead
+  };
+}
+
+/**
  * Memoizes `getComputedStyle(element, pseudoElement)` within a single
  * synchronous work slice. Callers MUST invoke `clear()` across every browser
  * yield or async suspension so mid-walk style mutations are never missed.
@@ -46,88 +107,24 @@ export type SliceComputedStyleCache = Readonly<{
 export function createSliceGetComputedStyleCache(
   getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle']
 ): SliceGetComputedStyleCache {
-  let elementStyles = new WeakMap<Element, CSSStyleDeclaration>();
-  let beforeStyles = new WeakMap<Element, CSSStyleDeclaration>();
-  let afterStyles = new WeakMap<Element, CSSStyleDeclaration>();
-  let otherPseudoStyles = new WeakMap<Element, Map<string, CSSStyleDeclaration>>();
-
-  const cachedGetComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'] = (element, pseudoElement) => {
-    if (!pseudoElement) {
-      const cached = elementStyles.get(element);
-      if (undefined !== cached) return cached;
-      const computed = getComputedStyle(element);
-      elementStyles.set(element, computed);
-      return computed;
-    }
-    if ('::before' === pseudoElement) {
-      const cached = beforeStyles.get(element);
-      if (undefined !== cached) return cached;
-      const computed = getComputedStyle(element, pseudoElement);
-      beforeStyles.set(element, computed);
-      return computed;
-    }
-    if ('::after' === pseudoElement) {
-      const cached = afterStyles.get(element);
-      if (undefined !== cached) return cached;
-      const computed = getComputedStyle(element, pseudoElement);
-      afterStyles.set(element, computed);
-      return computed;
-    }
-    let map = otherPseudoStyles.get(element);
-    if (map) {
-      const cached = map.get(pseudoElement);
-      if (undefined !== cached) return cached;
-    } else {
-      map = new Map<string, CSSStyleDeclaration>();
-      otherPseudoStyles.set(element, map);
-    }
-    const computed = getComputedStyle(element, pseudoElement);
-    map.set(pseudoElement, computed);
-    return computed;
-  };
-
+  const memo = createSlicePseudoStyleMemo(getComputedStyle);
   return {
-    clear: () => {
-      elementStyles = new WeakMap<Element, CSSStyleDeclaration>();
-      beforeStyles = new WeakMap<Element, CSSStyleDeclaration>();
-      afterStyles = new WeakMap<Element, CSSStyleDeclaration>();
-      otherPseudoStyles = new WeakMap<Element, Map<string, CSSStyleDeclaration>>();
-    },
-    getComputedStyle: cachedGetComputedStyle
+    clear: memo.clear,
+    getComputedStyle: memo.read
   };
 }
 
 export function createSliceComputedStyleCache(
-  runtime: BrowserWechatClipboardRuntime,
-  options?: Readonly<{ clearOnFetch?: boolean }>
+  runtime: BrowserWechatClipboardRuntime
 ): SliceComputedStyleCache {
   const baseCache = createSliceGetComputedStyleCache(runtime.getComputedStyle);
-  const clear = baseCache.clear;
-  const wrappedFetch =
-    options?.clearOnFetch && runtime.fetch
-      ? async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-          clear();
-          try {
-            return await runtime.fetch!(input, init);
-          } finally {
-            clear();
-          }
-        }
-      : runtime.fetch;
-  const cachedRuntime: BrowserWechatClipboardRuntime = wrappedFetch
-    ? {
-        ...runtime,
-        fetch: wrappedFetch,
-        getComputedStyle: baseCache.getComputedStyle
-      }
-    : {
-        ...runtime,
-        getComputedStyle: baseCache.getComputedStyle
-      };
   return {
-    clear,
+    clear: baseCache.clear,
     getComputedStyle: baseCache.getComputedStyle,
-    runtime: cachedRuntime
+    runtime: {
+      ...runtime,
+      getComputedStyle: baseCache.getComputedStyle
+    }
   };
 }
 

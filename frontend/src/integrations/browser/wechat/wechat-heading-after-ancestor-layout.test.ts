@@ -6,12 +6,16 @@ import {
 } from "vitest";
 
 import { createBrowserWechatClipboard } from "./create-browser-wechat-clipboard";
-import { resolveAdjoiningAfterMargin } from "./wechat-heading-after-layout-analysis";
+import {
+	headingAfterPseudoFlowFreshnessSignature,
+	resolveAdjoiningAfterMargin,
+} from "./wechat-heading-after-layout-analysis";
 import {
 	blobText,
 	declaration,
 	declaredStyleValue,
 	installClipboardTestEnvironment,
+	mockStyleRuntime,
 } from "./wechat-clipboard-test-fixtures";
 
 import {
@@ -847,5 +851,30 @@ describe("WeChat heading-after ancestor layout", () => {
 		expect(declaredStyleValue(marker, "transform")).toBe(
 			"matrix(0, 1, -1, 0, 0, 0)",
 		);
+	});
+
+	it("invalidates headingAfterPseudoFlowFreshnessSignature when a following leading inline box fragment changes", () => {
+		const article = document.createElement("article");
+		article.innerHTML = "<h2>Heading</h2><p><a>Link</a></p>";
+		const heading = article.querySelector("h2") as HTMLElement;
+		const inline = article.querySelector("a") as HTMLElement;
+		const clientRectsSpy = vi.spyOn(inline, "getClientRects");
+		const runtime = mockStyleRuntime((element, pseudo) => {
+			if (element === heading && "::after" === pseudo) {
+				return declaration({ content: '""', position: "absolute" });
+			}
+			if (pseudo) return declaration({ content: "none" });
+			if (element === inline) return declaration({ display: "inline", position: "static" });
+			return declaration({ display: "block", "margin-top": "16px" });
+		});
+		try {
+			clientRectsSpy.mockReturnValue([new DOMRect(0, 0, 12, 16)] as unknown as DOMRectList);
+			const nonEmptySig = headingAfterPseudoFlowFreshnessSignature(heading, runtime);
+			clientRectsSpy.mockReturnValue([new DOMRect(0, 0, 0, 16)] as unknown as DOMRectList);
+			const emptySig = headingAfterPseudoFlowFreshnessSignature(heading, runtime);
+			expect(emptySig).not.toBe(nonEmptySig);
+		} finally {
+			clientRectsSpy.mockRestore();
+		}
 	});
 });

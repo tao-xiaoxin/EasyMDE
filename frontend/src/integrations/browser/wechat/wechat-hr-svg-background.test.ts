@@ -286,6 +286,30 @@ describe("wechat-hr-svg-background", () => {
 				extractSingleSvgDataUrlMarkup('url("https://evil.example/x.svg")'),
 			).toBeNull();
 		});
+
+		it("emits canonical SVGPathData encoding, maps currentColor to #000000, and rejects stroke-width that rounds to 0", () => {
+			const canonicalParsed = parseSafeStaticHrSvg(
+				svgBgUrl(
+					'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><path d="M 0 , 5   L 20 , 5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+				),
+				document,
+			);
+			expect(canonicalParsed).not.toBeNull();
+			const pathAttrs = Object.fromEntries(
+				canonicalParsed?.children[0]?.attributes ?? [],
+			);
+			expect(pathAttrs.d).toBe("M0 5L20 5");
+			expect(pathAttrs.stroke).toBe("#000000");
+
+			// stroke-width="0.001" formats to "0" so a stroke-only path has zero visible paint.
+			const invisibleStroke = parseSafeStaticHrSvg(
+				svgBgUrl(
+					'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><path d="M0 5L20 5" fill="none" stroke="#19c8b9" stroke-width="0.001"/></svg>',
+				),
+				document,
+			);
+			expect(invisibleStroke).toBeNull();
+		});
 	});
 
 	describe("portable projection, responsiveness, and layout modes", () => {

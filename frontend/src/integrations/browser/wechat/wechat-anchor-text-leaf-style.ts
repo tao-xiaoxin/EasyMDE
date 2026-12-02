@@ -2,7 +2,12 @@ import {
 	GENERATED_PSEUDO_CLONE_OWNERS,
 	GENERATED_TEXT_LEAF_WRAPPERS,
 } from "./wechat-clone-metadata";
-import { type CssDeclaration, splitCssDeclarations } from "./wechat-css-list";
+import { parseCssColorAlpha } from "./wechat-css-color";
+import {
+	type CssDeclaration,
+	formatCssDeclaration,
+	splitCssDeclarations,
+} from "./wechat-css-list";
 import { WECHAT_GRADIENT_FUNCTION } from "./wechat-style-policy-catalog";
 
 const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
@@ -36,8 +41,6 @@ const BORDER_BOTTOM_PROPERTIES: ReadonlySet<string> = new Set([
 const OTHER_BORDER_SIDES = ["top", "right", "left"] as const;
 
 const ZERO_CSS_LENGTH = /^[+-]?(?:0(?:\.0+)?|\.0+)(?:[a-z%]+)?$/iu;
-const TRANSPARENT_RGB_FUNCTION =
-	/^rgba?\(\s*(?:\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*,\s*0(?:\.0+)?|\d+(?:\.\d+)?\s+\d+(?:\.\d+)?\s+\d+(?:\.\d+)?\s*\/\s*0(?:\.0+)?%?)\s*\)$/iu;
 
 function effectiveDeclarations(styleText: string): Map<string, CssDeclaration> {
 	const effective = new Map<string, CssDeclaration>();
@@ -47,10 +50,6 @@ function effectiveDeclarations(styleText: string): Map<string, CssDeclaration> {
 		effective.set(declaration.property, declaration);
 	}
 	return effective;
-}
-
-function formatDeclaration(declaration: CssDeclaration): string {
-	return `${declaration.property}:${declaration.value}${declaration.important ? "!important" : ""}`;
 }
 
 function isZeroCssLength(value: string): boolean {
@@ -63,13 +62,6 @@ function isZeroCssLengthList(value: string): boolean {
 		.split(/[\s/]+/u)
 		.filter(Boolean);
 	return tokens.length > 0 && tokens.every(isZeroCssLength);
-}
-
-function isTransparentColor(value: string): boolean {
-	const normalized = value.trim().toLowerCase();
-	return (
-		"transparent" === normalized || TRANSPARENT_RGB_FUNCTION.test(normalized)
-	);
 }
 
 function isBorderShorthandActive(value: string): boolean {
@@ -207,7 +199,9 @@ function applyDeclarationsToTextLeaf(
 		appliedProperties.add(declaration.property);
 	}
 	if (!added.length) return appliedProperties;
-	const serialized = [...existing, ...added].map(formatDeclaration).join(";");
+	const serialized = [...existing, ...added]
+		.map(formatCssDeclaration)
+		.join(";");
 	wrapper.setAttribute("style", serialized);
 	return appliedProperties;
 }
@@ -222,7 +216,7 @@ function removePropertiesFromElement(
 		({ property }) => !propertiesToRemove.has(property),
 	);
 	if (retained.length) {
-		element.setAttribute("style", retained.map(formatDeclaration).join(";"));
+		element.setAttribute("style", retained.map(formatCssDeclaration).join(";"));
 	} else {
 		element.removeAttribute("style");
 	}
@@ -317,7 +311,7 @@ export function preserveAnchorTextLeafStyles(
 			const backgroundColor = effective.get("background-color");
 			if (
 				backgroundColor &&
-				!isTransparentColor(backgroundColor.value) &&
+				0 !== parseCssColorAlpha(backgroundColor.value) &&
 				!paintedBackgroundImage
 			) {
 				declarationsToCarry.push(backgroundColor);

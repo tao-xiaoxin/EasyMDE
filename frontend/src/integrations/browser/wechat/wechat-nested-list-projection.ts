@@ -4,7 +4,7 @@ import {
 } from "./wechat-clone-metadata";
 import type { BrowserWechatClipboardRuntime } from "./wechat-clipboard-runtime";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
-import { cssColorAlpha } from "./wechat-list-table-layout";
+import { parseCssColorAlpha } from "./wechat-css-color";
 import { transferNativeListMarkerPaint } from "./wechat-native-list-marker-paint";
 import { finiteCssPixelValue } from "./wechat-preview-measurement";
 import { pseudoContent } from "./wechat-pseudo-content";
@@ -173,7 +173,7 @@ function hasUnsupportedDirectText(
 function isVisibleColor(value: string): boolean {
 	const color = normalized(value);
 	if (!color || ["none", "transparent"].includes(color)) return false;
-	const alpha = cssColorAlpha(color);
+	const alpha = parseCssColorAlpha(color);
 	return null === alpha || alpha > 0;
 }
 

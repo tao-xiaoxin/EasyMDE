@@ -3,7 +3,11 @@ import {
 	backgroundPositionAxis,
 } from "./wechat-background-images";
 import { WECHAT_STRUCTURE_REPLACEMENTS } from "./wechat-clone-metadata";
-import { splitCssDeclarations, splitCssList } from "./wechat-css-list";
+import {
+	formatCssDeclaration,
+	splitCssDeclarations,
+	splitCssList,
+} from "./wechat-css-list";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import {
 	formatSvgNumber,
@@ -84,14 +88,9 @@ export type WechatHrSvgBackgroundCapture = Readonly<{
 	continuousTile: boolean;
 }>;
 
-type ParsedBackgroundRepeat = Readonly<{
-	x: "repeat" | "no-repeat" | "space" | "round";
-	y: "repeat" | "no-repeat" | "space" | "round";
-}>;
+type BackgroundRepeatAxis = "repeat" | "no-repeat" | "space" | "round";
 
-function parseBackgroundRepeatAxis(
-	token: string,
-): "repeat" | "no-repeat" | "space" | "round" | null {
+function parseBackgroundRepeatAxis(token: string): BackgroundRepeatAxis | null {
 	const normalized = token.trim().toLowerCase();
 	if (
 		"repeat" === normalized ||
@@ -104,25 +103,21 @@ function parseBackgroundRepeatAxis(
 	return null;
 }
 
-function parseBackgroundRepeat(
+function parseBackgroundRepeatX(
 	computed: CSSStyleDeclaration,
-): ParsedBackgroundRepeat {
+): BackgroundRepeatAxis {
 	const raw = splitCssList(computed.getPropertyValue("background-repeat"))[0]
 		?.trim()
 		.toLowerCase();
-	if (!raw) return { x: "repeat", y: "repeat" };
+	if (!raw) return "repeat";
 	const tokens = raw.split(/\s+/u).filter(Boolean);
 	if (1 === tokens.length) {
 		const only = tokens[0] ?? "";
-		if ("repeat-x" === only) return { x: "repeat", y: "no-repeat" };
-		if ("repeat-y" === only) return { x: "no-repeat", y: "repeat" };
-		const axis = parseBackgroundRepeatAxis(only);
-		if (axis) return { x: axis, y: axis };
-		return { x: "repeat", y: "repeat" };
+		if ("repeat-x" === only) return "repeat";
+		if ("repeat-y" === only) return "no-repeat";
+		return parseBackgroundRepeatAxis(only) ?? "repeat";
 	}
-	const x = parseBackgroundRepeatAxis(tokens[0] ?? "") ?? "repeat";
-	const y = parseBackgroundRepeatAxis(tokens[1] ?? "") ?? "repeat";
-	return { x, y };
+	return parseBackgroundRepeatAxis(tokens[0] ?? "") ?? "repeat";
 }
 
 function parseSizeLength(token: string, basis: number): number | null {
@@ -145,7 +140,7 @@ function resolveTileGeometry(
 	svg: SafeStaticHrSvg,
 	containerWidth: number,
 	containerHeight: number,
-	repeatX: ParsedBackgroundRepeat["x"],
+	repeatX: BackgroundRepeatAxis,
 ): Readonly<{
 	slotWidth: number;
 	slotHeight: number;
@@ -389,13 +384,13 @@ export function captureWechatHrSvgBackground(
 			: rectHeight;
 	if (null === containerHeight || containerHeight <= 0) return null;
 
-	const repeat = parseBackgroundRepeat(computed);
+	const repeatX = parseBackgroundRepeatX(computed);
 	const tile = resolveTileGeometry(
 		computed,
 		svg,
 		containerWidth,
 		containerHeight,
-		repeat.x,
+		repeatX,
 	);
 	if (!tile) return null;
 
@@ -421,10 +416,10 @@ export function captureWechatHrSvgBackground(
 	let justifyContent: WechatHrSvgBackgroundCapture["justifyContent"];
 	let continuousTile = false;
 
-	if ("no-repeat" === repeat.x) {
+	if ("no-repeat" === repeatX) {
 		tileCount = 1;
 		justifyContent = positionalJustify;
-	} else if ("space" === repeat.x) {
+	} else if ("space" === repeatX) {
 		const desired = Math.max(1, Math.floor(containerWidth / tile.slotWidth));
 		const minTileStep =
 			tile.graphicWidth + Math.min(4, tile.graphicWidth * 0.125);
@@ -434,9 +429,9 @@ export function captureWechatHrSvgBackground(
 		);
 		tileCount = Math.min(MAX_HR_SVG_TILES, desired, mobileMax);
 		justifyContent = tileCount > 1 ? "space-between" : "center";
-	} else if (isSpacedTile || "round" === repeat.x) {
+	} else if (isSpacedTile || "round" === repeatX) {
 		const rawCount =
-			"round" === repeat.x
+			"round" === repeatX
 				? Math.round(containerWidth / tile.slotWidth)
 				: Math.floor(containerWidth / tile.slotWidth);
 		const desired = Math.max(1, rawCount);
@@ -536,9 +531,7 @@ function buildProjectedSectionStyle(
 			}
 			hasExplicitMaxWidth = true;
 		}
-		retained.push(
-			`${declaration.property}:${declaration.value}${declaration.important ? "!important" : ""}`,
-		);
+		retained.push(formatCssDeclaration(declaration));
 	}
 
 	if (!hasExplicitMaxWidth) {

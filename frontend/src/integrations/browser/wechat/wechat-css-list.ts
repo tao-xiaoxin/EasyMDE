@@ -70,3 +70,8 @@ export function splitCssDeclarations(value: string): CssDeclaration[] {
   });
   return declarations;
 }
+
+/** Formats a parsed CSS declaration back into an inline style entry. */
+export function formatCssDeclaration(declaration: CssDeclaration): string {
+  return `${declaration.property}:${declaration.value}${declaration.important ? '!important' : ''}`;
+}

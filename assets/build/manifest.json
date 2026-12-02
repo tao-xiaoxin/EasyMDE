@@ -6,8 +6,8 @@
       "_admin-editor-chunk-M4fv0f6n.js"
     ]
   },
-  "_admin-editor-chunk-CVKRQmJ1.js": {
-    "file": "assets/admin-editor-chunk-CVKRQmJ1.js",
+  "_admin-editor-chunk-BGy6I01-.js": {
+    "file": "assets/admin-editor-chunk-BGy6I01-.js",
     "name": "wechat-managed-fonts",
     "imports": [
       "_admin-editor-chunk-M4fv0f6n.js"
@@ -18,7 +18,7 @@
     "name": "shared"
   },
   "frontend/src/entrypoints/admin-editor.tsx": {
-    "file": "assets/admin-editor-BNK1yuAx.js",
+    "file": "assets/admin-editor-CUMUn8qs.js",
     "name": "editor",
     "src": "frontend/src/entrypoints/admin-editor.tsx",
     "isEntry": true,
@@ -67,23 +67,23 @@
     ]
   },
   "frontend/src/integrations/browser/wechat/create-browser-wechat-clipboard.ts": {
-    "file": "assets/admin-editor-chunk-Du8eYt2y.js",
+    "file": "assets/admin-editor-chunk-CdhaTEfN.js",
     "name": "create-browser-wechat-clipboard",
     "src": "frontend/src/integrations/browser/wechat/create-browser-wechat-clipboard.ts",
     "isDynamicEntry": true,
     "imports": [
       "_admin-editor-chunk-M4fv0f6n.js",
-      "_admin-editor-chunk-CVKRQmJ1.js"
+      "_admin-editor-chunk-BGy6I01-.js"
     ]
   },
   "frontend/src/integrations/browser/wechat/create-browser-wechat-visual-rasterizer.ts": {
-    "file": "assets/admin-editor-chunk-DHzwUhBF.js",
+    "file": "assets/admin-editor-chunk-Z6jPsgDC.js",
     "name": "create-browser-wechat-visual-rasterizer",
     "src": "frontend/src/integrations/browser/wechat/create-browser-wechat-visual-rasterizer.ts",
     "isDynamicEntry": true,
     "imports": [
       "_admin-editor-chunk-M4fv0f6n.js",
-      "_admin-editor-chunk-CVKRQmJ1.js"
+      "_admin-editor-chunk-BGy6I01-.js"
     ]
   },
   "node_modules/@codemirror/lang-json/dist/index.js": {

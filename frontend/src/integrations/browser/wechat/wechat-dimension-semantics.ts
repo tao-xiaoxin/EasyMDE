@@ -1,5 +1,9 @@
 import { ROOT_EXPORT_STYLE_PROPERTIES, WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE } from './wechat-style-policy-catalog';
-import type { BrowserWechatClipboardRuntime, SliceComputedStyleCache } from './wechat-clipboard-runtime';
+import {
+  type BrowserWechatClipboardRuntime,
+  createSlicePseudoStyleMemo,
+  type SliceComputedStyleCache
+} from './wechat-clipboard-runtime';
 
 export type WechatDimensionSemanticsContext = Readonly<{
   cleanup: () => void;
@@ -40,10 +44,21 @@ const DIMENSION_SEMANTICS_SOURCE_RUNTIME = new WeakMap<
   BrowserWechatClipboardRuntime
 >();
 
+const DIMENSION_SEMANTICS_CANONICAL_CONTEXT = new WeakMap<
+  WechatDimensionSemanticsContext,
+  WechatDimensionSemanticsContext
+>();
+
+export function canonicalDimensionSemanticsContext(
+  context: WechatDimensionSemanticsContext
+): WechatDimensionSemanticsContext {
+  return DIMENSION_SEMANTICS_CANONICAL_CONTEXT.get(context) ?? context;
+}
+
 export function dimensionSemanticsSourceRuntime(
   context: WechatDimensionSemanticsContext
 ): BrowserWechatClipboardRuntime | undefined {
-  return DIMENSION_SEMANTICS_SOURCE_RUNTIME.get(context);
+  return DIMENSION_SEMANTICS_SOURCE_RUNTIME.get(canonicalDimensionSemanticsContext(context));
 }
 
 export type SliceDimensionSemanticsCache = Readonly<{
@@ -66,49 +81,24 @@ export function createSliceDimensionSemanticsCache(
   if (!dimensionSemantics) {
     return { clear: () => undefined, dimensionSemantics: null };
   }
-  const sharesSourceRuntime = dimensionSemanticsSourceRuntime(dimensionSemantics) === rawRuntime;
-  let elementStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
-  let beforeStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
-  let afterStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
-  let otherPseudoStyles = new WeakMap<Element, Map<string, CSSStyleDeclaration | null>>();
+  const canonical = canonicalDimensionSemanticsContext(dimensionSemantics);
+  const sharesSourceRuntime = dimensionSemanticsSourceRuntime(canonical) === rawRuntime;
+  const computedMemo = createSlicePseudoStyleMemo((source, pseudoElement) =>
+    dimensionSemantics.getComputedStyle(source, pseudoElement)
+  );
   let sourceStyles = new WeakMap<Element, CSSStyleDeclaration>();
 
+  const clear = (): void => {
+    computedMemo.clear();
+    sourceStyles = new WeakMap<Element, CSSStyleDeclaration>();
+  };
+
   const wrapped: WechatDimensionSemanticsContext = {
-    cleanup: () => dimensionSemantics.cleanup(),
-    getComputedStyle: (source, pseudoElement) => {
-      if (!pseudoElement) {
-        const cached = elementStyles.get(source);
-        if (undefined !== cached) return cached;
-        const computed = dimensionSemantics.getComputedStyle(source);
-        elementStyles.set(source, computed);
-        return computed;
-      }
-      if ('::before' === pseudoElement) {
-        const cached = beforeStyles.get(source);
-        if (undefined !== cached) return cached;
-        const computed = dimensionSemantics.getComputedStyle(source, pseudoElement);
-        beforeStyles.set(source, computed);
-        return computed;
-      }
-      if ('::after' === pseudoElement) {
-        const cached = afterStyles.get(source);
-        if (undefined !== cached) return cached;
-        const computed = dimensionSemantics.getComputedStyle(source, pseudoElement);
-        afterStyles.set(source, computed);
-        return computed;
-      }
-      let map = otherPseudoStyles.get(source);
-      if (map) {
-        const cached = map.get(pseudoElement);
-        if (undefined !== cached) return cached;
-      } else {
-        map = new Map<string, CSSStyleDeclaration | null>();
-        otherPseudoStyles.set(source, map);
-      }
-      const computed = dimensionSemantics.getComputedStyle(source, pseudoElement);
-      map.set(pseudoElement, computed);
-      return computed;
+    cleanup: () => {
+      clear();
+      dimensionSemantics.cleanup();
     },
+    getComputedStyle: computedMemo.read,
     getFormattingOwnerDisplay: (source) => dimensionSemantics.getFormattingOwnerDisplay(source),
     getRefreshGeneration: () => dimensionSemantics.getRefreshGeneration(),
     getRootComputedStyle: (source, pseudoElement) => dimensionSemantics.getRootComputedStyle(source, pseudoElement),
@@ -122,17 +112,16 @@ export function createSliceDimensionSemanticsCache(
           return computed;
         },
     rasterizesVisualRoots: dimensionSemantics.rasterizesVisualRoots,
-    refresh: () => dimensionSemantics.refresh()
+    refresh: () => {
+      clear();
+      styleCache.clear();
+      dimensionSemantics.refresh();
+    }
   };
+  DIMENSION_SEMANTICS_CANONICAL_CONTEXT.set(wrapped, canonical);
 
   return {
-    clear: () => {
-      elementStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
-      beforeStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
-      afterStyles = new WeakMap<Element, CSSStyleDeclaration | null>();
-      otherPseudoStyles = new WeakMap<Element, Map<string, CSSStyleDeclaration | null>>();
-      sourceStyles = new WeakMap<Element, CSSStyleDeclaration>();
-    },
+    clear,
     dimensionSemantics: wrapped
   };
 }

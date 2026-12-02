@@ -1,4 +1,5 @@
 import { SVGPathData } from "svg-pathdata";
+import { parseCssColorAlpha } from "./wechat-css-color";
 import { splitCssList } from "./wechat-css-list";
 
 export const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -232,32 +233,11 @@ export function isSafeStaticSvgColor(value: string): boolean {
 
 function colorHasVisiblePaint(color: string): boolean {
 	const normalized = color.trim().toLowerCase();
-	if (!normalized || "none" === normalized || "transparent" === normalized) {
+	if (!normalized || "none" === normalized) {
 		return false;
 	}
-	if (SAFE_HEX_COLOR.test(normalized)) {
-		if (5 === normalized.length && "0" === normalized[4]) return false;
-		if (9 === normalized.length && "00" === normalized.slice(7)) return false;
-		return true;
-	}
-	const rgbMatch = /^rgba?\(\s*([^()]+)\s*\)$/u.exec(normalized);
-	if (rgbMatch?.[1]) {
-		const body = rgbMatch[1].trim();
-		let alphaToken: string | null = null;
-		if (body.includes(",")) {
-			const parts = body.split(",").map((part) => part.trim());
-			if (4 === parts.length) alphaToken = parts[3] ?? null;
-		} else if (body.includes("/")) {
-			alphaToken = body.split("/")[1]?.trim() ?? null;
-		}
-		if (null !== alphaToken) {
-			const numeric = alphaToken.endsWith("%")
-				? Number(alphaToken.slice(0, -1))
-				: Number(alphaToken);
-			if (!Number.isFinite(numeric) || numeric <= 0) return false;
-		}
-	}
-	return true;
+	const alpha = parseCssColorAlpha(normalized);
+	return null === alpha ? "currentcolor" === normalized : alpha > 0;
 }
 
 function decodeBase64Utf8(payload: string): string | null {
@@ -433,9 +413,10 @@ function validatePathData(
 	) {
 		return null;
 	}
+	const pathData = new SVGPathData(commands);
 	let bounds: ReturnType<SVGPathData["getBounds"]>;
 	try {
-		bounds = new SVGPathData(commands).getBounds();
+		bounds = pathData.getBounds();
 	} catch {
 		return null;
 	}
@@ -449,7 +430,7 @@ function validatePathData(
 		return null;
 	}
 	return {
-		d: trimmed,
+		d: pathData.encode(),
 		hasFillableArea: bounds.maxX > bounds.minX && bounds.maxY > bounds.minY,
 		hasStrokeSegment: commands.some(
 			(command) =>
@@ -473,31 +454,43 @@ function validateCommonPaintAttribute(
 ): string | null {
 	const trimmed = rawValue.trim();
 	switch (name) {
-		case "fill":
+		case "fill": {
 			if (!isSafeStaticSvgColor(trimmed)) return null;
-			paint.fill = trimmed.toLowerCase();
-			return trimmed;
-		case "stroke":
+			// Inside an isolated `data:image/svg+xml` background image,
+			// `currentColor` resolves to the SVG root's initial `black`
+			// rather than the host `<hr>` text color.
+			const resolved =
+				"currentcolor" === trimmed.toLowerCase() ? "#000000" : trimmed;
+			paint.fill = resolved.toLowerCase();
+			return resolved;
+		}
+		case "stroke": {
 			if (!isSafeStaticSvgColor(trimmed)) return null;
-			paint.stroke = trimmed.toLowerCase();
-			return trimmed;
+			const resolved =
+				"currentcolor" === trimmed.toLowerCase() ? "#000000" : trimmed;
+			paint.stroke = resolved.toLowerCase();
+			return resolved;
+		}
 		case "fill-opacity": {
 			const num = parseSvgOpacity(trimmed);
 			if (null === num) return null;
-			paint.fillOpacity = num;
-			return formatSvgNumber(num);
+			const formatted = formatSvgNumber(num);
+			paint.fillOpacity = Number(formatted);
+			return formatted;
 		}
 		case "stroke-opacity": {
 			const num = parseSvgOpacity(trimmed);
 			if (null === num) return null;
-			paint.strokeOpacity = num;
-			return formatSvgNumber(num);
+			const formatted = formatSvgNumber(num);
+			paint.strokeOpacity = Number(formatted);
+			return formatted;
 		}
 		case "opacity": {
 			const num = parseSvgOpacity(trimmed);
 			if (null === num) return null;
-			paint.opacity *= num;
-			return formatSvgNumber(num);
+			const formatted = formatSvgNumber(num);
+			paint.opacity *= Number(formatted);
+			return formatted;
 		}
 		case "stroke-width": {
 			const num = parseFiniteSvgNumber(trimmed, {
@@ -505,8 +498,9 @@ function validateCommonPaintAttribute(
 				max: MAX_HR_SVG_COORDINATE,
 			});
 			if (null === num) return null;
-			paint.strokeWidth = num;
-			return formatSvgNumber(num);
+			const formatted = formatSvgNumber(num);
+			paint.strokeWidth = Number(formatted);
+			return formatted;
 		}
 		case "fill-rule":
 			return ["nonzero", "evenodd"].includes(trimmed.toLowerCase())

@@ -5,16 +5,25 @@ import {
 	vi,
 } from "vitest";
 
-import type { SerializationYield } from "./wechat-clipboard-runtime";
+import {
+	createSliceComputedStyleCache,
+	type SerializationYield,
+} from "./wechat-clipboard-runtime";
 import {
 	declaration,
+	deferred,
 	mockStyleRuntime as mockRuntime,
 } from "./wechat-clipboard-test-fixtures";
-import { createDimensionSemanticsContext } from "./wechat-dimension-semantics";
+import {
+	createDimensionSemanticsContext,
+	createSliceDimensionSemanticsCache,
+} from "./wechat-dimension-semantics";
 import {
 	collectPreparedSignatures,
 	collectPreparedSignaturesWithYield,
+	preparedDimensionGeometrySignatureWithYield,
 } from "./wechat-fidelity-signature";
+import { getPaddingCascadeIndex } from "./wechat-padding-cascade-cache";
 import {
 	createNativeVisualCaptureClone,
 	nativeVisualStyleDeclarations,
@@ -29,6 +38,7 @@ import {
 	portableStyleProperties,
 	signatureStyleProperties,
 } from "./wechat-style-policy";
+import { replaceTaskListCheckboxClones } from "./wechat-task-paint";
 import { createWechatTreePredicateCache } from "./wechat-tree-predicates";
 
 describe("WeChat serialization yield and read budgets", () => {
@@ -395,17 +405,15 @@ describe("WeChat serialization yield and read budgets", () => {
 		// inlineStyles & inlineStylesSynchronously also skip SVG pseudo queries and keep <foreignObject> HTML pseudos.
 		pseudoCalls.clear();
 		const asyncClone = preview.cloneNode(true) as HTMLElement;
-		await inlineStyles(
-			preview,
-			asyncClone,
-			runtime.getComputedStyle,
-			true,
+		await inlineStyles({
+			cache: new Map(),
+			clone: asyncClone,
+			previewRoot: preview,
+			root: true,
 			runtime,
-			new Map(),
-			preview,
-			preview,
-			null,
-		);
+			source: preview,
+			sourceRoot: preview,
+		});
 		for (const svgEl of [svg, defs, group, rect, path, text, tspan, foreignObject]) {
 			expect(pseudoCalls.get(svgEl), `async inlineStyles ${svgEl.localName}`).toBeUndefined();
 		}
@@ -415,16 +423,14 @@ describe("WeChat serialization yield and read budgets", () => {
 		pseudoCalls.clear();
 		const syncClone = preview.cloneNode(true) as HTMLElement;
 		expect(
-			inlineStylesSynchronously(
-				preview,
-				syncClone,
-				runtime.getComputedStyle,
-				true,
+			inlineStylesSynchronously({
+				clone: syncClone,
+				previewRoot: preview,
+				root: true,
 				runtime,
-				preview,
-				preview,
-				null,
-			),
+				source: preview,
+				sourceRoot: preview,
+			}),
 		).toBe(true);
 		for (const svgEl of [svg, defs, group, rect, path, text, tspan, foreignObject]) {
 			expect(pseudoCalls.get(svgEl), `sync inlineStyles ${svgEl.localName}`).toBeUndefined();
@@ -550,25 +556,16 @@ describe("WeChat serialization yield and read budgets", () => {
 			itemColor = "rgb(10, 10, 10)";
 			callCounts.clear();
 			const cloneNoYield = preview.cloneNode(true) as HTMLElement;
-			await inlineStyles(
-				preview,
-				cloneNoYield,
-				runtime.getComputedStyle,
-				true,
+			await inlineStyles({
+				cache: new Map(),
+				clone: cloneNoYield,
+				inlinePseudoPaintCaptures: [],
+				previewRoot: preview,
+				root: true,
 				runtime,
-				new Map(),
-				preview,
-				preview,
-				null,
-				null,
-				undefined,
-				undefined,
-				null,
-				undefined,
-				undefined,
-				undefined,
-				[],
-			);
+				source: preview,
+				sourceRoot: preview,
+			});
 			expect(countFor(item)).toBe(1);
 			expect(countFor(item, "::before")).toBe(1);
 
@@ -590,31 +587,433 @@ describe("WeChat serialization yield and read budgets", () => {
 				},
 			) as SerializationYield;
 			const cloneWithYield = preview.cloneNode(true) as HTMLElement;
-			await inlineStyles(
-				preview,
-				cloneWithYield,
-				runtime.getComputedStyle,
-				true,
+			await inlineStyles({
+				cache: new Map(),
+				clone: cloneWithYield,
+				inlinePseudoPaintCaptures: [],
+				previewRoot: preview,
+				root: true,
 				runtime,
-				new Map(),
-				preview,
-				preview,
-				null,
-				inlineMutatingYield,
-				undefined,
-				undefined,
-				null,
-				undefined,
-				undefined,
-				undefined,
-				[],
-			);
+				source: preview,
+				sourceRoot: preview,
+				yieldToBrowser: inlineMutatingYield,
+			});
 			expect(inlineMutatingYield).toHaveBeenCalledTimes(1);
 			expect(
 				cloneWithYield.querySelector("#item-1")?.getAttribute("style"),
 			).toContain("color:rgb(55, 66, 77)");
 		} finally {
 			dimensionSemantics.cleanup();
+			preview.remove();
+		}
+	});
+
+	it("invalidates slice style cache across cached BackgroundAssetCache awaits and validateTaskCheckboxSvgPaint async decodes", async () => {
+		// 1. Cached BackgroundAssetCache await (no runtime.fetch call):
+		const imageUrl = new URL("/assets/images/cached-bg.png", document.baseURI).href;
+		const pendingAsset = deferred<string>();
+		const bgCache = new Map<string, Promise<string>>([[imageUrl, pendingAsset.promise]]);
+		const preview = document.createElement("article");
+		preview.setAttribute("data-easymde-preview-html-sink", "1");
+		preview.innerHTML = '<ul><li id="first">One</li><li id="second">Two</li></ul>';
+		document.body.append(preview);
+		const ul = preview.querySelector("ul") as HTMLElement;
+		const first = preview.querySelector("#first") as HTMLElement;
+		const second = preview.querySelector("#second") as HTMLElement;
+		ul.getBoundingClientRect = () =>
+			({ width: 300, height: 48, top: 0, left: 0, right: 300, bottom: 48, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+		let secondColor = "rgb(10, 20, 30)";
+		const fetchSpy = vi.fn();
+		const bgRuntime = {
+			...mockRuntime((element, pseudo) => {
+				if ("::marker" === pseudo) return declaration({ content: "normal", "writing-mode": "horizontal-tb" });
+				if (pseudo) return declaration({ content: "none" });
+				if (element === ul) {
+					return declaration({
+						display: "block",
+						direction: "ltr",
+						"list-style-position": "outside",
+						"list-style-type": "disc",
+						"list-style-image": "none",
+						"counter-reset": "none",
+						"counter-increment": "none",
+						"counter-set": "none",
+						"padding-left": "0px",
+						"padding-right": "0px",
+						"writing-mode": "horizontal-tb",
+					});
+				}
+				if (element === first) {
+					return declaration({
+						display: "list-item",
+						direction: "ltr",
+						"list-style-position": "outside",
+						"list-style-type": "circle",
+						"list-style-image": "none",
+						"counter-reset": "none",
+						"counter-increment": "none",
+						"counter-set": "none",
+						"writing-mode": "horizontal-tb",
+						"background-image": `url("${imageUrl}")`,
+						"background-repeat": "no-repeat",
+						color: "rgb(1, 2, 3)",
+					});
+				}
+				if (element === second) {
+					return declaration({
+						display: "list-item",
+						direction: "ltr",
+						"list-style-position": "outside",
+						"list-style-type": "circle",
+						"list-style-image": "none",
+						"counter-reset": "none",
+						"counter-increment": "none",
+						"counter-set": "none",
+						"writing-mode": "horizontal-tb",
+						color: secondColor,
+					});
+				}
+				return declaration({ display: "block" });
+			}),
+			fetch: fetchSpy,
+		};
+		try {
+			const clone = preview.cloneNode(true) as HTMLElement;
+			const run = inlineStyles({
+				cache: bgCache,
+				clone,
+				previewRoot: preview,
+				root: true,
+				runtime: bgRuntime,
+				source: preview,
+				sourceRoot: preview,
+			});
+			// UL pre-read #second into the slice cache before #first suspended on the cached asset promise.
+			await Promise.resolve();
+			secondColor = "rgb(220, 40, 50)";
+			pendingAsset.resolve("data:image/png;base64,iVBORw0KGgo=");
+			await run;
+			expect(fetchSpy).not.toHaveBeenCalled();
+			expect(clone.querySelector("#second")?.getAttribute("style")).toContain("color:rgb(220, 40, 50)");
+		} finally {
+			preview.remove();
+		}
+
+		// 2. validateTaskCheckboxSvgPaint async decode in addPseudoElement(::before):
+		const taskPreview = document.createElement("article");
+		taskPreview.setAttribute("data-easymde-preview-html-sink", "1");
+		taskPreview.innerHTML =
+			'<ul class="task-list"><li class="task-list-item"><input type="checkbox" class="easymde-task-checkbox" checked> Done</li></ul>';
+		document.body.append(taskPreview);
+		const checkbox = taskPreview.querySelector("input") as HTMLInputElement;
+		const svgData = `url("data:image/svg+xml;utf8,${encodeURIComponent(
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M2 6L5 9L10 3" stroke="#fff" fill="none"/></svg>',
+		)}")`;
+		let checkboxStyleReads = 0;
+		let afterColor = "rgb(11, 22, 33)";
+		let imageDecodeStarted = false;
+		const decodeDeferred = deferred<void>();
+		const OriginalImage = globalThis.Image;
+		const getContextSpy = vi
+			.spyOn(HTMLCanvasElement.prototype, "getContext")
+			.mockReturnValue({
+				clearRect: vi.fn(),
+				drawImage: vi.fn(),
+				getImageData: () => ({
+					data: new Uint8ClampedArray([255, 255, 255, 255]),
+				}),
+			} as unknown as CanvasRenderingContext2D);
+		class StubDecodeImage {
+			onload: (() => void) | null = null;
+			onerror: (() => void) | null = null;
+			naturalWidth = 12;
+			naturalHeight = 12;
+			set src(_value: string) {
+				imageDecodeStarted = true;
+				void decodeDeferred.promise.then(() => {
+					this.onload?.();
+				});
+			}
+			decode() {
+				return Promise.resolve();
+			}
+		}
+		Object.defineProperty(globalThis, "Image", {
+			configurable: true,
+			value: StubDecodeImage,
+		});
+		const taskRuntime = mockRuntime((element, pseudo) => {
+			if (element === checkbox && "::before" === pseudo) {
+				return declaration({
+					content: svgData,
+					display: "inline-block",
+					width: "12px",
+					height: "12px",
+					visibility: "visible",
+					opacity: "1",
+				});
+			}
+			if (element === checkbox && "::after" === pseudo) {
+				return declaration({
+					content: '"✓"',
+					display: "inline-block",
+					color: afterColor,
+					visibility: "visible",
+					opacity: "1",
+				});
+			}
+			if (pseudo) return declaration({ content: "none" });
+			if (element === checkbox) {
+				checkboxStyleReads += 1;
+				return declaration({
+					display: "inline-block",
+					appearance: "none",
+					"-webkit-appearance": "none",
+					width: "14px",
+					height: "14px",
+				});
+			}
+			return declaration({ display: "block" });
+		});
+		try {
+			const taskClone = taskPreview.cloneNode(true) as HTMLElement;
+			replaceTaskListCheckboxClones(taskPreview, taskPreview, taskClone, taskRuntime);
+			checkboxStyleReads = 0;
+			const run = inlineStyles({
+				cache: new Map(),
+				clone: taskClone,
+				inlinePseudoPaintCaptures: [],
+				previewRoot: taskPreview,
+				root: true,
+				runtime: taskRuntime,
+				source: taskPreview,
+				sourceRoot: taskPreview,
+			});
+			await vi.waitFor(() => expect(imageDecodeStarted).toBe(true));
+			// Before SVG decode completes, checkbox was read once into the slice cache.
+			expect(checkboxStyleReads).toBe(1);
+			afterColor = "rgb(99, 10, 200)";
+			decodeDeferred.resolve();
+			await run;
+			// Clearing the slice cache immediately around validateTaskCheckboxSvgPaint forces
+			// createPseudoMarker's subsequent runtime.getComputedStyle(checkbox) call to re-read.
+			expect(checkboxStyleReads).toBeGreaterThanOrEqual(2);
+			const markers = taskClone.querySelectorAll('span[aria-hidden="true"]');
+			const afterMarker = Array.from(markers).find((el) => el.textContent === "✓");
+			expect(afterMarker?.getAttribute("style")).toContain("color:rgb(99, 10, 200)");
+		} finally {
+			getContextSpy.mockRestore();
+			Object.defineProperty(globalThis, "Image", {
+				configurable: true,
+				value: OriginalImage,
+			});
+			taskPreview.remove();
+		}
+	});
+
+	it("resets tableNativeGridRulesScan across yields in both collectPreparedSignaturesWithYield and preparedDimensionGeometrySignatureWithYield", async () => {
+		const preview = document.createElement("article");
+		preview.setAttribute("data-easymde-preview-html-sink", "1");
+		preview.innerHTML = [
+			'<table id="t1"><thead><tr><th>H1</th></tr></thead><tbody><tr><td>A</td></tr></tbody></table>',
+			'<table id="t2"><thead><tr><th>H2</th></tr></thead><tbody><tr><td>B</td></tr></tbody></table>',
+		].join("");
+		document.body.append(preview);
+		const tableRect = { width: 335, height: 66, top: 0, left: 0, right: 335, bottom: 66, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+		preview.getBoundingClientRect = () => tableRect;
+		for (const table of Array.from(preview.querySelectorAll("table"))) {
+			table.getBoundingClientRect = () => tableRect;
+		}
+		for (const cell of Array.from(preview.querySelectorAll("th, td"))) {
+			cell.getBoundingClientRect = () =>
+				({ width: 335, height: 33, top: 0, left: 0, right: 335, bottom: 33, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+		}
+		const transparentPaint = {
+			"background-color": "rgba(0, 0, 0, 0)",
+			"background-image": "none",
+			"border-top-style": "none",
+			"border-right-style": "none",
+			"border-bottom-style": "none",
+			"border-left-style": "none",
+			"border-top-width": "0px",
+			"border-right-width": "0px",
+			"border-bottom-width": "0px",
+			"border-left-width": "0px",
+			"border-radius": "0px",
+			"border-top-left-radius": "0px",
+			"border-top-right-radius": "0px",
+			"border-bottom-right-radius": "0px",
+			"border-bottom-left-radius": "0px",
+			"box-shadow": "none",
+			"padding-top": "0px",
+			"padding-right": "0px",
+			"padding-bottom": "0px",
+			"padding-left": "0px",
+		};
+		const runtime = mockRuntime((element, pseudo) => {
+			if (pseudo) {
+				if ("TABLE" === element.tagName && "::before" === pseudo) {
+					return declaration({
+						...transparentPaint,
+						"animation-name": "none",
+						content: '""',
+						display: "table-caption",
+						height: "0px",
+						"margin-top": "0px",
+						"margin-right": "0px",
+						"margin-bottom": "0px",
+						"margin-left": "0px",
+						width: "335px",
+					});
+				}
+				return declaration({ content: "none" });
+			}
+			if ("TABLE" === element.tagName) {
+				return declaration({
+					...transparentPaint,
+					"animation-name": "none",
+					"border-collapse": "collapse",
+					"border-spacing": "2px",
+					display: "block",
+					width: "100%",
+					"max-width": "100%",
+					"overflow-x": "auto",
+					"overflow-y": "hidden",
+					"table-layout": "auto",
+					"container-type": "inline-size",
+				});
+			}
+			if ("THEAD" === element.tagName || "TBODY" === element.tagName) {
+				return declaration({ ...transparentPaint, display: "contents" });
+			}
+			if ("TR" === element.tagName) return declaration({ display: "table-row" });
+			if ("TH" === element.tagName || "TD" === element.tagName) {
+				return declaration({ display: "table-cell" });
+			}
+			return declaration({ display: "block" });
+		});
+
+		const dynamicStyle = document.createElement("style");
+		try {
+			// Baseline without the author cqi rule on table::before
+			const baseline = collectPreparedSignatures({ preview, runtime, includeDimensionGeometry: true });
+
+			// Yield right after visiting #t1 and insert the author stylesheet rule before visiting #t2.
+			let checkCount = 0;
+			const layoutYield = Object.assign(
+				vi.fn(async () => {
+					dynamicStyle.textContent = "table::before{width:100cqi}";
+					document.head.append(dynamicStyle);
+				}),
+				{
+					shouldYield: () => {
+						checkCount += 1;
+						return 2 === checkCount;
+					},
+				},
+			) as SerializationYield;
+			const afterLayoutYield = await collectPreparedSignaturesWithYield({
+				preview,
+				runtime,
+				includeDimensionGeometry: true,
+				yieldToBrowser: layoutYield,
+			});
+			expect(layoutYield).toHaveBeenCalledTimes(1);
+			expect(afterLayoutYield.layout).not.toBe(baseline.layout);
+			expect(afterLayoutYield.dimensionGeometry).not.toBe(baseline.dimensionGeometry);
+
+			// Same invalidation for preparedDimensionGeometrySignatureWithYield
+			dynamicStyle.remove();
+			dynamicStyle.textContent = "";
+			let geomChecks = 0;
+			const geomYield = Object.assign(
+				vi.fn(async () => {
+					dynamicStyle.textContent = "table::before{width:100cqi}";
+					document.head.append(dynamicStyle);
+				}),
+				{
+					shouldYield: () => {
+						geomChecks += 1;
+						return 2 === geomChecks;
+					},
+				},
+			) as SerializationYield;
+			const afterGeomYield = await preparedDimensionGeometrySignatureWithYield(
+				preview,
+				runtime,
+				geomYield,
+				undefined,
+				null,
+			);
+			expect(geomYield).toHaveBeenCalledTimes(1);
+			expect(afterGeomYield).not.toBe(baseline.dimensionGeometry);
+		} finally {
+			dynamicStyle.remove();
+			preview.remove();
+		}
+	});
+
+	it("clears slice caches on wrapped.refresh() and shares PADDING_CASCADE_CACHE across wrapped passes via the canonical context", () => {
+		const preview = document.createElement("article");
+		preview.setAttribute("data-easymde-preview-html-sink", "1");
+		preview.innerHTML = "<p id='target'>Text</p>";
+		document.body.append(preview);
+		const target = preview.querySelector("#target") as HTMLElement;
+		let currentPadding = "12px";
+		const runtime = mockRuntime((element, pseudo) => {
+			if (pseudo) return declaration({ content: "none" });
+			if (element === target || element.id === "target") {
+				return declaration({ display: "block", "padding-left": currentPadding });
+			}
+			return declaration({ display: "block" });
+		});
+		const canonical = createDimensionSemanticsContext(preview, preview, runtime);
+		try {
+			const styleCache1 = createSliceComputedStyleCache(runtime);
+			const slice1 = createSliceDimensionSemanticsCache(canonical, runtime, styleCache1);
+			const styleCache2 = createSliceComputedStyleCache(runtime);
+			const slice2 = createSliceDimensionSemanticsCache(canonical, runtime, styleCache2);
+			if (!slice1.dimensionSemantics || !slice2.dimensionSemantics) {
+				throw new Error("slice dimension semantics missing");
+			}
+
+			// Wrapped refresh() clears both slice WeakMaps and the backing styleCache.
+			expect(
+				slice1.dimensionSemantics.getComputedStyle(target)?.getPropertyValue("padding-left"),
+			).toBe("12px");
+			expect(
+				styleCache1.getComputedStyle(target).getPropertyValue("padding-left"),
+			).toBe("12px");
+			currentPadding = "24px";
+			// Cached within slice before refresh()
+			expect(
+				slice1.dimensionSemantics.getComputedStyle(target)?.getPropertyValue("padding-left"),
+			).toBe("12px");
+			// After refresh(), both slice1 and styleCache1 observe updated styles.
+			slice1.dimensionSemantics.refresh();
+			expect(
+				slice1.dimensionSemantics.getComputedStyle(target)?.getPropertyValue("padding-left"),
+			).toBe("24px");
+			expect(
+				styleCache1.getComputedStyle(target).getPropertyValue("padding-left"),
+			).toBe("24px");
+
+			// PADDING_CASCADE_CACHE is keyed by the canonical unwrapped context so separate
+			// wrapped passes share one compiled index until refresh() bumps generation.
+			const compile = vi.fn(() => ({ rules: [] }) as never);
+			const firstIndex = getPaddingCascadeIndex(document, "padding-left", slice1.dimensionSemantics, compile);
+			const secondIndex = getPaddingCascadeIndex(document, "padding-left", slice2.dimensionSemantics, compile);
+			const thirdIndex = getPaddingCascadeIndex(document, "padding-left", canonical, compile);
+			expect(compile).toHaveBeenCalledTimes(1);
+			expect(secondIndex).toBe(firstIndex);
+			expect(thirdIndex).toBe(firstIndex);
+
+			// Refresh invalidates the shared cache entry cleanly.
+			slice2.dimensionSemantics.refresh();
+			getPaddingCascadeIndex(document, "padding-left", slice1.dimensionSemantics, compile);
+			expect(compile).toHaveBeenCalledTimes(2);
+		} finally {
+			canonical.cleanup();
 			preview.remove();
 		}
 	});

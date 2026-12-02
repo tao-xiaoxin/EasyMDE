@@ -27,7 +27,7 @@ const PORTABLE_SYSTEM_SANS_FONT_FAMILIES = new Set([
   'ui-sans-serif'
 ]);
 const FONT_SIZE_TOKEN =
-  /^(?:(?:\d+(?:\.\d+)?|\.\d+)(?:px|em|rem|ex|ch|cap|ic|lh|rlh|vw|vh|vi|vb|vmin|vmax|svw|svh|lvw|lvh|dvw|dvh|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|q|in|pt|pc|%)|(?:calc|min|max|clamp)\(|xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)$/iu;
+  /^(?:(?:\d+(?:\.\d+)?|\.\d+)(?:px|em|rem|ex|ch|cap|ic|lh|rlh|vw|vh|vi|vb|vmin|vmax|svw|svh|lvw|lvh|dvw|dvh|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|q|in|pt|pc|%)|(?:calc|min|max|clamp)\(.+\)|xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)$/iu;
 
 export type ZeroLineHeightPrecomputed = Readonly<{
   computed?: CSSStyleDeclaration | undefined;
@@ -63,15 +63,10 @@ function shouldStripZeroLineHeight(
   return isInlineScriptElement(source, pseudoElement, precomputed);
 }
 
-/**
- * Strip a zero line-height segment (e.g. `/ 0px`, `/ 0`, `/ 0em`, `/ 0%`) from a
- * CSS `font` shorthand value while respecting quoted font names and parentheses.
- */
-export function stripZeroLineHeightFromFontShorthand(value: string): string {
+function findTopLevelSlash(value: string): number {
   let quote: '"' | "'" | null = null;
   let parentheses = 0;
   let escaped = false;
-  let slashIndex = -1;
   for (let index = 0; index < value.length; index += 1) {
     const character = value[index];
     if (escaped) {
@@ -99,10 +94,18 @@ export function stripZeroLineHeightFromFontShorthand(value: string): string {
       continue;
     }
     if ('/' === character && 0 === parentheses) {
-      slashIndex = index;
-      break;
+      return index;
     }
   }
+  return -1;
+}
+
+/**
+ * Strip a zero line-height segment (e.g. `/ 0px`, `/ 0`, `/ 0em`, `/ 0%`) from a
+ * CSS `font` shorthand value while respecting quoted font names and parentheses.
+ */
+export function stripZeroLineHeightFromFontShorthand(value: string): string {
+  const slashIndex = findTopLevelSlash(value);
   if (slashIndex < 0) return value;
   const afterSlash = value.slice(slashIndex + 1);
   const zeroLineHeight = FONT_SHORTHAND_ZERO_LINE_HEIGHT.exec(afterSlash);
@@ -200,41 +203,7 @@ function isPortableSystemSansFontFamilyList(value: string): boolean {
 }
 
 function fontShorthandFamilyStart(value: string): number {
-  let quote: '"' | "'" | null = null;
-  let parentheses = 0;
-  let escaped = false;
-  let slashIndex = -1;
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if ('\\' === character) {
-      escaped = true;
-      continue;
-    }
-    if (quote) {
-      if (character === quote) quote = null;
-      continue;
-    }
-    if ('"' === character || "'" === character) {
-      quote = character;
-      continue;
-    }
-    if ('(' === character) {
-      parentheses += 1;
-      continue;
-    }
-    if (')' === character) {
-      parentheses = Math.max(0, parentheses - 1);
-      continue;
-    }
-    if ('/' === character && 0 === parentheses) {
-      slashIndex = index;
-      break;
-    }
-  }
+  const slashIndex = findTopLevelSlash(value);
   if (slashIndex >= 0) {
     let cursor = slashIndex + 1;
     while (cursor < value.length && /\s/u.test(value[cursor] ?? '')) cursor += 1;

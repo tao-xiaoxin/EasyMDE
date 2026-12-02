@@ -5,9 +5,12 @@ import {
   type TableScrollOwnerMetadata
 } from './wechat-clone-metadata';
 import type { BrowserWechatClipboardRuntime } from './wechat-clipboard-runtime';
+import { parseCssColorAlpha } from './wechat-css-color';
 import { finiteCssPixelValue } from './wechat-preview-measurement';
 import { replaceDeclarations } from './wechat-style-declarations';
 import { appendDeclarations, sourceDirection, supportsSpecialLayout } from './wechat-style-policy';
+
+export { parseCssColorAlpha as cssColorAlpha };
 
 export const FULL_WIDTH_TABLE_SOURCE_LAYOUT = new WeakMap<Element, boolean>();
 export const FULL_WIDTH_TABLE_ROOT_LAYOUT = new WeakMap<HTMLElement, Map<number, boolean>>();
@@ -305,7 +308,8 @@ const TABLE_BORDER_PAINT_PROPERTIES = ['top', 'right', 'bottom', 'left'].flatMap
 );
 
 function hasPaintedTableCorner(computed: CSSStyleDeclaration): boolean {
-  if ('none' !== computed.getPropertyValue('border-image-source').trim()) return false;
+  const borderImageSource = computed.getPropertyValue('border-image-source').trim().toLowerCase();
+  if ('' !== borderImageSource && 'none' !== borderImageSource) return false;
   return TABLE_BORDER_CORNERS.some(([corner, ...sides]) => {
     const radii = computed.getPropertyValue(`border-${corner}-radius`).trim().split(/\s+/u);
     if (
@@ -314,8 +318,8 @@ function hasPaintedTableCorner(computed: CSSStyleDeclaration): boolean {
     ) return false;
     return sides.some((side) => {
       const width = finiteCssPixelValue(computed.getPropertyValue(`border-${side}-width`));
-      const style = computed.getPropertyValue(`border-${side}-style`).trim();
-      const alpha = cssColorAlpha(computed.getPropertyValue(`border-${side}-color`));
+      const style = computed.getPropertyValue(`border-${side}-style`).trim().toLowerCase();
+      const alpha = parseCssColorAlpha(computed.getPropertyValue(`border-${side}-color`));
       return null !== width && width > 0 && !['', 'none', 'hidden'].includes(style) && null !== alpha && alpha > 0;
     });
   });
@@ -354,26 +358,6 @@ export function tableScrollOwnerMetadata(source: Element, computed: CSSStyleDecl
   return { borderCollapse: 'separate', overflowX, overflowY };
 }
 
-export function cssColorAlpha(value: string): number | null {
-  const normalized = value.trim().toLowerCase();
-  if ('transparent' === normalized) return 0;
-  const functionMatch = /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\((.*)\)$/u.exec(normalized);
-  if (!functionMatch) return null;
-  const body = functionMatch[1] ?? '';
-  let alphaToken = '';
-  if (body.includes('/')) {
-    alphaToken = body.slice(body.lastIndexOf('/') + 1).trim();
-  } else if (/^(?:rgba|hsla)\(/u.test(normalized)) {
-    const components = body.split(',');
-    alphaToken = (components[components.length - 1] ?? '').trim();
-  }
-  if (!alphaToken) return 1;
-  const alpha = alphaToken.endsWith('%')
-    ? Number.parseFloat(alphaToken.slice(0, -1)) / 100
-    : Number.parseFloat(alphaToken);
-  return Number.isFinite(alpha) && alpha >= 0 && alpha <= 1 ? alpha : null;
-}
-
 export function hasTablePaintImage(computed: CSSStyleDeclaration): boolean {
   const backgroundImage = computed.getPropertyValue('background-image').trim().toLowerCase();
   const background = computed.getPropertyValue('background').trim().toLowerCase();
@@ -381,7 +365,7 @@ export function hasTablePaintImage(computed: CSSStyleDeclaration): boolean {
 }
 
 export function transparentTablePaint(computed: CSSStyleDeclaration): boolean {
-  const alpha = cssColorAlpha(computed.getPropertyValue('background-color'));
+  const alpha = parseCssColorAlpha(computed.getPropertyValue('background-color'));
   return 0 === alpha && !hasTablePaintImage(computed);
 }
 
@@ -449,7 +433,7 @@ export function tableHeaderBackgroundMetadata(source: Element, runtime: BrowserW
     return null;
 
   const headerColor = theadComputed.getPropertyValue('background-color').trim();
-  const alpha = cssColorAlpha(headerColor);
+  const alpha = parseCssColorAlpha(headerColor);
   if (!headerColor || 1 !== alpha) return null;
   return headerColor;
 }
@@ -609,7 +593,7 @@ export function wrapTableScrollOwners(root: HTMLElement): void {
       ],
       true
     );
-    if (metadata) appendDeclarations(table, tableScrollOwnerDeclarations(metadata), true);
+    if (metadata) replaceDeclarations(table, tableScrollOwnerDeclarations(metadata), true);
   });
 }
 

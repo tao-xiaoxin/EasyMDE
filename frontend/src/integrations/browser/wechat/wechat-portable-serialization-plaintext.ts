@@ -63,15 +63,12 @@ export function connectedPlainText(
 	const document = root.ownerDocument;
 	if (!document.body)
 		throw new Error("wechat-plain-text-document-body-unavailable");
-	const detachedCodeFrameHeaders: Array<
+	const detachedTransportNodes: Array<
 		Readonly<{ element: Element; parent: Node; nextSibling: ChildNode | null }>
 	> = [];
-	const detachedBackdropCarriers: Array<
-		Readonly<{ element: Element; parent: Node; nextSibling: ChildNode | null }>
-	> = [];
-	const restoreBackdropCarriers = (): void => {
-		while (detachedBackdropCarriers.length) {
-			const entry = detachedBackdropCarriers.pop();
+	const restoreTransportNodes = (): void => {
+		while (detachedTransportNodes.length) {
+			const entry = detachedTransportNodes.pop();
 			if (!entry) continue;
 			if (entry.nextSibling?.parentNode === entry.parent) {
 				entry.parent.insertBefore(entry.element, entry.nextSibling);
@@ -98,27 +95,19 @@ export function connectedPlainText(
 		// attributes from the temporary measurement tree while leaving the HTML
 		// payload untouched.
 		stripPlainTextMediaAttributes(mediaAttributeSnapshots);
-		// A generated code-frame header is paint-only. Keeping it in the HTML
-		// payload is required for layout, but its block boundary must not become
-		// a line in the separate plain-text clipboard payload.
+		// Generated code-frame headers and normal-flow backdrop carriers are
+		// paint-only. Keeping them in the HTML payload is required for layout,
+		// but their block boundaries must not become lines in plain text.
 		Array.from(root.querySelectorAll("*"))
-			.filter((element) => CODE_FRAME_HEADER_CLONES.has(element))
+			.filter(
+				(element) =>
+					CODE_FRAME_HEADER_CLONES.has(element) ||
+					THEME_IMAGE_BACKDROP_CARRIERS.has(element),
+			)
 			.forEach((element) => {
 				const parent = element.parentNode;
 				if (!parent) return;
-				detachedCodeFrameHeaders.push({
-					element,
-					parent,
-					nextSibling: element.nextSibling,
-				});
-				parent.removeChild(element);
-			});
-		Array.from(root.querySelectorAll("*"))
-			.filter((element) => THEME_IMAGE_BACKDROP_CARRIERS.has(element))
-			.forEach((element) => {
-				const parent = element.parentNode;
-				if (!parent) return;
-				detachedBackdropCarriers.push({
+				detachedTransportNodes.push({
 					element,
 					parent,
 					nextSibling: element.nextSibling,
@@ -147,7 +136,6 @@ export function connectedPlainText(
 		const connectedText = normalizedPlainText(
 			root.innerText || root.textContent || "",
 		);
-		restoreBackdropCarriers();
 		// jsdom and other non-layout DOM implementations flatten a connected
 		// clone too. When the real Preview exposes line-aware `innerText`, retain
 		// those source boundaries only in that no-layout case; the normalized
@@ -165,14 +153,7 @@ export function connectedPlainText(
 	} finally {
 		host?.remove();
 		restorePlainTextMediaAttributes(mediaAttributeSnapshots);
-		restoreBackdropCarriers();
-		detachedCodeFrameHeaders
-			.reverse()
-			.forEach(({ element, parent, nextSibling }) => {
-				if (nextSibling?.parentNode === parent)
-					parent.insertBefore(element, nextSibling);
-				else parent.appendChild(element);
-			});
+		restoreTransportNodes();
 		restoreCodeText("encoded");
 		assertTaskCheckboxCaptionRuns(root, normalizations, "encoded");
 	}

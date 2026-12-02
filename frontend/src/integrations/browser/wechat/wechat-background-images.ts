@@ -1,4 +1,9 @@
-import { splitCssList } from './wechat-css-list';
+import {
+  type CssDeclaration,
+  formatCssDeclaration,
+  splitCssDeclarations,
+  splitCssList
+} from './wechat-css-list';
 import {
   THEME_IMAGE_BACKDROP_CARRIERS,
   THEME_IMAGE_CLONE_OWNERS,
@@ -6,17 +11,20 @@ import {
 } from './wechat-clone-metadata';
 import {
   type BrowserWechatClipboardRuntime,
+  THEME_IMAGE_FETCH_TIMEOUT_MS,
   throwIfBackgroundPreparationAborted
 } from './wechat-clipboard-runtime';
+import { finiteCssPixelValue } from './wechat-preview-measurement';
 import { replaceDeclarations } from './wechat-style-declarations';
 import { CSS_URL, MAX_DATA_IMAGE_LENGTH, SAFE_DATA_IMAGE } from './wechat-style-policy';
+
+export { THEME_IMAGE_FETCH_TIMEOUT_MS };
 
 export const THEME_IMAGE_PATH = /\/assets\/images\/[a-z\d._/-]+\.(?:gif|jpe?g|png|webp)$/i;
 export const HAS_CSS_URL = /url\s*\(/i;
 
 export type BackgroundAssetCache = Map<string, Promise<string>>;
 export const MAX_BACKGROUND_ASSET_CACHE_ENTRIES = 32;
-export const THEME_IMAGE_FETCH_TIMEOUT_MS = 10_000;
 
 export type ThemeImageLayer = Readonly<{ src: string; layerIndex: number }>;
 
@@ -117,7 +125,8 @@ export async function materializeBackgroundValue(
   value: string,
   runtime: BrowserWechatClipboardRuntime,
   cache: BackgroundAssetCache,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onAsyncBoundary?: () => void
 ): Promise<string> {
   throwIfBackgroundPreparationAborted(signal);
   if (!['background', 'background-image'].includes(property) || !value.includes('url(')) {
@@ -145,7 +154,13 @@ export async function materializeBackgroundValue(
         continue;
       }
       const resolved = new URL(source, runtime.document.baseURI).href;
-      const dataUrl = await materializeThemeImage(resolved, runtime, cache);
+      onAsyncBoundary?.();
+      let dataUrl: string;
+      try {
+        dataUrl = await materializeThemeImage(resolved, runtime, cache);
+      } finally {
+        onAsyncBoundary?.();
+      }
       throwIfBackgroundPreparationAborted(signal);
       materialized = materialized.replace(match[0], `url("${dataUrl}")`);
     }
@@ -405,7 +420,6 @@ export function backgroundImagePosition(computed: CSSStyleDeclaration, index: nu
   return fallback;
 }
 
-const FINITE_PIXEL_LENGTH = /^(-?(?:\d+(?:\.\d+)?|\.\d+))px$/i;
 const ZERO_CSS_LENGTH = /^-?0(?:\.0+)?(?:px|em|rem|%|vw|vh)?$/i;
 const FLEX_CONTAINER_STYLE_PROPERTIES = new Set([
   'flex-direction',
@@ -419,16 +433,6 @@ const FLEX_CONTAINER_STYLE_PROPERTIES = new Set([
   'row-gap'
 ]);
 
-function finitePixelLength(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (/^-?0(?:\.0+)?$/.test(trimmed)) return 0;
-  const match = FINITE_PIXEL_LENGTH.exec(trimmed);
-  if (!match?.[1]) return null;
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function formatOverlayPx(value: number): string {
   const rounded = Math.round(value * 10_000) / 10_000;
   return `${Object.is(rounded, -0) ? 0 : rounded}px`;
@@ -440,53 +444,32 @@ function negateCssLength(value: string): string {
   return trimmed.startsWith('-') ? trimmed.slice(1) : `-${trimmed}`;
 }
 
-function splitInlineStyleDeclarations(style: string): string[] {
-  const declarations: string[] = [];
-  let start = 0;
-  let quote = '';
-  let parentheses = 0;
-  let escaped = false;
-  for (let index = 0; index < style.length; index += 1) {
-    const character = style[index];
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if ('\\' === character) {
-      escaped = true;
-      continue;
-    }
-    if (quote) {
-      if (character === quote) quote = '';
-      continue;
-    }
-    if ('"' === character || "'" === character) {
-      quote = character;
-      continue;
-    }
-    if ('(' === character) {
-      parentheses += 1;
-      continue;
-    }
-    if (')' === character) {
-      parentheses = Math.max(0, parentheses - 1);
-      continue;
-    }
-    if (';' === character && 0 === parentheses) {
-      declarations.push(style.slice(start, index));
-      start = index + 1;
-    }
+function resolveEffectiveHostPadding(
+  clone: Element,
+  computed: CSSStyleDeclaration,
+  property: 'padding-top' | 'padding-right' | 'padding-left'
+): number {
+  let effectiveInline: CssDeclaration | null = null;
+  for (const declaration of splitCssDeclarations(clone.getAttribute('style') ?? '')) {
+    if (declaration.property !== property) continue;
+    if (effectiveInline?.important && !declaration.important) continue;
+    effectiveInline = declaration;
   }
-  declarations.push(style.slice(start));
-  return declarations.map((entry) => entry.trim()).filter(Boolean);
+  if (effectiveInline) {
+    const trimmed = effectiveInline.value.trim();
+    if (ZERO_CSS_LENGTH.test(trimmed)) return 0;
+    const inlinePx = finiteCssPixelValue(trimmed);
+    if (null !== inlinePx) return Math.max(0, inlinePx);
+  }
+  return Math.max(0, finiteCssPixelValue(computed.getPropertyValue(property)) ?? 0);
 }
 
 function resolvePaddingBoxHeight(computed: CSSStyleDeclaration, source?: Element): number | null {
-  const borderTop = Math.max(0, finitePixelLength(computed.getPropertyValue('border-top-width')) ?? 0);
-  const borderBottom = Math.max(0, finitePixelLength(computed.getPropertyValue('border-bottom-width')) ?? 0);
-  const paddingTop = Math.max(0, finitePixelLength(computed.getPropertyValue('padding-top')) ?? 0);
-  const paddingBottom = Math.max(0, finitePixelLength(computed.getPropertyValue('padding-bottom')) ?? 0);
-  const computedHeight = finitePixelLength(computed.getPropertyValue('height'));
+  const borderTop = Math.max(0, finiteCssPixelValue(computed.getPropertyValue('border-top-width')) ?? 0);
+  const borderBottom = Math.max(0, finiteCssPixelValue(computed.getPropertyValue('border-bottom-width')) ?? 0);
+  const paddingTop = Math.max(0, finiteCssPixelValue(computed.getPropertyValue('padding-top')) ?? 0);
+  const paddingBottom = Math.max(0, finiteCssPixelValue(computed.getPropertyValue('padding-bottom')) ?? 0);
+  const computedHeight = finiteCssPixelValue(computed.getPropertyValue('height'));
   if (null !== computedHeight && computedHeight > 0) {
     const boxSizing = computed.getPropertyValue('box-sizing').trim().toLowerCase();
     const paddingBox =
@@ -516,23 +499,22 @@ function prepareNormalFlowOverlayHost(clone: Element, computed: CSSStyleDeclarat
   const display = computed.getPropertyValue('display').trim().toLowerCase();
   if ('flex' !== display && 'inline-flex' !== display) return;
 
-  const existingDeclarations = splitInlineStyleDeclarations(clone.getAttribute('style') ?? '');
+  const existingDeclarations = splitCssDeclarations(clone.getAttribute('style') ?? '');
   const retainedDeclarations: string[] = [];
   const flexContainerDeclarations: string[] = [];
   let hasExplicitHeight = false;
 
   for (const declaration of existingDeclarations) {
-    const separator = declaration.indexOf(':');
-    if (separator < 0) continue;
-    const property = declaration.slice(0, separator).trim().toLowerCase();
-    const value = declaration.slice(separator + 1).replace(/!\s*important$/iu, '').trim().toLowerCase();
+    const property = declaration.property;
+    const value = declaration.value.trim().toLowerCase();
     if ('height' === property && value && 'auto' !== value) {
       hasExplicitHeight = true;
     }
+    const formatted = formatCssDeclaration(declaration);
     if (FLEX_CONTAINER_STYLE_PROPERTIES.has(property)) {
-      flexContainerDeclarations.push(declaration);
+      flexContainerDeclarations.push(formatted);
     } else {
-      retainedDeclarations.push(declaration);
+      retainedDeclarations.push(formatted);
     }
   }
 
@@ -545,8 +527,11 @@ function prepareNormalFlowOverlayHost(clone: Element, computed: CSSStyleDeclarat
   // A flex-row host lays out prepended siblings horizontally beside content.
   // Moving the original flex children into a dedicated inner flex wrapper
   // preserves row alignment and non-collapsing margins while letting zero-height
-  // normal-flow backdrop carriers stack behind the content row.
-  const contentWrapper = clone.ownerDocument.createElement('span');
+  // normal-flow backdrop carriers stack behind the content row. Use `<section>`
+  // for block-level `display:flex` hosts (except `<p>`, which auto-closes on
+  // `<section>` in HTML5 parsing) so block children are not nested inside `<span>`.
+  const wrapperTag = 'inline-flex' === display || 'P' === clone.tagName ? 'span' : 'section';
+  const contentWrapper = clone.ownerDocument.createElement(wrapperTag);
   const wrapperDeclarations = [
     'display:flex',
     ...flexContainerDeclarations,
@@ -569,46 +554,24 @@ function prepareNormalFlowOverlayHost(clone: Element, computed: CSSStyleDeclarat
   clone.appendChild(contentWrapper);
 }
 
-function createNormalFlowBackdropCarrier(
+type PositionedBackdropLayer = Readonly<{
+  backgroundSize: BackgroundImageSize;
+  image: HTMLImageElement;
+  layerIndex: number;
+  position: BackgroundImagePosition;
+}>;
+
+function createNormalFlowBackdropSlot(
   document: Document,
   image: HTMLImageElement,
-  computed: CSSStyleDeclaration,
   backgroundSize: BackgroundImageSize,
   position: BackgroundImagePosition,
-  source?: Element
-): HTMLSpanElement {
+  paddingBoxHeight: number | null
+): Readonly<{ alignItems: string; justifyContent: string; slot: HTMLSpanElement }> {
   const positionX = backgroundPositionAxis(position.x, 'x');
   const positionY = backgroundPositionAxis(position.y, 'y');
-  const paddingTop = Math.max(0, finitePixelLength(computed.getPropertyValue('padding-top')) ?? 0);
-  const paddingRight = Math.max(0, finitePixelLength(computed.getPropertyValue('padding-right')) ?? 0);
-  const paddingLeft = Math.max(0, finitePixelLength(computed.getPropertyValue('padding-left')) ?? 0);
-  const paddingBoxHeight = resolvePaddingBoxHeight(computed, source);
   const justifyContent = 'center' === positionX ? 'center' : 'end' === positionX ? 'flex-end' : 'flex-start';
   const alignItems = 'center' === positionY ? 'center' : 'end' === positionY ? 'flex-end' : 'flex-start';
-  const carrierHeight = null !== paddingBoxHeight ? paddingBoxHeight : 0;
-  const carrierMarginBottom = paddingTop - carrierHeight;
-
-  const carrier = document.createElement('span');
-  carrier.setAttribute('aria-hidden', 'true');
-  carrier.setAttribute(
-    'style',
-    [
-      'display:flex',
-      `justify-content:${justifyContent}`,
-      `align-items:${alignItems}`,
-      'width:auto',
-      `height:${formatOverlayPx(carrierHeight)}`,
-      'min-height:0px',
-      `margin-top:${paddingTop > 0 ? `-${formatOverlayPx(paddingTop)}` : '0px'}`,
-      `margin-right:${paddingRight > 0 ? `-${formatOverlayPx(paddingRight)}` : '0px'}`,
-      `margin-bottom:${formatOverlayPx(carrierMarginBottom)}`,
-      `margin-left:${paddingLeft > 0 ? `-${formatOverlayPx(paddingLeft)}` : '0px'}`,
-      'padding:0px',
-      'border:0px',
-      'overflow:visible',
-      'pointer-events:none'
-    ].join(';')
-  );
 
   const slot = document.createElement('span');
   const slotDeclarations = ['display:block', 'flex:0 0 auto', 'padding:0px', 'border:0px', 'pointer-events:none'];
@@ -646,7 +609,7 @@ function createNormalFlowBackdropCarrier(
     if (position.yOffset) slotDeclarations.push(`margin-top:${position.yOffset}`);
   } else if (isBackgroundPositionPercentage(positionY)) {
     const percentageY = Number.parseFloat(positionY);
-    const imageHeightPx = backgroundSize.height ? finitePixelLength(backgroundSize.height) : null;
+    const imageHeightPx = backgroundSize.height ? finiteCssPixelValue(backgroundSize.height) : null;
     if (null !== paddingBoxHeight && Number.isFinite(percentageY)) {
       if (null !== imageHeightPx) {
         slotDeclarations.push(`margin-top:${formatOverlayPx(((paddingBoxHeight - imageHeightPx) * percentageY) / 100)}`);
@@ -682,7 +645,99 @@ function createNormalFlowBackdropCarrier(
   image.setAttribute('style', imageDeclarations.join(';'));
 
   slot.appendChild(image);
-  carrier.appendChild(slot);
+  return { alignItems, justifyContent, slot };
+}
+
+function createNormalFlowBackdropCarrier(
+  document: Document,
+  clone: Element,
+  layers: readonly PositionedBackdropLayer[],
+  computed: CSSStyleDeclaration,
+  source?: Element
+): HTMLSpanElement {
+  const paddingTop = resolveEffectiveHostPadding(clone, computed, 'padding-top');
+  const paddingRight = resolveEffectiveHostPadding(clone, computed, 'padding-right');
+  const paddingLeft = resolveEffectiveHostPadding(clone, computed, 'padding-left');
+  const paddingBoxHeight = resolvePaddingBoxHeight(computed, source);
+  // Clamp carrierHeight >= paddingTop so margin-bottom (paddingTop - carrierHeight)
+  // is never positive and cannot collapse with/swallow a following child's positive margin-top.
+  const carrierHeight = Math.max(paddingBoxHeight ?? 0, paddingTop);
+  const carrierMarginBottom = paddingTop - carrierHeight;
+
+  const carrier = document.createElement('span');
+  carrier.setAttribute('aria-hidden', 'true');
+  const outerBoxDeclarations = [
+    'width:auto',
+    `height:${formatOverlayPx(carrierHeight)}`,
+    'min-height:0px',
+    `margin-top:${paddingTop > 0 ? `-${formatOverlayPx(paddingTop)}` : '0px'}`,
+    `margin-right:${paddingRight > 0 ? `-${formatOverlayPx(paddingRight)}` : '0px'}`,
+    `margin-bottom:${formatOverlayPx(carrierMarginBottom)}`,
+    `margin-left:${paddingLeft > 0 ? `-${formatOverlayPx(paddingLeft)}` : '0px'}`,
+    'padding:0px',
+    'border:0px',
+    'overflow:visible',
+    'pointer-events:none'
+  ];
+
+  if (1 === layers.length) {
+    const sole = layers[0] as PositionedBackdropLayer;
+    const { alignItems, justifyContent, slot } = createNormalFlowBackdropSlot(
+      document,
+      sole.image,
+      sole.backgroundSize,
+      sole.position,
+      paddingBoxHeight
+    );
+    carrier.setAttribute(
+      'style',
+      ['display:flex', `justify-content:${justifyContent}`, `align-items:${alignItems}`, ...outerBoxDeclarations].join(
+        ';'
+      )
+    );
+    carrier.appendChild(slot);
+    return carrier;
+  }
+
+  // Wrap multi-layer backdrops in ONE outer flex-column container so adjacent
+  // layer items never collapse negative vertical margins (CSS Flexbox §4.2),
+  // preserving exact zero net flow height on padded hosts for any layer count.
+  carrier.setAttribute('style', ['display:flex', 'flex-direction:column', ...outerBoxDeclarations].join(';'));
+  // In normal-flow DOM paint order, the lower CSS background layer paints first
+  // (earlier flex item) and the top background layer paints above it (later item).
+  [...layers].reverse().forEach((layer, stackIndex) => {
+    const { alignItems, justifyContent, slot } = createNormalFlowBackdropSlot(
+      document,
+      layer.image,
+      layer.backgroundSize,
+      layer.position,
+      paddingBoxHeight
+    );
+    const layerBox = document.createElement('span');
+    layerBox.setAttribute(
+      'style',
+      [
+        'display:flex',
+        'flex:0 0 100%',
+        `justify-content:${justifyContent}`,
+        `align-items:${alignItems}`,
+        'width:100%',
+        'height:100%',
+        'min-height:0px',
+        `margin-top:${0 === stackIndex || 0 === carrierHeight ? '0px' : `-${formatOverlayPx(carrierHeight)}`}`,
+        'margin-right:0px',
+        'margin-bottom:0px',
+        'margin-left:0px',
+        'padding:0px',
+        'border:0px',
+        'overflow:visible',
+        'pointer-events:none'
+      ].join(';')
+    );
+    THEME_IMAGE_CLONES.add(layerBox);
+    layerBox.appendChild(slot);
+    carrier.appendChild(layerBox);
+  });
   return carrier;
 }
 
@@ -705,6 +760,7 @@ export function appendThemeImages(
     prepareNormalFlowOverlayHost(clone, computed, overlay);
   }
 
+  const positionedLayers: PositionedBackdropLayer[] = [];
   imageLayers.forEach(({ src, layerIndex }, index) => {
     const image = document.createElement('img');
     image.setAttribute('src', src);
@@ -718,28 +774,7 @@ export function appendThemeImages(
     // and `<img>` static-wrapping cannot displace the backdrop or inflate height.
     const positioned = overlay || imageLayers.length > 1 || index > 0 || Boolean(backgroundSize.fit);
     if (positioned) {
-      const carrier = createNormalFlowBackdropCarrier(
-        document,
-        image,
-        computed,
-        backgroundSize,
-        position,
-        source
-      );
-      THEME_IMAGE_CLONES.add(carrier);
-      THEME_IMAGE_CLONE_OWNERS.set(carrier, {
-        layerIndex,
-        owner: clone,
-        slot: 'leading'
-      });
-      THEME_IMAGE_BACKDROP_CARRIERS.add(carrier);
-      THEME_IMAGE_CLONE_OWNERS.set(image, {
-        carrier,
-        layerIndex,
-        owner: clone,
-        slot: 'leading'
-      });
-      clone.insertBefore(carrier, clone.firstChild);
+      positionedLayers.push({ backgroundSize, image, layerIndex, position });
     } else {
       const declarations = ['display:block', 'max-width:none!important'];
       if (backgroundSize.width) declarations.push(`width:${backgroundSize.width}`);
@@ -755,6 +790,27 @@ export function appendThemeImages(
       clone.appendChild(image);
     }
   });
+
+  if (positionedLayers.length) {
+    const carrier = createNormalFlowBackdropCarrier(document, clone, positionedLayers, computed, source);
+    THEME_IMAGE_CLONES.add(carrier);
+    THEME_IMAGE_BACKDROP_CARRIERS.add(carrier);
+    const firstLayer = positionedLayers[0] as PositionedBackdropLayer;
+    THEME_IMAGE_CLONE_OWNERS.set(carrier, {
+      layerIndex: firstLayer.layerIndex,
+      owner: clone,
+      slot: 'leading'
+    });
+    for (const { image, layerIndex } of positionedLayers) {
+      THEME_IMAGE_CLONE_OWNERS.set(image, {
+        carrier,
+        layerIndex,
+        owner: clone,
+        slot: 'leading'
+      });
+    }
+    clone.insertBefore(carrier, clone.firstChild);
+  }
 }
 
 export function backgroundPositionAxis(value: string, axis: 'x' | 'y'): 'center' | 'start' | 'end' | string {

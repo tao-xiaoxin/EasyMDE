@@ -5,6 +5,8 @@ import {
 } from "./wechat-list-table-layout";
 import { replaceDeclarations } from "./wechat-style-declarations";
 
+const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const PAINT_PROPERTIES = ["color", "font-weight", "font-size"] as const;
 const COUNTER_PROPERTIES = [
 	"counter-reset",
@@ -21,9 +23,10 @@ type PaintDelta = Readonly<{
 const nativeMarkerPaint = new WeakMap<Element, readonly PaintDelta[]>();
 
 function hasCustomCounter(style: CSSStyleDeclaration): boolean {
-	return COUNTER_PROPERTIES.some(
-		(property) => "none" !== style.getPropertyValue(property),
-	);
+	return COUNTER_PROPERTIES.some((property) => {
+		const value = style.getPropertyValue(property).trim().toLowerCase();
+		return Boolean(value && "none" !== value);
+	});
 }
 
 function readNativeMarkerPaint(
@@ -103,12 +106,16 @@ export function applyNativeListMarkerPaint(root: HTMLElement): void {
 		// Preserve original text inheritance on direct children, including the
 		// serializer's already wrapped bare text, while keeping explicit paint.
 		for (const child of item.children) {
-			if (!(child instanceof HTMLElement || child instanceof SVGElement))
+			if (
+				XHTML_NAMESPACE !== child.namespaceURI &&
+				SVG_NAMESPACE !== child.namespaceURI
+			)
 				continue;
+			const childStyle = (child as HTMLElement | SVGElement).style;
 			replaceDeclarations(
 				child,
 				deltas
-					.filter(({ property }) => !child.style.getPropertyValue(property))
+					.filter(({ property }) => !childStyle.getPropertyValue(property))
 					.map(({ property, text }) => `${property}:${text}`),
 			);
 		}

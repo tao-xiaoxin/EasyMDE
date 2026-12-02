@@ -9,7 +9,6 @@ import {
 import {
 	type BrowserWechatClipboardRuntime,
 	createSliceComputedStyleCache,
-	createSliceGetComputedStyleCache,
 	type SerializationYield,
 	throwIfBackgroundPreparationAborted,
 } from "./wechat-clipboard-runtime";
@@ -91,6 +90,59 @@ type NodeFidelityResult = Readonly<{
 }>;
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+
+export type InlineStylesCommonOptions = Readonly<{
+	source: Node;
+	clone: Node;
+	root?: boolean | undefined;
+	runtime: BrowserWechatClipboardRuntime;
+	previewRoot: HTMLElement;
+	sourceRoot?: HTMLElement | undefined;
+	dimensionSemantics?: WechatDimensionSemanticsContext | null | undefined;
+	taskGeometry?: TaskCheckboxGeometryContext | null | undefined;
+	headingFlowCollector?: HeadingEmptyPseudoFlowCollector | undefined;
+	cloneIdentity?: Map<Element, Element> | undefined;
+	quoteFlowCollector?: QuotePseudoFlowCollector | undefined;
+	inlinePseudoPaintCaptures?: WechatInlinePseudoPaintRawCapture[] | undefined;
+	nestedListProjectionCaptures?: WechatNestedListProjectionCapture[] | undefined;
+	predicates?: WechatTreePredicateCache | undefined;
+	hrSvgBackgroundCaptures?: WechatHrSvgBackgroundCapture[] | undefined;
+}>;
+
+export type InlineStylesOptions = InlineStylesCommonOptions &
+	Readonly<{
+		cache: BackgroundAssetCache;
+		yieldToBrowser?: SerializationYield | null | undefined;
+		conversion?: WechatPngConversionContext | undefined;
+		signal?: AbortSignal | undefined;
+	}>;
+
+export type InlineStylesSynchronouslyOptions = InlineStylesCommonOptions;
+
+type InlineStylesSyncWalkContext = Readonly<{
+	runtime: BrowserWechatClipboardRuntime;
+	previewRoot: HTMLElement;
+	sourceRoot: HTMLElement;
+	dimensionSemantics: WechatDimensionSemanticsContext | null;
+	taskGeometry: TaskCheckboxGeometryContext | null;
+	headingFlowCollector: HeadingEmptyPseudoFlowCollector | undefined;
+	cloneIdentity: Map<Element, Element> | undefined;
+	quoteFlowCollector: QuotePseudoFlowCollector | undefined;
+	inlinePseudoPaintCaptures: WechatInlinePseudoPaintRawCapture[] | undefined;
+	nestedListProjectionCaptures: WechatNestedListProjectionCapture[] | undefined;
+	predicates: WechatTreePredicateCache;
+	hrSvgBackgroundCaptures: WechatHrSvgBackgroundCapture[] | undefined;
+}>;
+
+type InlineStylesAsyncWalkContext = InlineStylesSyncWalkContext &
+	Readonly<{
+		cache: BackgroundAssetCache;
+		yieldToBrowser: SerializationYield | null;
+		conversion: WechatPngConversionContext | undefined;
+		signal: AbortSignal | undefined;
+		onAsyncBoundary: () => void;
+	}>;
 
 function promotePortableSvgFilter(
 	source: Element,
@@ -118,14 +170,17 @@ function applyNodeFidelity(
 	computed: CSSStyleDeclaration,
 	declarations: string[],
 	root: boolean,
-	runtime: BrowserWechatClipboardRuntime,
-	previewRoot: HTMLElement,
-	sourceRoot: HTMLElement,
-	dimensionSemantics: WechatDimensionSemanticsContext | null,
-	taskGeometry: TaskCheckboxGeometryContext | null,
-	predicates: WechatTreePredicateCache,
+	ctx: InlineStylesSyncWalkContext,
 	conversionActive = false,
 ): NodeFidelityResult {
+	const {
+		runtime,
+		previewRoot,
+		sourceRoot,
+		dimensionSemantics,
+		taskGeometry,
+		predicates,
+	} = ctx;
 	const imageLayers = dataImageLayersFromDeclarations(declarations);
 	const exportComputed = root
 		? rootExportComputedStyle(source, computed, dimensionSemantics)
@@ -248,40 +303,50 @@ function applyNodeFidelity(
 	};
 }
 
+function capturePostPseudoNodeMetadata(
+	source: Element,
+	computed: CSSStyleDeclaration,
+	ctx: InlineStylesSyncWalkContext,
+): void {
+	if (
+		ctx.nestedListProjectionCaptures &&
+		XHTML_NAMESPACE === source.namespaceURI
+	) {
+		collectNestedOrdinaryListProjection(
+			source as HTMLElement,
+			ctx.runtime,
+			ctx.dimensionSemantics,
+			{ captures: ctx.nestedListProjectionCaptures },
+		);
+	}
+	if (ctx.hrSvgBackgroundCaptures && "HR" === source.tagName) {
+		const hrSvgCapture = captureWechatHrSvgBackground(
+			source,
+			computed,
+			ctx.dimensionSemantics,
+			ctx.previewRoot,
+		);
+		if (hrSvgCapture) ctx.hrSvgBackgroundCaptures.push(hrSvgCapture);
+	}
+}
+
 async function inlineStylesNode(
 	source: Node,
 	clone: Node,
-	getComputedStyle: BrowserWechatClipboardRuntime["getComputedStyle"],
 	root: boolean,
-	runtime: BrowserWechatClipboardRuntime,
-	cache: BackgroundAssetCache,
-	previewRoot: HTMLElement,
-	sourceRoot: HTMLElement,
-	dimensionSemantics: WechatDimensionSemanticsContext | null,
-	yieldToBrowser: SerializationYield | null,
-	conversion: WechatPngConversionContext | undefined,
-	signal: AbortSignal | undefined,
-	taskGeometry: TaskCheckboxGeometryContext | null,
-	headingFlowCollector: HeadingEmptyPseudoFlowCollector | undefined,
-	cloneIdentity: Map<Element, Element> | undefined,
-	quoteFlowCollector: QuotePseudoFlowCollector | undefined,
-	inlinePseudoPaintCaptures: WechatInlinePseudoPaintRawCapture[] | undefined,
-	nestedListProjectionCaptures: WechatNestedListProjectionCapture[] | undefined,
-	activePredicates: WechatTreePredicateCache,
-	hrSvgBackgroundCaptures: WechatHrSvgBackgroundCapture[] | undefined,
-	clearStyleCache: () => void,
+	ctx: InlineStylesAsyncWalkContext,
 ): Promise<void> {
-	throwIfBackgroundPreparationAborted(signal);
+	throwIfBackgroundPreparationAborted(ctx.signal);
 	if (!(source instanceof Element) || !(clone instanceof Element)) return;
-	cloneIdentity?.set(source, clone);
-	const computed = getComputedStyle(source);
+	ctx.cloneIdentity?.set(source, clone);
+	const computed = ctx.runtime.getComputedStyle(source);
 	// SVG definition trees are commonly hidden by design, but visible shapes
 	// still reference them through clip-path, mask, gradient, and filter URLs.
 	// Preserve those reusable resources while removing unrelated hidden nodes.
 	if (
 		!root &&
 		"none" === computed.getPropertyValue("display") &&
-		!activePredicates.isSvgDefinition(source)
+		!ctx.predicates.isSvgDefinition(source)
 	) {
 		HIDDEN_NODES.add(clone);
 		return;
@@ -292,52 +357,46 @@ async function inlineStylesNode(
 		computed,
 		false,
 		root,
-		runtime,
-		cache,
-		yieldToBrowser,
-		signal,
-		dimensionSemantics,
+		ctx.runtime,
+		ctx.cache,
+		ctx.yieldToBrowser,
+		ctx.signal,
+		ctx.dimensionSemantics,
 		undefined,
-		activePredicates,
+		ctx.predicates,
+		ctx.onAsyncBoundary,
 	);
-	throwIfBackgroundPreparationAborted(signal);
+	throwIfBackgroundPreparationAborted(ctx.signal);
 	const fidelity = applyNodeFidelity(
 		source,
 		clone,
 		computed,
 		declarations,
 		root,
-		runtime,
-		previewRoot,
-		sourceRoot,
-		dimensionSemantics,
-		taskGeometry,
-		activePredicates,
-		Boolean(conversion),
+		ctx,
+		Boolean(ctx.conversion),
 	);
-	if (conversion && fidelity.registeredVisualRoot) {
-		if (yieldToBrowser) {
-			clearStyleCache();
-			await yieldToBrowser();
-			clearStyleCache();
+	if (ctx.conversion && fidelity.registeredVisualRoot) {
+		if (ctx.yieldToBrowser) {
+			await ctx.yieldToBrowser();
 		}
-		assertPngConversionCurrent(conversion);
+		assertPngConversionCurrent(ctx.conversion);
 		return;
 	}
 	if (
-		inlinePseudoPaintCaptures &&
-		"http://www.w3.org/1999/xhtml" === source.namespaceURI
+		ctx.inlinePseudoPaintCaptures &&
+		XHTML_NAMESPACE === source.namespaceURI
 	) {
 		const raw = captureWechatInlinePseudoPaintInput(
 			source as HTMLElement,
 			inlinePseudoPaintCapabilities(
-				runtime,
+				ctx.runtime,
 				source,
 				computed,
-				getComputedStyle,
+				ctx.runtime.getComputedStyle,
 			).css,
 		);
-		if (raw) inlinePseudoPaintCaptures.push(raw);
+		if (raw) ctx.inlinePseudoPaintCaptures.push(raw);
 	}
 	const sourceChildren = source.childNodes;
 	const cloneChildren = clone.childNodes;
@@ -345,29 +404,7 @@ async function inlineStylesNode(
 		const child = sourceChildren.item(index);
 		const cloneChild = cloneChildren.item(index);
 		if (child && cloneChild) {
-			await inlineStylesNode(
-				child,
-				cloneChild,
-				getComputedStyle,
-				false,
-				runtime,
-				cache,
-				previewRoot,
-				sourceRoot,
-				dimensionSemantics,
-				yieldToBrowser,
-				conversion,
-				signal,
-				taskGeometry,
-				headingFlowCollector,
-				cloneIdentity,
-				quoteFlowCollector,
-				inlinePseudoPaintCaptures,
-				nestedListProjectionCaptures,
-				activePredicates,
-				hrSvgBackgroundCaptures,
-				clearStyleCache,
-			);
+			await inlineStylesNode(child, cloneChild, false, ctx);
 		}
 	}
 	if (SVG_NAMESPACE !== source.namespaceURI) {
@@ -375,54 +412,37 @@ async function inlineStylesNode(
 			source,
 			clone,
 			"::before",
-			getComputedStyle,
 			root,
-			runtime,
-			cache,
-			yieldToBrowser,
-			signal,
-			dimensionSemantics,
-			headingFlowCollector,
-			quoteFlowCollector,
-			activePredicates,
+			ctx.runtime,
+			ctx.cache,
+			ctx.yieldToBrowser,
+			ctx.signal,
+			ctx.dimensionSemantics,
+			ctx.headingFlowCollector,
+			ctx.quoteFlowCollector,
+			ctx.predicates,
+			ctx.onAsyncBoundary,
 		);
 		await addPseudoElement(
 			source,
 			clone,
 			"::after",
-			getComputedStyle,
 			root,
-			runtime,
-			cache,
-			yieldToBrowser,
-			signal,
-			dimensionSemantics,
-			headingFlowCollector,
-			quoteFlowCollector,
-			activePredicates,
-		);
-		if (isTaskListCheckbox(source)) clearStyleCache();
-	}
-	if (nestedListProjectionCaptures && source instanceof HTMLElement) {
-		collectNestedOrdinaryListProjection(
-			source,
-			runtime,
-			dimensionSemantics,
-			{ captures: nestedListProjectionCaptures },
+			ctx.runtime,
+			ctx.cache,
+			ctx.yieldToBrowser,
+			ctx.signal,
+			ctx.dimensionSemantics,
+			ctx.headingFlowCollector,
+			ctx.quoteFlowCollector,
+			ctx.predicates,
+			ctx.onAsyncBoundary,
 		);
 	}
-	if (hrSvgBackgroundCaptures && "HR" === source.tagName) {
-		const hrSvgCapture = captureWechatHrSvgBackground(
-			source,
-			computed,
-			dimensionSemantics,
-			previewRoot,
-		);
-		if (hrSvgCapture) hrSvgBackgroundCaptures.push(hrSvgCapture);
-	}
-	throwIfBackgroundPreparationAborted(signal);
-	if (yieldToBrowser?.shouldYield()) await yieldToBrowser();
-	throwIfBackgroundPreparationAborted(signal);
+	capturePostPseudoNodeMetadata(source, computed, ctx);
+	throwIfBackgroundPreparationAborted(ctx.signal);
+	if (ctx.yieldToBrowser?.shouldYield()) await ctx.yieldToBrowser();
+	throwIfBackgroundPreparationAborted(ctx.signal);
 	if (fidelity.imageLayers.length && !fidelity.preserveRepeatingBackground) {
 		appendThemeImages(
 			clone,
@@ -435,41 +455,17 @@ async function inlineStylesNode(
 }
 
 export async function inlineStyles(
-	source: Node,
-	clone: Node,
-	getComputedStyle: BrowserWechatClipboardRuntime["getComputedStyle"],
-	root = false,
-	runtime: BrowserWechatClipboardRuntime,
-	cache: BackgroundAssetCache,
-	previewRoot: HTMLElement,
-	sourceRoot: HTMLElement,
-	dimensionSemantics: WechatDimensionSemanticsContext | null,
-	yieldToBrowser: SerializationYield | null = null,
-	conversion?: WechatPngConversionContext,
-	signal?: AbortSignal,
-	taskGeometry: TaskCheckboxGeometryContext | null = null,
-	headingFlowCollector?: HeadingEmptyPseudoFlowCollector,
-	cloneIdentity?: Map<Element, Element>,
-	quoteFlowCollector?: QuotePseudoFlowCollector,
-	inlinePseudoPaintCaptures?: WechatInlinePseudoPaintRawCapture[],
-	nestedListProjectionCaptures?: WechatNestedListProjectionCapture[],
-	predicates?: WechatTreePredicateCache,
-	hrSvgBackgroundCaptures?: WechatHrSvgBackgroundCapture[],
+	options: InlineStylesOptions,
 ): Promise<void> {
-	throwIfBackgroundPreparationAborted(signal);
-	if (!(source instanceof Element) || !(clone instanceof Element)) return;
-	const activePredicates = predicates ?? createWechatTreePredicateCache();
-	const runtimeStyleCache = createSliceComputedStyleCache(runtime, {
-		clearOnFetch: true,
-	});
-	const separateStyleCache =
-		getComputedStyle === runtime.getComputedStyle
-			? null
-			: createSliceGetComputedStyleCache(getComputedStyle);
-	const clearStyleCache = (): void => {
-		runtimeStyleCache.clear();
-		separateStyleCache?.clear();
-	};
+	throwIfBackgroundPreparationAborted(options.signal);
+	if (
+		!(options.source instanceof Element) ||
+		!(options.clone instanceof Element)
+	)
+		return;
+	const runtimeStyleCache = createSliceComputedStyleCache(options.runtime);
+	const clearStyleCache = runtimeStyleCache.clear;
+	const yieldToBrowser = options.yieldToBrowser ?? null;
 	const sliceYield: SerializationYield | null = yieldToBrowser
 		? Object.assign(
 				async (): Promise<void> => {
@@ -483,58 +479,46 @@ export async function inlineStyles(
 				{ shouldYield: () => yieldToBrowser.shouldYield() },
 			)
 		: null;
+	const ctx: InlineStylesAsyncWalkContext = {
+		cache: options.cache,
+		cloneIdentity: options.cloneIdentity,
+		conversion: options.conversion,
+		dimensionSemantics: options.dimensionSemantics ?? null,
+		headingFlowCollector: options.headingFlowCollector,
+		hrSvgBackgroundCaptures: options.hrSvgBackgroundCaptures,
+		inlinePseudoPaintCaptures: options.inlinePseudoPaintCaptures,
+		nestedListProjectionCaptures: options.nestedListProjectionCaptures,
+		onAsyncBoundary: clearStyleCache,
+		predicates: options.predicates ?? createWechatTreePredicateCache(),
+		previewRoot: options.previewRoot,
+		quoteFlowCollector: options.quoteFlowCollector,
+		runtime: runtimeStyleCache.runtime,
+		signal: options.signal,
+		sourceRoot: options.sourceRoot ?? options.previewRoot,
+		taskGeometry: options.taskGeometry ?? null,
+		yieldToBrowser: sliceYield,
+	};
 	await inlineStylesNode(
-		source,
-		clone,
-		separateStyleCache
-			? separateStyleCache.getComputedStyle
-			: runtimeStyleCache.getComputedStyle,
-		root,
-		runtimeStyleCache.runtime,
-		cache,
-		previewRoot,
-		sourceRoot,
-		dimensionSemantics,
-		sliceYield,
-		conversion,
-		signal,
-		taskGeometry,
-		headingFlowCollector,
-		cloneIdentity,
-		quoteFlowCollector,
-		inlinePseudoPaintCaptures,
-		nestedListProjectionCaptures,
-		activePredicates,
-		hrSvgBackgroundCaptures,
-		clearStyleCache,
+		options.source,
+		options.clone,
+		options.root ?? false,
+		ctx,
 	);
 }
 
 function inlineStylesNodeSynchronously(
 	source: Node,
 	clone: Node,
-	getComputedStyle: BrowserWechatClipboardRuntime["getComputedStyle"],
 	root: boolean,
-	runtime: BrowserWechatClipboardRuntime,
-	previewRoot: HTMLElement,
-	sourceRoot: HTMLElement,
-	dimensionSemantics: WechatDimensionSemanticsContext | null,
-	taskGeometry: TaskCheckboxGeometryContext | null,
-	headingFlowCollector: HeadingEmptyPseudoFlowCollector | undefined,
-	cloneIdentity: Map<Element, Element> | undefined,
-	quoteFlowCollector: QuotePseudoFlowCollector | undefined,
-	inlinePseudoPaintCaptures: WechatInlinePseudoPaintRawCapture[] | undefined,
-	nestedListProjectionCaptures: WechatNestedListProjectionCapture[] | undefined,
-	activePredicates: WechatTreePredicateCache,
-	hrSvgBackgroundCaptures: WechatHrSvgBackgroundCapture[] | undefined,
+	ctx: InlineStylesSyncWalkContext,
 ): boolean {
 	if (!(source instanceof Element) || !(clone instanceof Element)) return true;
-	cloneIdentity?.set(source, clone);
-	const computed = getComputedStyle(source);
+	ctx.cloneIdentity?.set(source, clone);
+	const computed = ctx.runtime.getComputedStyle(source);
 	if (
 		!root &&
 		"none" === computed.getPropertyValue("display") &&
-		!activePredicates.isSvgDefinition(source)
+		!ctx.predicates.isSvgDefinition(source)
 	) {
 		HIDDEN_NODES.add(clone);
 		return true;
@@ -545,10 +529,10 @@ function inlineStylesNodeSynchronously(
 		computed,
 		false,
 		root,
-		runtime,
-		dimensionSemantics,
+		ctx.runtime,
+		ctx.dimensionSemantics,
 		undefined,
-		activePredicates,
+		ctx.predicates,
 	);
 	if (null === declarations) return false;
 	const fidelity = applyNodeFidelity(
@@ -557,27 +541,22 @@ function inlineStylesNodeSynchronously(
 		computed,
 		declarations,
 		root,
-		runtime,
-		previewRoot,
-		sourceRoot,
-		dimensionSemantics,
-		taskGeometry,
-		activePredicates,
+		ctx,
 	);
 	if (
-		inlinePseudoPaintCaptures &&
-		"http://www.w3.org/1999/xhtml" === source.namespaceURI
+		ctx.inlinePseudoPaintCaptures &&
+		XHTML_NAMESPACE === source.namespaceURI
 	) {
 		const raw = captureWechatInlinePseudoPaintInput(
 			source as HTMLElement,
 			inlinePseudoPaintCapabilities(
-				runtime,
+				ctx.runtime,
 				source,
 				computed,
-				getComputedStyle,
+				ctx.runtime.getComputedStyle,
 			).css,
 		);
-		if (raw) inlinePseudoPaintCaptures.push(raw);
+		if (raw) ctx.inlinePseudoPaintCaptures.push(raw);
 	}
 	const sourceChildren = source.childNodes;
 	const cloneChildren = clone.childNodes;
@@ -587,24 +566,7 @@ function inlineStylesNodeSynchronously(
 		if (
 			child &&
 			cloneChild &&
-			!inlineStylesNodeSynchronously(
-				child,
-				cloneChild,
-				getComputedStyle,
-				false,
-				runtime,
-				previewRoot,
-				sourceRoot,
-				dimensionSemantics,
-				taskGeometry,
-				headingFlowCollector,
-				cloneIdentity,
-				quoteFlowCollector,
-				inlinePseudoPaintCaptures,
-				nestedListProjectionCaptures,
-				activePredicates,
-				hrSvgBackgroundCaptures,
-			)
+			!inlineStylesNodeSynchronously(child, cloneChild, false, ctx)
 		)
 			return false;
 	}
@@ -614,13 +576,12 @@ function inlineStylesNodeSynchronously(
 				source,
 				clone,
 				"::before",
-				getComputedStyle,
 				root,
-				runtime,
-				dimensionSemantics,
-				headingFlowCollector,
-				quoteFlowCollector,
-				activePredicates,
+				ctx.runtime,
+				ctx.dimensionSemantics,
+				ctx.headingFlowCollector,
+				ctx.quoteFlowCollector,
+				ctx.predicates,
 			)
 		)
 			return false;
@@ -629,34 +590,17 @@ function inlineStylesNodeSynchronously(
 				source,
 				clone,
 				"::after",
-				getComputedStyle,
 				root,
-				runtime,
-				dimensionSemantics,
-				headingFlowCollector,
-				quoteFlowCollector,
-				activePredicates,
+				ctx.runtime,
+				ctx.dimensionSemantics,
+				ctx.headingFlowCollector,
+				ctx.quoteFlowCollector,
+				ctx.predicates,
 			)
 		)
 			return false;
 	}
-	if (nestedListProjectionCaptures && source instanceof HTMLElement) {
-		collectNestedOrdinaryListProjection(
-			source,
-			runtime,
-			dimensionSemantics,
-			{ captures: nestedListProjectionCaptures },
-		);
-	}
-	if (hrSvgBackgroundCaptures && "HR" === source.tagName) {
-		const hrSvgCapture = captureWechatHrSvgBackground(
-			source,
-			computed,
-			dimensionSemantics,
-			previewRoot,
-		);
-		if (hrSvgCapture) hrSvgBackgroundCaptures.push(hrSvgCapture);
-	}
+	capturePostPseudoNodeMetadata(source, computed, ctx);
 	if (fidelity.imageLayers.length && !fidelity.preserveRepeatingBackground) {
 		appendThemeImages(
 			clone,
@@ -670,48 +614,32 @@ function inlineStylesNodeSynchronously(
 }
 
 export function inlineStylesSynchronously(
-	source: Node,
-	clone: Node,
-	getComputedStyle: BrowserWechatClipboardRuntime["getComputedStyle"],
-	root: boolean,
-	runtime: BrowserWechatClipboardRuntime,
-	previewRoot: HTMLElement,
-	sourceRoot: HTMLElement,
-	dimensionSemantics: WechatDimensionSemanticsContext | null,
-	taskGeometry: TaskCheckboxGeometryContext | null = null,
-	headingFlowCollector?: HeadingEmptyPseudoFlowCollector,
-	cloneIdentity?: Map<Element, Element>,
-	quoteFlowCollector?: QuotePseudoFlowCollector,
-	inlinePseudoPaintCaptures?: WechatInlinePseudoPaintRawCapture[],
-	nestedListProjectionCaptures?: WechatNestedListProjectionCapture[],
-	predicates?: WechatTreePredicateCache,
-	hrSvgBackgroundCaptures?: WechatHrSvgBackgroundCapture[],
+	options: InlineStylesSynchronouslyOptions,
 ): boolean {
-	if (!(source instanceof Element) || !(clone instanceof Element)) return true;
-	const activePredicates = predicates ?? createWechatTreePredicateCache();
-	const runtimeStyleCache = createSliceComputedStyleCache(runtime);
-	const separateStyleCache =
-		getComputedStyle === runtime.getComputedStyle
-			? null
-			: createSliceGetComputedStyleCache(getComputedStyle);
+	if (
+		!(options.source instanceof Element) ||
+		!(options.clone instanceof Element)
+	)
+		return true;
+	const runtimeStyleCache = createSliceComputedStyleCache(options.runtime);
+	const ctx: InlineStylesSyncWalkContext = {
+		cloneIdentity: options.cloneIdentity,
+		dimensionSemantics: options.dimensionSemantics ?? null,
+		headingFlowCollector: options.headingFlowCollector,
+		hrSvgBackgroundCaptures: options.hrSvgBackgroundCaptures,
+		inlinePseudoPaintCaptures: options.inlinePseudoPaintCaptures,
+		nestedListProjectionCaptures: options.nestedListProjectionCaptures,
+		predicates: options.predicates ?? createWechatTreePredicateCache(),
+		previewRoot: options.previewRoot,
+		quoteFlowCollector: options.quoteFlowCollector,
+		runtime: runtimeStyleCache.runtime,
+		sourceRoot: options.sourceRoot ?? options.previewRoot,
+		taskGeometry: options.taskGeometry ?? null,
+	};
 	return inlineStylesNodeSynchronously(
-		source,
-		clone,
-		separateStyleCache
-			? separateStyleCache.getComputedStyle
-			: runtimeStyleCache.getComputedStyle,
-		root,
-		runtimeStyleCache.runtime,
-		previewRoot,
-		sourceRoot,
-		dimensionSemantics,
-		taskGeometry,
-		headingFlowCollector,
-		cloneIdentity,
-		quoteFlowCollector,
-		inlinePseudoPaintCaptures,
-		nestedListProjectionCaptures,
-		activePredicates,
-		hrSvgBackgroundCaptures,
+		options.source,
+		options.clone,
+		options.root ?? false,
+		ctx,
 	);
 }

@@ -211,28 +211,26 @@ export async function createMarkup(
 		Boolean(conversion),
 	);
 	try {
-		await inlineStyles(
-			preview,
-			clone,
-			runtime.getComputedStyle,
-			true,
-			runtime,
+		await inlineStyles({
 			cache,
-			preview,
-			sourceRoot,
-			dimensionSemantics,
-			yieldToBrowser,
-			conversion,
-			signal,
-			taskGeometry,
-			headingFlowCollector,
+			clone,
 			cloneIdentity,
-			quoteFlowCollector,
+			conversion,
+			dimensionSemantics,
+			headingFlowCollector,
+			hrSvgBackgroundCaptures,
 			inlinePseudoPaintCaptures,
 			nestedListProjectionCaptures,
-			undefined,
-			hrSvgBackgroundCaptures,
-		);
+			previewRoot: preview,
+			quoteFlowCollector,
+			root: true,
+			runtime,
+			signal,
+			source: preview,
+			sourceRoot,
+			taskGeometry,
+			yieldToBrowser,
+		});
 		markupTimings.inlineStyles.finish("success");
 		throwIfBackgroundPreparationAborted(signal);
 		const tableNativeGridPlans = planWechatTableNativeGridForSerialization(
@@ -438,24 +436,22 @@ export function createMarkupSynchronously(
 	const quoteFlowCollector: QuotePseudoFlowCollector = { expectations: [] };
 	try {
 		if (
-			!inlineStylesSynchronously(
-				preview,
+			!inlineStylesSynchronously({
 				clone,
-				runtime.getComputedStyle,
-				true,
-				runtime,
-				preview,
-				sourceRoot,
-				dimensionSemantics,
-				taskGeometry,
-				headingFlowCollector,
 				cloneIdentity,
-				quoteFlowCollector,
+				dimensionSemantics,
+				headingFlowCollector,
+				hrSvgBackgroundCaptures,
 				inlinePseudoPaintCaptures,
 				nestedListProjectionCaptures,
-				undefined,
-				hrSvgBackgroundCaptures,
-			)
+				previewRoot: preview,
+				quoteFlowCollector,
+				root: true,
+				runtime,
+				source: preview,
+				sourceRoot,
+				taskGeometry,
+			})
 		)
 			return null;
 		const tableNativeGridPlans = planWechatTableNativeGridForSerialization(

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBrowserWechatClipboard } from './create-browser-wechat-clipboard';
+import { THEME_IMAGE_BACKDROP_CARRIERS } from './wechat-clone-metadata';
+import { clampPortableRootHorizontalPadding } from './wechat-portable-serialization-finalize';
 
 import {
   blobText,
@@ -415,29 +417,430 @@ describe('createBrowserWechatClipboard', () => {
     if (!htmlBlob) throw new Error('clipboard html missing');
     const holder = document.createElement('div');
     holder.innerHTML = await blobText(htmlBlob);
-    const carriers = [...holder.querySelectorAll('span > span[aria-hidden="true"]')];
-    const images = carriers.map((carrier) => carrier.querySelector('img')).filter((image): image is HTMLImageElement => Boolean(image));
+    const outerCarriers = [...holder.querySelectorAll('span > span[aria-hidden="true"]')];
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(carriers).toHaveLength(2);
+    expect(outerCarriers).toHaveLength(1);
+    const outerStyle = outerCarriers[0]?.getAttribute('style') ?? '';
+    expect(outerStyle).toContain('display:flex');
+    expect(outerStyle).toContain('flex-direction:column');
+    expect(outerStyle).toContain('height:20px');
+    expect(outerStyle).toContain('margin-bottom:-20px');
+    const layerBoxes = Array.from(outerCarriers[0]?.children ?? []);
+    const images = layerBoxes
+      .map((layerBox) => layerBox.querySelector('img'))
+      .filter((image): image is HTMLImageElement => Boolean(image));
+    expect(layerBoxes).toHaveLength(2);
     expect(images).toHaveLength(2);
     // In normal-flow DOM paint order, the lower CSS background layer paints
-    // first (earlier sibling) and the top background layer paints above it.
+    // first (earlier flex item) and the top background layer paints above it.
     expect(images[0]?.getAttribute('style')).toContain('width:12px');
     expect(images[1]?.getAttribute('style')).toContain('width:10px');
-    expect(carriers[0]?.getAttribute('style')).toContain('justify-content:flex-end');
-    expect(carriers[0]?.getAttribute('style')).toContain('align-items:flex-end');
-    expect(carriers[0]?.getAttribute('style')).toContain('height:20px');
-    expect(carriers[0]?.getAttribute('style')).toContain('margin-bottom:-20px');
-    expect(carriers[1]?.getAttribute('style')).toContain('justify-content:flex-start');
-    expect(carriers[1]?.getAttribute('style')).toContain('align-items:flex-start');
-    expect(carriers[1]?.getAttribute('style')).toContain('height:20px');
-    expect(carriers[1]?.getAttribute('style')).toContain('margin-bottom:-20px');
+    expect(layerBoxes[0]?.getAttribute('style')).toContain('flex:0 0 100%');
+    expect(layerBoxes[0]?.getAttribute('style')).toContain('height:100%');
+    expect(layerBoxes[0]?.getAttribute('style')).toContain('margin-top:0px');
+    expect(layerBoxes[0]?.getAttribute('style')).toContain('justify-content:flex-end');
+    expect(layerBoxes[0]?.getAttribute('style')).toContain('align-items:flex-end');
+    expect(layerBoxes[1]?.getAttribute('style')).toContain('flex:0 0 100%');
+    expect(layerBoxes[1]?.getAttribute('style')).toContain('height:100%');
+    expect(layerBoxes[1]?.getAttribute('style')).toContain('margin-top:-20px');
+    expect(layerBoxes[1]?.getAttribute('style')).toContain('justify-content:flex-start');
+    expect(layerBoxes[1]?.getAttribute('style')).toContain('align-items:flex-start');
     expect(images[0]?.getAttribute('style')).not.toContain('position:absolute');
     expect(images[0]?.getAttribute('style')).not.toContain('z-index:');
     expect(images[0]?.getAttribute('style')).not.toContain('display:none');
     expect(images[1]?.getAttribute('style')).not.toContain('position:absolute');
     expect(images[1]?.getAttribute('style')).not.toContain('z-index:');
     expect(images[1]?.getAttribute('style')).not.toContain('display:none');
+  });
+
+  it('stacks 2+ backdrop layers on a padded host inside one non-collapsing flex-column container', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<h2>Padded multi-layer heading</h2>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Padded multi-layer heading' });
+    const topUrl = new URL('/assets/images/cupid-busy-heart.png', document.baseURI).href;
+    const bottomUrl = new URL('/assets/images/fullstack-blue-h2.png', document.baseURI).href;
+    const fetch = vi.fn(
+      async (value: RequestInfo | URL) =>
+        ({ ok: true, blob: async () => new window.Blob([String(value)], { type: 'image/png' }) }) as unknown as Response
+    );
+    const clipboard = createBrowserWechatClipboard({
+      blob: window.Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle: (element, pseudoElement) => {
+        if ('H2' === element.tagName && !pseudoElement) {
+          return declaration({
+            display: 'block',
+            'box-sizing': 'border-box',
+            height: '80px',
+            'padding-top': '20px',
+            'padding-right': '16px',
+            'padding-bottom': '20px',
+            'padding-left': '16px',
+            'background-image': `url("${topUrl}"), url("${bottomUrl}")`,
+            'background-position': 'left top, right bottom',
+            'background-repeat': 'no-repeat, no-repeat',
+            'background-size': '14px 14px, 18px 18px'
+          });
+        }
+        return computedStyle(element, pseudoElement);
+      },
+      getSelection: window.getSelection.bind(window),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        writes.push(items);
+      },
+      pageOffset: () => ({ x: 0, y: 0 })
+    });
+
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const item = (writes[0] as ClipboardItemStub[])[0];
+    const htmlBlob = item?.payload['text/html'];
+    if (!htmlBlob) throw new Error('clipboard html missing');
+    const holder = document.createElement('div');
+    holder.innerHTML = await blobText(htmlBlob);
+    const outerCarriers = [...holder.querySelectorAll('h2 > span[aria-hidden="true"]')];
+    expect(outerCarriers).toHaveLength(1);
+    const outerStyle = outerCarriers[0]?.getAttribute('style') ?? '';
+    expect(outerStyle).toContain('display:flex');
+    expect(outerStyle).toContain('flex-direction:column');
+    expect(outerStyle).toContain('height:80px');
+    expect(outerStyle).toContain('margin-top:-20px');
+    expect(outerStyle).toContain('margin-right:-16px');
+    expect(outerStyle).toContain('margin-bottom:-60px');
+    expect(outerStyle).toContain('margin-left:-16px');
+    expect(outerStyle).toContain('overflow:visible');
+    const layers = Array.from(outerCarriers[0]?.children ?? []);
+    expect(layers).toHaveLength(2);
+    expect(layers[0]?.getAttribute('style')).toContain('flex:0 0 100%');
+    expect(layers[0]?.getAttribute('style')).toContain('margin-top:0px');
+    expect(layers[1]?.getAttribute('style')).toContain('flex:0 0 100%');
+    expect(layers[1]?.getAttribute('style')).toContain('margin-top:-80px');
+  });
+
+  it('never emits a positive margin-bottom when paddingBoxHeight is null so following child margin-top is preserved', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<div class="card"><p>Child with margin</p></div>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Child with margin' });
+    const imageUrl = new URL('/assets/images/cupid-busy-heart.png', document.baseURI).href;
+    const fetch = vi.fn(
+      async () =>
+        ({ ok: true, blob: async () => new window.Blob(['theme image'], { type: 'image/png' }) }) as unknown as Response
+    );
+    const clipboard = createBrowserWechatClipboard({
+      blob: window.Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle: (element, pseudoElement) => {
+        if (element.classList.contains('card') && !pseudoElement) {
+          return declaration({
+            display: 'block',
+            height: 'auto',
+            'padding-top': '20px',
+            'padding-right': '16px',
+            'padding-bottom': '20px',
+            'padding-left': '16px',
+            'background-image': `url("${imageUrl}")`,
+            'background-position': 'left top',
+            'background-repeat': 'no-repeat',
+            'background-size': '16px 16px'
+          });
+        }
+        if ('P' === element.tagName && !pseudoElement) {
+          return declaration({ display: 'block', 'margin-top': '18px' });
+        }
+        return computedStyle(element, pseudoElement);
+      },
+      getSelection: window.getSelection.bind(window),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        writes.push(items);
+      },
+      pageOffset: () => ({ x: 0, y: 0 })
+    });
+
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const item = (writes[0] as ClipboardItemStub[])[0];
+    const htmlBlob = item?.payload['text/html'];
+    if (!htmlBlob) throw new Error('clipboard html missing');
+    const holder = document.createElement('div');
+    holder.innerHTML = await blobText(htmlBlob);
+    const carrier = holder.querySelector('section > section > span[aria-hidden="true"]');
+    const carrierStyle = carrier?.getAttribute('style') ?? '';
+    expect(carrierStyle).toContain('height:20px');
+    expect(carrierStyle).toContain('margin-top:-20px');
+    expect(carrierStyle).toContain('margin-bottom:0px');
+    expect(carrierStyle).not.toContain('margin-bottom:20px');
+  });
+
+  it('wraps display:flex host block children in <section> and display:inline-flex host children in <span>', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML =
+      '<div class="flex-card"><p>Block child</p></div><span class="inline-flex-badge"><span>Inline child</span></span>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Block child\nInline child' });
+    const imageUrl = new URL('/assets/images/fullstack-blue-h3.png', document.baseURI).href;
+    const fetch = vi.fn(
+      async () =>
+        ({ ok: true, blob: async () => new window.Blob(['theme image'], { type: 'image/png' }) }) as unknown as Response
+    );
+    const clipboard = createBrowserWechatClipboard({
+      blob: window.Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle: (element, pseudoElement) => {
+        if (element.classList.contains('flex-card') && !pseudoElement) {
+          return declaration({
+            display: 'flex',
+            'justify-content': 'center',
+            height: '40px',
+            'background-image': `url("${imageUrl}")`,
+            'background-position': 'center',
+            'background-repeat': 'no-repeat',
+            'background-size': '20px 20px'
+          });
+        }
+        if (element.classList.contains('inline-flex-badge') && !pseudoElement) {
+          return declaration({
+            display: 'inline-flex',
+            'align-items': 'center',
+            height: '24px',
+            'background-image': `url("${imageUrl}")`,
+            'background-position': 'center',
+            'background-repeat': 'no-repeat',
+            'background-size': '16px 16px'
+          });
+        }
+        return computedStyle(element, pseudoElement);
+      },
+      getSelection: window.getSelection.bind(window),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        writes.push(items);
+      },
+      pageOffset: () => ({ x: 0, y: 0 })
+    });
+
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const item = (writes[0] as ClipboardItemStub[])[0];
+    const htmlBlob = item?.payload['text/html'];
+    if (!htmlBlob) throw new Error('clipboard html missing');
+    const holder = document.createElement('div');
+    holder.innerHTML = await blobText(htmlBlob);
+    const rootSection = holder.firstElementChild;
+    const flexCard = rootSection?.children[0];
+    const inlineBadge = rootSection?.children[1];
+    expect(flexCard?.children[1]?.tagName).toBe('SECTION');
+    expect(flexCard?.children[1]?.querySelector('p')?.textContent).toBe('Block child');
+    expect(inlineBadge?.children[1]?.tagName).toBe('SPAN');
+    expect(inlineBadge?.children[1]?.textContent).toBe('Inline child');
+  });
+
+  it('synchronizes root backdrop carrier horizontal margins when clampPortableRootHorizontalPadding clamps root padding', () => {
+    const root = document.createElement('section');
+    root.setAttribute('style', 'padding-top:24px;padding-right:48px;padding-bottom:24px;padding-left:50px');
+    const carrier = document.createElement('span');
+    carrier.setAttribute('aria-hidden', 'true');
+    carrier.setAttribute(
+      'style',
+      'display:flex;height:200px;margin-top:-24px;margin-right:-48px;margin-bottom:-176px;margin-left:-50px'
+    );
+    THEME_IMAGE_BACKDROP_CARRIERS.add(carrier);
+    const ordinaryChild = document.createElement('p');
+    ordinaryChild.setAttribute('style', 'margin-left:-10px;margin-right:-10px');
+    root.append(carrier, ordinaryChild);
+
+    clampPortableRootHorizontalPadding(root);
+
+    const rootStyle = root.getAttribute('style') ?? '';
+    const carrierStyle = carrier.getAttribute('style') ?? '';
+    const ordinaryStyle = ordinaryChild.getAttribute('style') ?? '';
+    expect(rootStyle).toContain('padding-left:16px');
+    expect(rootStyle).toContain('padding-right:16px');
+    expect(carrierStyle).toContain('margin-left:-16px');
+    expect(carrierStyle).toContain('margin-right:-16px');
+    expect(carrierStyle).toContain('margin-top:-24px');
+    expect(carrierStyle).toContain('margin-bottom:-176px');
+    expect(ordinaryStyle).toContain('margin-left:-10px');
+    expect(ordinaryStyle).toContain('margin-right:-10px');
+  });
+
+  it('reads effective zeroed inline padding after quote pseudo-flow transfer when positioning blockquote backdrop carriers', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<blockquote><p>Quoted text</p></blockquote>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Quoted text' });
+    const quote = preview.querySelector('blockquote');
+    const paragraph = preview.querySelector('p');
+    if (!quote || !paragraph) throw new Error('quote fixture missing');
+    quote.getBoundingClientRect = () =>
+      ({ top: 0, left: 0, right: 400, bottom: 80, width: 400, height: 80, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    paragraph.getBoundingClientRect = () =>
+      ({ top: 20, left: 40, right: 384, bottom: 60, width: 344, height: 40, x: 40, y: 20, toJSON: () => ({}) }) as DOMRect;
+    const imageUrl = new URL('/assets/images/cupid-busy-heart.png', document.baseURI).href;
+    const fetch = vi.fn(
+      async () =>
+        ({ ok: true, blob: async () => new window.Blob(['theme image'], { type: 'image/png' }) }) as unknown as Response
+    );
+    const clipboard = createBrowserWechatClipboard({
+      blob: window.Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle: (element, pseudoElement) => {
+        if ('BLOCKQUOTE' === element.tagName && '::before' === pseudoElement) {
+          return declaration({
+            bottom: 'auto',
+            'border-bottom-style': 'none',
+            'border-bottom-width': '0px',
+            'border-left-style': 'none',
+            'border-left-width': '0px',
+            'border-right-style': 'none',
+            'border-right-width': '0px',
+            'border-top-style': 'none',
+            'border-top-width': '0px',
+            'box-sizing': 'content-box',
+            content: '"“"',
+            'counter-increment': 'none',
+            'counter-reset': 'none',
+            'counter-set': 'none',
+            display: 'block',
+            filter: 'none',
+            float: 'none',
+            height: '20px',
+            left: '10px',
+            'margin-bottom': '0px',
+            'margin-left': '0px',
+            'margin-right': '0px',
+            'margin-top': '0px',
+            mask: 'none',
+            'mask-image': 'none',
+            'max-block-size': 'none',
+            'max-height': 'none',
+            'max-inline-size': 'none',
+            'max-width': 'none',
+            'min-block-size': 'auto',
+            'min-height': '0px',
+            'min-inline-size': 'auto',
+            'min-width': '0px',
+            opacity: '1',
+            'padding-bottom': '0px',
+            'padding-left': '0px',
+            'padding-right': '0px',
+            'padding-top': '0px',
+            position: 'absolute',
+            right: 'auto',
+            top: '8px',
+            transform: 'none',
+            visibility: 'visible',
+            width: '20px',
+            'font-size': '20px',
+            'line-height': '20px',
+            color: 'rgb(120, 120, 120)',
+            'writing-mode': 'horizontal-tb',
+            direction: 'ltr'
+          });
+        }
+        if ('BLOCKQUOTE' === element.tagName && !pseudoElement) {
+          return declaration({
+            'block-size': 'auto',
+            'border-bottom-style': 'none',
+            'border-bottom-width': '0px',
+            'border-left-style': 'none',
+            'border-left-width': '0px',
+            'border-right-style': 'none',
+            'border-right-width': '0px',
+            'border-top-style': 'none',
+            'border-top-width': '0px',
+            direction: 'ltr',
+            display: 'block',
+            float: 'none',
+            height: 'auto',
+            'inline-size': 'auto',
+            'margin-bottom': '0px',
+            'margin-left': '0px',
+            'margin-right': '0px',
+            'margin-top': '0px',
+            'max-block-size': 'none',
+            'max-height': 'none',
+            'max-inline-size': 'none',
+            'max-width': 'none',
+            'min-block-size': 'auto',
+            'min-height': '0px',
+            'min-inline-size': 'auto',
+            'min-width': 'auto',
+            overflow: 'visible',
+            width: 'auto',
+            'box-sizing': 'border-box',
+            'padding-top': '20px',
+            'padding-right': '16px',
+            'padding-bottom': '20px',
+            'padding-left': '40px',
+            position: 'relative',
+            transform: 'none',
+            visibility: 'visible',
+            'writing-mode': 'horizontal-tb',
+            'background-image': `url("${imageUrl}")`,
+            'background-position': 'right bottom',
+            'background-repeat': 'no-repeat',
+            'background-size': '24px 24px'
+          });
+        }
+        if ('P' === element.tagName && !pseudoElement) {
+          return declaration({
+            display: 'block',
+            'margin-top': '0px',
+            'margin-bottom': '0px'
+          });
+        }
+        return computedStyle(element, pseudoElement);
+      },
+      getSelection: window.getSelection.bind(window),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        writes.push(items);
+      },
+      pageOffset: () => ({ x: 0, y: 0 })
+    });
+
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const item = (writes[0] as ClipboardItemStub[])[0];
+    const htmlBlob = item?.payload['text/html'];
+    if (!htmlBlob) throw new Error('clipboard html missing');
+    const holder = document.createElement('div');
+    holder.innerHTML = await blobText(htmlBlob);
+    const quoteSection = holder.querySelector('section > section');
+    const quoteStyle = quoteSection?.getAttribute('style') ?? '';
+    expect(quoteStyle).toContain('padding-top:0px!important');
+    expect(quoteStyle).toContain('padding-left:0px!important');
+    const backdropCarrier = quoteSection?.querySelector(':scope > span[aria-hidden="true"]');
+    const carrierStyle = backdropCarrier?.getAttribute('style') ?? '';
+    expect(carrierStyle).toContain('margin-top:0px');
+    expect(carrierStyle).toContain('margin-right:0px');
+    expect(carrierStyle).toContain('margin-left:0px');
+    expect(carrierStyle).toContain('height:80px');
+    expect(carrierStyle).toContain('margin-bottom:-80px');
   });
 
 });

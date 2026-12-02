@@ -51,6 +51,7 @@ import {
   supportsSpecialLayout
 } from './wechat-style-policy';
 import { pseudoContent } from './wechat-pseudo-content';
+import { isZeroAreaOutOfFlowEmptyPseudo, pseudoTransformCollapsesArea } from './wechat-pseudo-transform';
 import {
   applyQuotePseudoFlow,
   captureQuotePseudoFlowSnapshot,
@@ -66,6 +67,8 @@ import {
   validateTaskCheckboxSvgPaint
 } from './wechat-task-paint';
 import { SVG_NAMESPACE } from './wechat-tree-predicates';
+
+export { isZeroAreaOutOfFlowEmptyPseudo, pseudoTransformCollapsesArea };
 
 export {
   GENERATED_HEADING_AFTER_TRANSPORT_WHITESPACE,
@@ -360,7 +363,8 @@ export async function styleDeclarations(
   signal?: AbortSignal,
   dimensionSemantics?: WechatDimensionSemanticsContext | null,
   pseudoElementName?: '::before' | '::after',
-  predicates?: WechatTreePredicateCache
+  predicates?: WechatTreePredicateCache,
+  onAsyncBoundary?: () => void
 ): Promise<string[]> {
   const context = createStyleDeclarationContext(
     source,
@@ -382,7 +386,7 @@ export async function styleDeclarations(
     const value = context.style.getPropertyValue(property);
     const hasBackgroundUrl = ('background' === property || 'background-image' === property) && value.includes('url(');
     const materializedValue = hasBackgroundUrl
-      ? await materializeBackgroundValue(property, value, runtime, cache, signal)
+      ? await materializeBackgroundValue(property, value, runtime, cache, signal, onAsyncBoundary)
       : value;
     if (hasBackgroundUrl) {
       throwIfBackgroundPreparationAborted(signal);
@@ -473,191 +477,6 @@ export function readPseudoCandidate(
     svgContent,
     textContent: content ?? ''
   };
-}
-
-const ZERO_AREA_TRANSFORM_EPSILON = 1e-9;
-
-const STRICT_CSS_NUMBER_TOKEN = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/u;
-
-const PLANAR_TRANSFORM_FUNCTIONS = new Set([
-  'matrix',
-  'translate',
-  'translatex',
-  'translatey',
-  'translatez',
-  'translate3d',
-  'scale',
-  'scalex',
-  'scaley',
-  'scalez',
-  'scale3d',
-  'rotate',
-  'rotatez',
-  'skew',
-  'skewx',
-  'skewy'
-]);
-
-function strictTransformNumber(token: string): number | null {
-  const trimmed = token.trim();
-  if (!STRICT_CSS_NUMBER_TOKEN.test(trimmed)) return null;
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function strictScaleFactor(token: string): number | null {
-  const trimmed = token.trim();
-  if (!trimmed) return null;
-  if (trimmed.endsWith('%')) {
-    const numeric = strictTransformNumber(trimmed.slice(0, -1));
-    return null === numeric ? null : numeric / 100;
-  }
-  return strictTransformNumber(trimmed);
-}
-
-function parseTransformFunctionList(value: string): Array<Readonly<{ args: string; name: string }>> | null {
-  const functions: Array<Readonly<{ args: string; name: string }>> = [];
-  let index = 0;
-  const length = value.length;
-  while (index < length) {
-    while (index < length && /\s/u.test(value[index] ?? '')) index += 1;
-    if (index >= length) break;
-    const nameStart = index;
-    while (index < length && /[a-z0-9-]/u.test(value[index] ?? '')) index += 1;
-    const name = value.slice(nameStart, index);
-    if (!name || '(' !== value[index]) return null;
-    index += 1;
-    const argsStart = index;
-    let depth = 1;
-    while (index < length && depth > 0) {
-      const ch = value[index];
-      if ('(' === ch) depth += 1;
-      else if (')' === ch) depth -= 1;
-      index += 1;
-    }
-    if (0 !== depth) return null;
-    const args = value.slice(argsStart, index - 1).trim();
-    if (!args) return null;
-    functions.push({ args, name });
-  }
-  return functions.length > 0 ? functions : null;
-}
-
-function matrix3dCollapsesPlanarArea(args: string): boolean {
-  const parsed = args.split(',').map(strictTransformNumber);
-  if (16 !== parsed.length) return false;
-  const matrix: number[] = [];
-  for (const entry of parsed) {
-    if (null === entry) return false;
-    matrix.push(entry);
-  }
-  const [m11, m12, m13, m14, m21, m22, m23, m24, , , , , , , , m44] = matrix;
-  if (
-    undefined === m11 ||
-    undefined === m12 ||
-    undefined === m13 ||
-    undefined === m14 ||
-    undefined === m21 ||
-    undefined === m22 ||
-    undefined === m23 ||
-    undefined === m24 ||
-    undefined === m44
-  ) {
-    return false;
-  }
-  if (
-    Math.hypot(m11, m12, m13, m14) <= ZERO_AREA_TRANSFORM_EPSILON ||
-    Math.hypot(m21, m22, m23, m24) <= ZERO_AREA_TRANSFORM_EPSILON
-  ) {
-    return true;
-  }
-  if (
-    Math.abs(m14) <= ZERO_AREA_TRANSFORM_EPSILON &&
-    Math.abs(m24) <= ZERO_AREA_TRANSFORM_EPSILON &&
-    Math.abs(m44) > ZERO_AREA_TRANSFORM_EPSILON
-  ) {
-    return Math.abs(m11 * m22 - m12 * m21) / (m44 * m44) <= ZERO_AREA_TRANSFORM_EPSILON;
-  }
-  return false;
-}
-
-/**
- * Reports whether a computed CSS `transform` collapses a 2D box's painted area
- * to zero (singular 2D matrix, zero-X/Y `matrix3d` projection, or an explicit
- * zero-scale function in a planar CSSOM/JSDOM transform list).
- */
-export function pseudoTransformCollapsesArea(transformValue: string): boolean {
-  const normalized = transformValue.trim().toLowerCase();
-  if (!normalized || 'none' === normalized) return false;
-  const functions = parseTransformFunctionList(normalized);
-  if (!functions) return false;
-  const soleFunction = 1 === functions.length ? functions[0] : undefined;
-  if (soleFunction && 'matrix3d' === soleFunction.name) {
-    return matrix3dCollapsesPlanarArea(soleFunction.args);
-  }
-  let collapsesArea = false;
-  for (const fn of functions) {
-    if (!PLANAR_TRANSFORM_FUNCTIONS.has(fn.name)) return false;
-    if ('matrix' === fn.name) {
-      const parsed = fn.args.split(',').map(strictTransformNumber);
-      if (6 !== parsed.length || parsed.some((entry) => null === entry)) return false;
-      const [a, b, c, d] = parsed;
-      if (null === a || null === b || null === c || null === d || undefined === a || undefined === b || undefined === c || undefined === d) {
-        return false;
-      }
-      if (Math.abs(a * d - b * c) <= ZERO_AREA_TRANSFORM_EPSILON) {
-        collapsesArea = true;
-      }
-    } else if ('scale' === fn.name) {
-      const parsed = fn.args.split(',').map(strictScaleFactor);
-      if ((1 !== parsed.length && 2 !== parsed.length) || parsed.some((entry) => null === entry)) {
-        return false;
-      }
-      const sx = parsed[0];
-      const sy = 2 === parsed.length ? parsed[1] : sx;
-      if (null === sx || undefined === sx || null === sy || undefined === sy) return false;
-      if (Math.abs(sx) <= ZERO_AREA_TRANSFORM_EPSILON || Math.abs(sy) <= ZERO_AREA_TRANSFORM_EPSILON) {
-        collapsesArea = true;
-      }
-    } else if ('scalex' === fn.name || 'scaley' === fn.name) {
-      if (fn.args.includes(',')) return false;
-      const factor = strictScaleFactor(fn.args);
-      if (null === factor) return false;
-      if (Math.abs(factor) <= ZERO_AREA_TRANSFORM_EPSILON) {
-        collapsesArea = true;
-      }
-    } else if ('scale3d' === fn.name) {
-      const parsed = fn.args.split(',').map(strictScaleFactor);
-      if (3 !== parsed.length || parsed.some((entry) => null === entry)) return false;
-      const sx = parsed[0];
-      const sy = parsed[1];
-      if (null === sx || undefined === sx || null === sy || undefined === sy) return false;
-      if (Math.abs(sx) <= ZERO_AREA_TRANSFORM_EPSILON || Math.abs(sy) <= ZERO_AREA_TRANSFORM_EPSILON) {
-        collapsesArea = true;
-      }
-    } else if ('scalez' === fn.name) {
-      if (fn.args.includes(',')) return false;
-      if (null === strictScaleFactor(fn.args)) return false;
-    }
-  }
-  return collapsesArea;
-}
-
-/**
- * Out-of-flow (`position: absolute` or `fixed`) empty/whitespace-only pseudos
- * whose transform collapses their painted area to zero occupy zero layout
- * space and paint zero visible pixels in Preview, but become phantom
- * normal-flow blocks when WeChat strips positioning at Save+Refresh.
- */
-export function isZeroAreaOutOfFlowEmptyPseudo(
-  computed: CSSStyleDeclaration,
-  textContent: string,
-  hasSvgContent = false
-): boolean {
-  if (hasSvgContent || '' !== textContent.trim()) return false;
-  const position = computed.getPropertyValue('position').trim().toLowerCase();
-  if ('absolute' !== position && 'fixed' !== position) return false;
-  return pseudoTransformCollapsesArea(computed.getPropertyValue('transform'));
 }
 
 export function pseudoCandidateIsPaintable(
@@ -825,7 +644,6 @@ export async function addPseudoElement(
   source: Element,
   clone: Element,
   pseudo: '::before' | '::after',
-  getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'],
   root = false,
   runtime: BrowserWechatClipboardRuntime,
   cache: BackgroundAssetCache,
@@ -834,12 +652,13 @@ export async function addPseudoElement(
   dimensionSemantics?: WechatDimensionSemanticsContext | null,
   headingFlowCollector?: HeadingEmptyPseudoFlowCollector,
   quoteFlowCollector?: QuotePseudoFlowCollector,
-  predicates?: WechatTreePredicateCache
+  predicates?: WechatTreePredicateCache,
+  onAsyncBoundary?: () => void
 ): Promise<void> {
   throwIfBackgroundPreparationAborted(signal);
   // SVG-namespace elements cannot generate CSS ::before / ::after boxes.
   if (SVG_NAMESPACE === source.namespaceURI) return;
-  const candidate = readPseudoCandidate(source, clone, pseudo, getComputedStyle, root, dimensionSemantics);
+  const candidate = readPseudoCandidate(source, clone, pseudo, runtime.getComputedStyle, root, dimensionSemantics);
   if (candidate.skip || candidate.hiddenSvgPaint) return;
   const { computed, rawContent, svgContent, textContent } = candidate;
   if (!pseudoCandidateIsPaintable(source, pseudo, computed, textContent, Boolean(svgContent))) return;
@@ -848,11 +667,18 @@ export async function addPseudoElement(
     clone,
     pseudo,
     computed,
-    getComputedStyle,
+    runtime.getComputedStyle,
     dimensionSemantics,
     textContent
   );
-  if (svgContent) await validateTaskCheckboxSvgPaint(source, rawContent, svgContent, signal);
+  if (svgContent) {
+    onAsyncBoundary?.();
+    try {
+      await validateTaskCheckboxSvgPaint(source, rawContent, svgContent, signal);
+    } finally {
+      onAsyncBoundary?.();
+    }
+  }
   registerPseudoPaintExpectation(source, clone, pseudo, computed, svgContent, textContent);
   const declarations = await styleDeclarations(
     source,
@@ -865,7 +691,8 @@ export async function addPseudoElement(
     signal,
     dimensionSemantics,
     pseudo,
-    predicates
+    predicates,
+    onAsyncBoundary
   );
   throwIfBackgroundPreparationAborted(signal);
   const marker = createPseudoMarker(
@@ -873,7 +700,7 @@ export async function addPseudoElement(
     clone,
     pseudo,
     computed,
-    getComputedStyle,
+    runtime.getComputedStyle,
     root,
     textContent,
     svgContent,
@@ -891,7 +718,6 @@ export function addPseudoElementSynchronously(
   source: Element,
   clone: Element,
   pseudo: '::before' | '::after',
-  getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'],
   root: boolean,
   runtime: BrowserWechatClipboardRuntime,
   dimensionSemantics?: WechatDimensionSemanticsContext | null,
@@ -900,7 +726,7 @@ export function addPseudoElementSynchronously(
   predicates?: WechatTreePredicateCache
 ): boolean {
   if (SVG_NAMESPACE === source.namespaceURI) return true;
-  const candidate = readPseudoCandidate(source, clone, pseudo, getComputedStyle, root, dimensionSemantics);
+  const candidate = readPseudoCandidate(source, clone, pseudo, runtime.getComputedStyle, root, dimensionSemantics);
   if (candidate.skip || candidate.hiddenSvgPaint) return true;
   const { computed, rawContent, svgContent, textContent } = candidate;
   if (!pseudoCandidateIsPaintable(source, pseudo, computed, textContent, Boolean(svgContent))) return true;
@@ -909,7 +735,7 @@ export function addPseudoElementSynchronously(
     clone,
     pseudo,
     computed,
-    getComputedStyle,
+    runtime.getComputedStyle,
     dimensionSemantics,
     textContent
   );
@@ -933,7 +759,7 @@ export function addPseudoElementSynchronously(
     clone,
     pseudo,
     computed,
-    getComputedStyle,
+    runtime.getComputedStyle,
     root,
     textContent,
     svgContent,

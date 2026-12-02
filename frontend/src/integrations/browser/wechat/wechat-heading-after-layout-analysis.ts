@@ -320,7 +320,10 @@ export function headingAfterPseudoFlowFreshnessSignature(
       typedPart = 'typed:error';
     }
   }
-  return [...cssParts, parentPart, typedPart].join(';');
+  const adjoiningMargin = resolveAdjoiningAfterMargin(element, runtime.getComputedStyle);
+  return [...cssParts, parentPart, typedPart, `adjoining=${null === adjoiningMargin ? 'null' : adjoiningMargin}`].join(
+    ';'
+  );
 }
 
 function isVisibleOverflow(computed: CSSStyleDeclaration): boolean {

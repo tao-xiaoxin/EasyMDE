@@ -1,4 +1,7 @@
-import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
+import {
+	canonicalDimensionSemanticsContext,
+	type WechatDimensionSemanticsContext,
+} from "./wechat-dimension-semantics";
 import type {
 	PaddingCascadeIndex,
 	SemanticPaddingProperty,
@@ -76,12 +79,13 @@ export function getPaddingCascadeIndex(
 		matchesMedia: (text: string | undefined) => boolean,
 	) => PaddingCascadeIndex,
 ): PaddingCascadeIndex {
+	const cacheKey = canonicalDimensionSemanticsContext(dimensionSemantics);
 	const generation = dimensionSemantics.getRefreshGeneration();
 	const currentSheets = document.styleSheets;
 	const defaultView = document.defaultView;
 	const viewportWidth = defaultView?.innerWidth ?? 0;
 	const viewportHeight = defaultView?.innerHeight ?? 0;
-	let cache = PADDING_CASCADE_CACHE.get(dimensionSemantics);
+	let cache = PADDING_CASCADE_CACHE.get(cacheKey);
 	if (
 		!cache ||
 		cache.generation !== generation ||
@@ -102,7 +106,7 @@ export function getPaddingCascadeIndex(
 			viewportHeight,
 			viewportWidth,
 		};
-		PADDING_CASCADE_CACHE.set(dimensionSemantics, cache);
+		PADDING_CASCADE_CACHE.set(cacheKey, cache);
 	}
 	const cached = cache.byProperty.get(property);
 	if (cached && mediaDependenciesMatch(cached.media)) return cached.index;

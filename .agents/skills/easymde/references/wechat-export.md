@@ -1079,6 +1079,14 @@ plaintext normalization, which restores and then reinstates only that owned
 Text record. Source remains unchanged. This transport requires independent
 native Paste/Save retention verification; PRE or heading-after evidence does
 not prove this before-carrier's native behavior or cross-width fidelity.
+For eligible empty absolute heading `::after` bars below the heading border,
+the shared normal-flow projection preserves the gap to the following content
+using the existing adjoining-margin calculation. When walking into a
+following block, a leading in-flow `inline` or `inline-block` with a finite,
+positive first box ends the margin chain just like direct text. Keep the
+adjoining block margins already found and exclude the inline box's margins.
+An unmeasurable leading box or an out-of-flow child retains the conservative
+fallback. The following sibling itself must still meet the block admission.
 The exporter-owned portable root projection adds `max-width:100%` and
 `margin:0 auto` after computed Preview styles, and clamps finite positive pixel
 `padding-left` and `padding-right` values exceeding `16px` on the serialized

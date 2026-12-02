@@ -444,10 +444,33 @@ export function assertLiveBoundaryStable(before, after, label) {
   expect(Math.abs(after.height - before.height), `${label} live height`).toBeLessThanOrEqual(0.5);
 }
 
+const MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX = 16;
+
+function clampPortableHorizontalPaddingValue(value) {
+  const match = /^([+-]?(?:\d+\.?\d*|\.\d+))px$/iu.exec(String(value).trim());
+  if (!match) return value;
+  const pixels = Number.parseFloat(match[1]);
+  if (!Number.isFinite(pixels) || pixels <= MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX) {
+    return value;
+  }
+  return `${MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX}px`;
+}
+
+export function expectedPortablePayloadPadding(projectionPadding) {
+  const [top, right, bottom, left] = projectionPadding;
+  return [
+    top,
+    clampPortableHorizontalPaddingValue(right),
+    bottom,
+    clampPortableHorizontalPaddingValue(left)
+  ];
+}
+
 export function assertPayloadMatchesProjection(payload, projection, label) {
   expect(payload.connected, `${label} payload root should remain connected`).toBe(true);
   expect(payload.margin, `${label} payload margin`).toEqual(projection.margin);
-  expect(payload.padding, `${label} payload padding`).toEqual(projection.padding);
+  expect(payload.padding, `${label} payload padding`)
+    .toEqual(expectedPortablePayloadPadding(projection.padding));
   expect(payload.backgroundColor, `${label} payload background color`)
     .toEqual(projection.backgroundColor);
   expect(payload.backgroundPosition, `${label} payload background position`)

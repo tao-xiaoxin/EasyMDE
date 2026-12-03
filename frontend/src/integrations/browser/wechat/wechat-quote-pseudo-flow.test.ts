@@ -1064,18 +1064,21 @@ describe('wechat quote pseudo flow', () => {
     }
   });
 
-  it('reads quote raw anchors from the non-laid-out raw mirror when layoutRoot and sourceRoot diverge', () => {
+  it('reads quote raw anchors from the non-laid-out raw mirror when source reveals from display:none with diverged layoutRoot', () => {
     const wrap = document.createElement('div');
     const sourceRoot = quotePreview(
       '<blockquote class="outer-quote"><p>Example.</p><blockquote class="nested-quote"><p>Nested example.</p></blockquote></blockquote>'
     );
+    sourceRoot.style.display = 'none';
     const layoutRoot = sourceRoot.cloneNode(true) as HTMLElement;
+    layoutRoot.style.display = 'block';
     const measureHost = document.createElement('div');
     measureHost.className = 'easymde-wechat-preview-measurement';
     measureHost.append(layoutRoot);
     wrap.append(sourceRoot);
     document.body.append(wrap, measureHost);
 
+    let sourceHidden = true;
     const rawBeforeReads: Array<{ inRawMirror: boolean; inSource: boolean; right: string }> = [];
     const runtime: BrowserWechatClipboardRuntime = {
       ...runtimeFor(),
@@ -1087,8 +1090,9 @@ describe('wechat quote pseudo flow', () => {
           // Simulate Chromium resolving `right:auto` to layout pixels on any
           // laid-out tree (both measurement host and a newly visible live source),
           // while the `display:none` raw mirror keeps authored `right:auto`.
-          const right = inRawMirror ? 'auto' : nested ? '636.891px' : '704.891px';
-          const bottom = inRawMirror ? 'auto' : nested ? '33.5938px' : '145.188px';
+          const laidOut = !inRawMirror && (!inSource || !sourceHidden);
+          const right = laidOut ? (nested ? '636.891px' : '704.891px') : 'auto';
+          const bottom = laidOut ? (nested ? '33.5938px' : '145.188px') : 'auto';
           if (inRawMirror || inSource) rawBeforeReads.push({ inRawMirror, inSource, right });
           return style({ ...PSEUDO_DEFAULTS, bottom, right });
         }
@@ -1098,9 +1102,15 @@ describe('wechat quote pseudo flow', () => {
 
     const dimensionSemantics = createDimensionSemanticsContext(layoutRoot, sourceRoot, runtime);
     try {
+      // Reveal live source from display:none before reading quote raw anchors.
+      sourceRoot.style.display = '';
+      sourceHidden = false;
+      dimensionSemantics.refresh();
+
       const layoutQuotes = Array.from(layoutRoot.querySelectorAll('blockquote'));
       expect(layoutQuotes).toHaveLength(2);
       layoutQuotes.forEach((quote) => {
+        expect(dimensionSemantics.getComputedStyle(quote, '::before')?.getPropertyValue('right')).toBe('auto');
         const clone = quote.cloneNode(true) as Element;
         const marker = document.createElement('span');
         marker.textContent = '✨';

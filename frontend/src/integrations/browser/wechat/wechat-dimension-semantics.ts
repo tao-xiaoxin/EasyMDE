@@ -280,12 +280,17 @@ export function createDimensionSemanticsContext(
     });
     const sourceElements = contextElements(sourceRoot);
     const mirrorElements = contextElements(rawMirror.root);
-    sourceElements.forEach((source, index) => {
+    if (sourceElements.length !== mirrorElements.length) {
+      throw new Error('wechat-copy-stale');
+    }
+    for (let index = 0; index < sourceElements.length; index += 1) {
+      const source = sourceElements[index];
       const mirror = mirrorElements[index];
-      if (mirror) {
-        syncRawContextAttributes(source, mirror, true, hasLiveLayoutRoot && mirror === rawMirror.root);
+      if (!source || !mirror || source.localName !== mirror.localName || source.namespaceURI !== mirror.namespaceURI) {
+        throw new Error('wechat-copy-stale');
       }
-    });
+      syncRawContextAttributes(source, mirror, true, hasLiveLayoutRoot && mirror === rawMirror.root);
+    }
     if (hasLiveLayoutRoot && '1' !== rawMirror.root.getAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE)) {
       rawMirror.root.setAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE, '1');
     }

@@ -130,4 +130,56 @@ describe("WeChat dimension context refresh", () => {
 			wrapper.remove();
 		}
 	});
+
+	it("throws wechat-copy-stale on refresh() when sourceRoot element count, localName, or namespaceURI diverges from the raw mirror", () => {
+		const runCase = (mutate: (preview: HTMLElement) => void): void => {
+			const preview = document.createElement("article");
+			preview.innerHTML =
+				'<p class="first">First</p><a class="second" href="https://example.test">Link</a>';
+			document.body.append(preview);
+			const context = createDimensionSemanticsContext(
+				preview,
+				preview,
+				mockRuntime((element) => window.getComputedStyle(element)),
+			);
+			try {
+				const mirrorFirst = document.querySelector(
+					".easymde-wechat-raw-dimension-context article p.first",
+				);
+				mutate(preview);
+				expect(() => context.refresh()).toThrow("wechat-copy-stale");
+				// Mirror element must not have been overwritten with misaligned attributes.
+				expect(mirrorFirst?.getAttribute("class")).toBe("first");
+			} finally {
+				context.cleanup();
+				preview.remove();
+			}
+		};
+
+		// Element count mismatch (node appended).
+		runCase((preview) => {
+			const extra = document.createElement("span");
+			extra.className = "mutated";
+			preview.append(extra);
+		});
+
+		// Same element count, different localName sequence (<p> replaced by <div>).
+		runCase((preview) => {
+			const first = preview.querySelector("p.first");
+			const replacement = document.createElement("div");
+			replacement.className = "mutated-div";
+			first?.replaceWith(replacement);
+		});
+
+		// Same element count and localName, different namespaceURI (HTML <a> replaced by SVG <a>).
+		runCase((preview) => {
+			const link = preview.querySelector("a.second");
+			const svgLink = document.createElementNS(
+				"http://www.w3.org/2000/svg",
+				"a",
+			);
+			svgLink.setAttribute("class", "mutated-svg-a");
+			link?.replaceWith(svgLink);
+		});
+	});
 });

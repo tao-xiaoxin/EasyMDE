@@ -108,11 +108,9 @@ export async function preparedClipboardPayloadAfterWrite(
 			if (existing.sourceMarkup !== clipboardSourceMarkup(preview)) {
 				existing = undefined;
 			} else if (
-				existing.backgroundCancel &&
-				existing.layoutOwner !==
-					(isPreviewHidden(preview, runtime) ? "measurement" : "live")
+				("live" === existing.layoutOwner) === isPreviewHidden(preview, runtime)
 			) {
-				existing.backgroundCancel();
+				existing.backgroundCancel?.();
 				assertPortableCopyCurrent(preview, guard, sourceFreshness);
 				existing = undefined;
 			} else {

@@ -914,4 +914,33 @@ describe("WeChat portable anchor text-leaf style preservation", () => {
 			expect(leafStyle).toContain("border-radius:4px");
 		}
 	});
+
+	it("keeps anchor padding-bottom on the anchor when a leaf declares the padding shorthand", () => {
+		const root = document.createElement("section");
+		root.innerHTML =
+			'<p><a href="https://example.test/padding" style="color:rgb(10, 20, 30);padding-bottom:2px"><span leaf="" style="padding:0 4px">Padded</span></a></p>';
+		const finalized = finalizeMarkup(root, new Set());
+		const anchor = finalized.querySelector("a");
+		const leaf = anchor?.querySelector("span[leaf]");
+		expect(anchor?.getAttribute("style")).toContain("padding-bottom:2px");
+		expect(leaf?.getAttribute("style")).toBe("padding:0 4px;color:rgb(10, 20, 30)");
+	});
+
+	it.each([
+		"border-top-left-radius:2px",
+		"border-top-right-radius:2px",
+		"border-bottom-right-radius:2px",
+		"border-bottom-left-radius:2px",
+	])(
+		"keeps anchor border-radius on the anchor when a leaf declares corner longhand %s",
+		(cornerOverride) => {
+			const root = document.createElement("section");
+			root.innerHTML = `<p><a href="https://example.test/radius" style="color:rgb(10, 20, 30);border-radius:6px"><span leaf="" style="${cornerOverride}">Rounded</span></a></p>`;
+			const finalized = finalizeMarkup(root, new Set());
+			const anchor = finalized.querySelector("a");
+			const leaf = anchor?.querySelector("span[leaf]");
+			expect(anchor?.getAttribute("style")).toContain("border-radius:6px");
+			expect(leaf?.getAttribute("style")).toBe(`${cornerOverride};color:rgb(10, 20, 30)`);
+		},
+	);
 });

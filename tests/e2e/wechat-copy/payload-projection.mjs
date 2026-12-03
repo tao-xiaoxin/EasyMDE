@@ -339,7 +339,7 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
         }
         const pct = Number.parseFloat(tokenValue);
         const baselinePx = Number.parseFloat(computedAtWidth);
-        if (!Number.isFinite(pct) || !Number.isFinite(baselinePx)) return 'px';
+        if (!Number.isFinite(pct) || pct <= 0 || !Number.isFinite(baselinePx)) return 'px';
         if (Math.abs(baselinePx - (pct / 100) * width) > 1) return 'px';
         const previousHostWidth = host.style.width;
         const probeWidth = width + 200;

@@ -6,6 +6,7 @@ import {
 } from './wechat-clone-metadata';
 import type { BrowserWechatClipboardRuntime } from './wechat-clipboard-runtime';
 import { parseCssColorAlpha } from './wechat-css-color';
+import { splitCssWhitespace } from './wechat-css-list';
 import { finiteCssPixelValue } from './wechat-preview-measurement';
 import { replaceDeclarations } from './wechat-style-declarations';
 import { appendDeclarations, sourceDirection, supportsSpecialLayout } from './wechat-style-policy';
@@ -307,15 +308,205 @@ const TABLE_BORDER_PAINT_PROPERTIES = ['top', 'right', 'bottom', 'left'].flatMap
   ['width', 'style', 'color'].map((property) => `border-${side}-${property}`)
 );
 
-function hasPaintedTableCorner(computed: CSSStyleDeclaration): boolean {
+type LinearTableRadius = Readonly<{
+  percent: number;
+  px: number;
+}>;
+
+type CalcRadiusValue =
+  | Readonly<{ kind: 'number'; value: number }>
+  | Readonly<{ kind: 'length-percentage'; percent: number; px: number }>;
+
+const PLAIN_TABLE_RADIUS_TOKEN = /^\+?((?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(px|%)$/iu;
+const CALC_RADIUS_OPERAND = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(px|%)?/iu;
+const MAX_CALC_RADIUS_DEPTH = 16;
+
+function combineCalcProduct(
+  left: CalcRadiusValue,
+  op: '*' | '/',
+  right: CalcRadiusValue
+): CalcRadiusValue | null {
+  if ('*' === op) {
+    if ('number' === left.kind && 'number' === right.kind) {
+      const value = left.value * right.value;
+      return Number.isFinite(value) ? { kind: 'number', value } : null;
+    }
+    if ('number' === left.kind && 'length-percentage' === right.kind) {
+      const px = left.value * right.px;
+      const percent = left.value * right.percent;
+      return Number.isFinite(px) && Number.isFinite(percent)
+        ? { kind: 'length-percentage', percent, px }
+        : null;
+    }
+    if ('length-percentage' === left.kind && 'number' === right.kind) {
+      const px = left.px * right.value;
+      const percent = left.percent * right.value;
+      return Number.isFinite(px) && Number.isFinite(percent)
+        ? { kind: 'length-percentage', percent, px }
+        : null;
+    }
+    return null;
+  }
+  if ('number' !== right.kind || 0 === right.value) return null;
+  if ('number' === left.kind) {
+    const value = left.value / right.value;
+    return Number.isFinite(value) ? { kind: 'number', value } : null;
+  }
+  const px = left.px / right.value;
+  const percent = left.percent / right.value;
+  return Number.isFinite(px) && Number.isFinite(percent)
+    ? { kind: 'length-percentage', percent, px }
+    : null;
+}
+
+function combineCalcSum(
+  left: CalcRadiusValue,
+  sign: 1 | -1,
+  right: CalcRadiusValue
+): CalcRadiusValue | null {
+  if ('length-percentage' === left.kind && 'length-percentage' === right.kind) {
+    const px = left.px + sign * right.px;
+    const percent = left.percent + sign * right.percent;
+    return Number.isFinite(px) && Number.isFinite(percent)
+      ? { kind: 'length-percentage', percent, px }
+      : null;
+  }
+  if ('number' === left.kind && 'number' === right.kind) {
+    const value = left.value + sign * right.value;
+    return Number.isFinite(value) ? { kind: 'number', value } : null;
+  }
+  return null;
+}
+
+function parseCalcRadiusExpression(raw: string): LinearTableRadius | null {
+  const input = raw.trim();
+  if (!input.toLowerCase().startsWith('calc(') || !input.endsWith(')')) return null;
+  let pos = 0;
+  function skipWhitespace(): void {
+    while (pos < input.length && /[ \t\r\n\f]/u.test(input[pos] ?? '')) pos += 1;
+  }
+  function parsePrimary(depth: number): CalcRadiusValue | null {
+    if (depth > MAX_CALC_RADIUS_DEPTH) return null;
+    skipWhitespace();
+    if ('calc(' === input.slice(pos, pos + 5).toLowerCase()) {
+      pos += 5;
+      const inner = parseSum(depth + 1);
+      skipWhitespace();
+      if (!inner || ')' !== input[pos]) return null;
+      pos += 1;
+      return inner;
+    }
+    if ('(' === input[pos]) {
+      pos += 1;
+      const inner = parseSum(depth + 1);
+      skipWhitespace();
+      if (!inner || ')' !== input[pos]) return null;
+      pos += 1;
+      return inner;
+    }
+    const match = CALC_RADIUS_OPERAND.exec(input.slice(pos));
+    if (!match?.[1]) return null;
+    const nextPos = pos + match[0].length;
+    const nextChar = input[nextPos];
+    if (nextChar && /[a-z0-9_.%-]/iu.test(nextChar)) return null;
+    const value = Number(match[1]);
+    if (!Number.isFinite(value)) return null;
+    pos = nextPos;
+    const unit = match[2]?.toLowerCase() ?? '';
+    if ('px' === unit) return { kind: 'length-percentage', percent: 0, px: value };
+    if ('%' === unit) return { kind: 'length-percentage', percent: value, px: 0 };
+    return { kind: 'number', value };
+  }
+  function parseProduct(depth: number): CalcRadiusValue | null {
+    let left: CalcRadiusValue | null = parsePrimary(depth);
+    if (!left) return null;
+    while (pos < input.length) {
+      const beforeSpace = pos;
+      skipWhitespace();
+      const op = input[pos];
+      if ('*' !== op && '/' !== op) {
+        pos = beforeSpace;
+        break;
+      }
+      pos += 1;
+      const right = parsePrimary(depth);
+      if (!right) return null;
+      left = combineCalcProduct(left, op, right);
+      if (!left) return null;
+    }
+    return left;
+  }
+  function parseSum(depth: number): CalcRadiusValue | null {
+    let left: CalcRadiusValue | null = parseProduct(depth);
+    if (!left) return null;
+    while (pos < input.length) {
+      const beforeSpace = pos;
+      skipWhitespace();
+      const op = input[pos];
+      if ('+' !== op && '-' !== op) {
+        pos = beforeSpace;
+        break;
+      }
+      if (pos === beforeSpace) return null;
+      pos += 1;
+      const afterOp = pos;
+      skipWhitespace();
+      if (pos === afterOp) return null;
+      const right = parseProduct(depth);
+      if (!right) return null;
+      left = combineCalcSum(left, '+' === op ? 1 : -1, right);
+      if (!left) return null;
+    }
+    return left;
+  }
+  const parsed = parsePrimary(0);
+  skipWhitespace();
+  if (!parsed || pos !== input.length || 'length-percentage' !== parsed.kind) return null;
+  return { percent: parsed.percent, px: parsed.px };
+}
+
+function parseTableRadiusToken(token: string): LinearTableRadius | null {
+  const plain = PLAIN_TABLE_RADIUS_TOKEN.exec(token);
+  if (plain?.[1] && plain[2]) {
+    const value = Number(plain[1]);
+    if (!Number.isFinite(value) || value < 0) return null;
+    return 'px' === plain[2].toLowerCase() ? { percent: 0, px: value } : { percent: value, px: 0 };
+  }
+  return parseCalcRadiusExpression(token);
+}
+
+function isPositiveLinearTableRadius(radius: LinearTableRadius, axisSize: () => number | null): boolean {
+  if (radius.px <= 0 && radius.percent <= 0) return false;
+  if (radius.px >= 0 && radius.percent >= 0) return radius.px > 0 || radius.percent > 0;
+  const size = axisSize();
+  if (null === size || !Number.isFinite(size) || size <= 0) return false;
+  const resolved = (radius.percent / 100) * size + radius.px;
+  return Number.isFinite(resolved) && resolved > 0;
+}
+
+function hasPaintedTableCorner(source: Element, computed: CSSStyleDeclaration): boolean {
   const borderImageSource = computed.getPropertyValue('border-image-source').trim().toLowerCase();
   if ('' !== borderImageSource && 'none' !== borderImageSource) return false;
+  let cachedRect: DOMRect | undefined;
+  const tableAxisSize = (axis: 'x' | 'y'): number | null => {
+    if (undefined === cachedRect) cachedRect = source.getBoundingClientRect();
+    const rectSize = 'x' === axis ? cachedRect.width : cachedRect.height;
+    if (Number.isFinite(rectSize) && rectSize > 0) return rectSize;
+    const cssSize = finiteCssPixelValue(computed.getPropertyValue('x' === axis ? 'width' : 'height'));
+    return null !== cssSize && cssSize > 0 ? cssSize : null;
+  };
   return TABLE_BORDER_CORNERS.some(([corner, ...sides]) => {
-    const radii = computed.getPropertyValue(`border-${corner}-radius`).trim().split(/\s+/u);
+    const radii = splitCssWhitespace(computed.getPropertyValue(`border-${corner}-radius`).trim());
+    if (0 === radii.length || radii.length > 2) return false;
+    const parsed = radii.map(parseTableRadiusToken);
+    const horizontal = parsed[0];
+    const vertical = parsed[1] ?? horizontal;
+    if (!horizontal || !vertical) return false;
     if (
-      radii.length > 2 ||
-      !radii.every((radius) => /^(?:\d+(?:\.\d+)?|\.\d+)(?:px|%)$/u.test(radius) && Number.parseFloat(radius) > 0)
-    ) return false;
+      !isPositiveLinearTableRadius(horizontal, () => tableAxisSize('x')) ||
+      !isPositiveLinearTableRadius(vertical, () => tableAxisSize('y'))
+    )
+      return false;
     return sides.some((side) => {
       const width = finiteCssPixelValue(computed.getPropertyValue(`border-${side}-width`));
       const style = computed.getPropertyValue(`border-${side}-style`).trim().toLowerCase();
@@ -344,7 +535,7 @@ export function tableScrollOwnerMetadata(source: Element, computed: CSSStyleDecl
   if ('visible' === overflowX && 'visible' === overflowY) {
     // Native collapsed borders ignore the table's radius even when its cells
     // still paint rounded corners. Keep the source model for real outer ink.
-    return hasPaintedTableCorner(computed) ? { borderCollapse: 'separate', overflowX, overflowY } : null;
+    return hasPaintedTableCorner(source, computed) ? { borderCollapse: 'separate', overflowX, overflowY } : null;
   }
   if (!isTableClipOverflow(overflowX) || !isTableClipOverflow(overflowY)) return null;
   const radii = [

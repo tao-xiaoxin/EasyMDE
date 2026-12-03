@@ -96,10 +96,11 @@ test('assertPayloadMatchesProjection accepts preserved 5% and clamped 30px while
   });
 });
 
-test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px override, and indeterminate zero probes', async () => {
+test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px override, unobservable display:none zero, and narrow widths', async () => {
   const originalHTMLElement = globalThis.HTMLElement;
   const originalGetComputedStyle = globalThis.getComputedStyle;
   let hostWidthProbeWrites = 0;
+  let lastClonedRoot = null;
 
   class MockElement {
     constructor(tagName = 'div') {
@@ -111,6 +112,7 @@ test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px over
       this.ownerDocument = null;
       this.isConnected = false;
       const inlineStyles = new Map();
+      const inlinePriorities = new Map();
       let widthValue = '';
       this.style = {
         get cssText() {
@@ -126,13 +128,15 @@ test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px over
           inlineStyles.set('width', value);
         },
         getPropertyValue: (property) => inlineStyles.get(property) ?? '',
-        getPropertyPriority: () => '',
-        setProperty: (property, value) => {
+        getPropertyPriority: (property) => inlinePriorities.get(property) ?? '',
+        setProperty: (property, value, priority = '') => {
           inlineStyles.set(property, value);
+          inlinePriorities.set(property, priority);
         },
         removeProperty: (property) => {
           const previous = inlineStyles.get(property) ?? '';
           inlineStyles.delete(property);
+          inlinePriorities.delete(property);
           return previous;
         }
       };
@@ -152,6 +156,11 @@ test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px over
       const clone = new MockElement(this.tagName);
       clone.id = this.id;
       clone.ownerDocument = this.ownerDocument;
+      for (const prop of ['--easymde-portable-padding-left', '--easymde-portable-padding-right']) {
+        const val = this.style.getPropertyValue(prop);
+        if (val) clone.style.setProperty(prop, val, this.style.getPropertyPriority(prop));
+      }
+      lastClonedRoot = clone;
       return clone;
     }
 
@@ -216,8 +225,10 @@ test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px over
 
   globalThis.HTMLElement = MockElement;
   try {
-    // 1. Reactive CSSOM: left uses active `var(--easymde-portable-padding-left)` (`0%`),
+    // 1. Reactive CSSOM: left uses active `var(--easymde-portable-padding-left)` (`0%`)
+    // with an authored inline token+priority that must be restored in finally;
     // right has `--easymde-portable-padding-right: 0%` overridden by fixed `padding-right: 0px`.
+    sourceRoot.style.setProperty('--easymde-portable-padding-left', '0%', 'important');
     hostWidthProbeWrites = 0;
     globalThis.getComputedStyle = (element) => {
       const currentWidth = Number.parseFloat(element.parentElement?.style.width ?? '600');
@@ -237,7 +248,11 @@ test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px over
     assert.deepEqual(reactiveProjection.padding, ['0px', '0px', '0px', '0px']);
     assert.deepEqual(reactiveProjection.paddingUnits, ['px', 'px', 'px', '%']);
     assert.equal(hostWidthProbeWrites, 0);
-    // Exact match passes; swapping % and px units on either side fails.
+    assert.equal(lastClonedRoot.style.getPropertyValue('--easymde-portable-padding-left'), '0%');
+    assert.equal(lastClonedRoot.style.getPropertyPriority('--easymde-portable-padding-left'), 'important');
+    assert.equal(lastClonedRoot.style.getPropertyValue('--easymde-portable-padding-right'), '');
+    sourceRoot.style.removeProperty('--easymde-portable-padding-left');
+
     assertPayloadMatchesProjection(
       makeBoundary({ padding: ['0px', '0px', '0px', '0px'], paddingUnits: ['px', 'px', 'px', '%'] }),
       reactiveProjection,
@@ -258,9 +273,73 @@ test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px over
       );
     });
 
-    // 2. Non-reactive CSSOM / indeterminate 0px geometry: custom-property override
-    // cannot be observed, so 0% token reports indeterminate `'zero'` and accepts
-    // either 0% or 0px while positive 5% still probes width.
+    // 2. Unobservable CSSOM (`display: none` returns unresolved `"0%"` / `"10%"`
+    // instead of pixel geometry) reports `'zero'` both with explicit 600px width
+    // and with omitted width (0px rect), and normalizes expected zero to `'0px'`
+    // so both `0%` and `0px` payloads pass while non-zero payloads still fail.
+    globalThis.getComputedStyle = (element) => {
+      const leftToken = element.style.getPropertyValue('--easymde-portable-padding-left') || '0%';
+      return makeComputed({
+        '--easymde-portable-padding-left': leftToken,
+        '--easymde-portable-padding-right': '0%',
+        'padding-top': '0px',
+        'padding-right': '0px',
+        'padding-bottom': '0px',
+        'padding-left': leftToken
+      });
+    };
+    for (const widthArg of [600, null]) {
+      const origRect = sourceRoot.getBoundingClientRect;
+      if (null === widthArg) {
+        sourceRoot.getBoundingClientRect = () => ({ height: 0, width: 0 });
+      }
+      try {
+        const hiddenProjection = await readProjectedPreviewBoundary(makeMockPage(), widthArg);
+        assert.deepEqual(hiddenProjection.padding, ['0px', '0px', '0px', '0%']);
+        assert.equal(hiddenProjection.paddingUnits[3], 'zero');
+        assert.deepEqual(
+          expectedPortablePayloadPadding(hiddenProjection.padding, hiddenProjection.paddingUnits),
+          ['0px', '0px', '0px', '0px']
+        );
+        assertPayloadMatchesProjection(
+          makeBoundary({ padding: ['0px', '0px', '0px', '0px'], paddingUnits: ['px', 'px', 'px', '%'] }),
+          hiddenProjection,
+          `display:none zero width=${widthArg} accepts 0%`
+        );
+        assertPayloadMatchesProjection(
+          makeBoundary({ padding: ['0px', '0px', '0px', '0px'], paddingUnits: ['px', 'px', 'px', 'px'] }),
+          hiddenProjection,
+          `display:none zero width=${widthArg} accepts 0px`
+        );
+        assert.throws(() => {
+          assertPayloadMatchesProjection(
+            makeBoundary({ padding: ['0px', '0px', '0px', '12px'], paddingUnits: ['px', 'px', 'px', 'px'] }),
+            hiddenProjection,
+            `display:none zero width=${widthArg} rejects non-zero`
+          );
+        });
+      } finally {
+        sourceRoot.getBoundingClientRect = origRect;
+      }
+    }
+
+    // 3. Narrow width (width <= 10 where 0.1 * width <= 1px tolerance) returns
+    // `'zero'` instead of misclassifying fixed `0px` as `'%'`.
+    globalThis.getComputedStyle = (element) => {
+      const leftToken = element.style.getPropertyValue('--easymde-portable-padding-left') || '0%';
+      return makeComputed({
+        '--easymde-portable-padding-left': leftToken,
+        '--easymde-portable-padding-right': '0%',
+        'padding-top': '0px',
+        'padding-right': '0px',
+        'padding-bottom': '0px',
+        'padding-left': '0px'
+      });
+    };
+    const narrowProjection = await readProjectedPreviewBoundary(makeMockPage(), 10);
+    assert.equal(narrowProjection.paddingUnits[3], 'zero');
+
+    // 4. Non-reactive CSSOM reports `'zero'` for 0% while positive 5% still probes width.
     hostWidthProbeWrites = 0;
     globalThis.getComputedStyle = (element) => {
       const currentWidth = Number.parseFloat(element.parentElement?.style.width ?? '600');

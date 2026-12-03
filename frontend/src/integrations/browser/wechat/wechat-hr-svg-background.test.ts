@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBrowserWechatClipboard } from "./create-browser-wechat-clipboard";
 import {
 	blobText,
@@ -29,6 +29,13 @@ const THIN_STROKE_SVG =
 
 function svgBgUrl(svg: string): string {
 	return `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
+}
+
+const connectedPreviews: HTMLElement[] = [];
+
+function mountPreviewFixture(preview: HTMLElement): void {
+	document.body.append(preview);
+	connectedPreviews.push(preview);
 }
 
 function buildPreviewWithHr(
@@ -79,7 +86,7 @@ function buildPreviewWithHr(
 				toJSON: () => ({}),
 			}) as DOMRect;
 	}
-	document.body.append(preview);
+	mountPreviewFixture(preview);
 	const resolver = (element: Element, pseudoElement?: string) => {
 		if (!pseudoElement && "HR" === element.tagName) {
 			return declaration({
@@ -105,6 +112,11 @@ function buildPreviewWithHr(
 
 describe("wechat-hr-svg-background", () => {
 	installClipboardTestEnvironment();
+	afterEach(() => {
+		while (connectedPreviews.length > 0) {
+			connectedPreviews.pop()?.remove();
+		}
+	});
 
 	describe("SVG sanitizer & validator", () => {
 		it("parses safe static geometric SVG primitives across UTF-8, escaped quotes, and base64", () => {
@@ -739,7 +751,7 @@ describe("wechat-hr-svg-background", () => {
 						toJSON: () => ({}),
 					}) as DOMRect;
 			}
-			document.body.append(preview);
+			mountPreviewFixture(preview);
 
 			const resolver = (element: Element, pseudoElement?: string) => {
 				if (!pseudoElement && "HR" === element.tagName) {
@@ -985,7 +997,7 @@ describe("wechat-hr-svg-background", () => {
 				configurable: true,
 				value: "Hello",
 			});
-			document.body.append(preview);
+			mountPreviewFixture(preview);
 			const resolver = (element: Element, pseudoElement?: string) => {
 				if (!pseudoElement && "DIV" === element.tagName) {
 					return declaration({

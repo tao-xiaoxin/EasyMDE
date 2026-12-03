@@ -693,4 +693,202 @@ describe('createBrowserWechatClipboard', () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it('keeps an active foreground copy succeeding when releasePrepared runs with unchanged source', async () => {
+    const pendingImage = deferred<Response>();
+    const fetchStarted = deferred<void>();
+    const imageUrl = new URL('/assets/images/release-during-copy-unchanged.png', document.baseURI).href;
+    const writes: ClipboardItemStub[] = [];
+    let committed = false;
+    class ClipboardItemStub { constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {  }  }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<h1>Foreground copy</h1>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Foreground copy' });
+    const fetch = vi.fn(() => {
+      fetchStarted.resolve();
+      return pendingImage.promise;
+    });
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle: (element, pseudoElement) => {
+        if ('H1' === element.tagName && '::before' === pseudoElement) {
+          return declaration({
+            'background-image': `url("${imageUrl}")`,
+            background: `transparent url("${imageUrl}") 0 0 / 100% 100% no-repeat`,
+            content: '""',
+            display: 'block',
+            height: '20px',
+            width: '20px'
+          });
+        }
+        return computedStyle(element, pseudoElement);
+      },
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        const item = items[0] as ClipboardItemStub;
+        writes.push(item);
+        const html = item?.payload['text/html'];
+        if (!html) throw new Error('clipboard html missing');
+        await blobText(html);
+        committed = true;
+      }
+    });
+
+    const copy = clipboard.copy(preview);
+    await fetchStarted.promise;
+    clipboard.releasePrepared?.(preview);
+
+    pendingImage.resolve({
+      blob: async () => new Blob(['foreground image'], { type: 'image/png' }),
+      ok: true,
+      url: imageUrl
+    } as unknown as Response);
+
+    await expect(copy).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    expect(committed).toBe(true);
+    const htmlPayload = writes[0]?.payload['text/html'];
+    if (!htmlPayload) throw new Error('foreground html missing');
+    expect(await blobText(htmlPayload)).toContain('data:image/png;base64,');
+  });
+
+  it('still fails explicitly when source changes alongside releasePrepared during an active foreground copy', async () => {
+    const pendingImage = deferred<Response>();
+    const fetchStarted = deferred<void>();
+    const imageUrl = new URL('/assets/images/release-during-copy-mutated.png', document.baseURI).href;
+    let committed = false;
+    class ClipboardItemStub { constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {  }  }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<h1>Before mutation</h1>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Before mutation' });
+    const fetch = vi.fn(() => {
+      fetchStarted.resolve();
+      return pendingImage.promise;
+    });
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle: (element, pseudoElement) => {
+        if ('H1' === element.tagName && '::before' === pseudoElement) {
+          return declaration({
+            'background-image': `url("${imageUrl}")`,
+            background: `transparent url("${imageUrl}") 0 0 / 100% 100% no-repeat`,
+            content: '""',
+            display: 'block',
+            height: '20px',
+            width: '20px'
+          });
+        }
+        return computedStyle(element, pseudoElement);
+      },
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        const item = items[0] as ClipboardItemStub;
+        const html = item?.payload['text/html'];
+        if (!html) throw new Error('clipboard html missing');
+        await blobText(html);
+        committed = true;
+      }
+    });
+
+    const copy = clipboard.copy(preview);
+    await fetchStarted.promise;
+    preview.innerHTML = '<h1>Mutated during copy</h1>';
+    clipboard.releasePrepared?.(preview);
+
+    pendingImage.resolve({
+      blob: async () => new Blob(['mutated image'], { type: 'image/png' }),
+      ok: true,
+      url: imageUrl
+    } as unknown as Response);
+
+    await expect(copy).resolves.toEqual({ code: 'wechat-copy-failed', status: 'failed' });
+    expect(committed).toBe(false);
+  });
+
+  it('recovers a foreground copy awaiting a background preparation released while source is unchanged and cancels idle background preparation', async () => {
+    const pendingImage = deferred<Response>();
+    const fetchStarted = deferred<void>();
+    const idleImage = deferred<Response>();
+    const idleFetchStarted = deferred<void>();
+    const imageUrl = new URL('/assets/images/release-during-awaited-bg.png', document.baseURI).href;
+    const idleUrl = new URL('/assets/images/release-during-idle-bg.png', document.baseURI).href;
+    let activeUrl = imageUrl;
+    class ClipboardItemStub { constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {  }  }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<h1>Background awaited</h1>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Background awaited' });
+    const fetch = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('idle-bg')) {
+        idleFetchStarted.resolve();
+        return idleImage.promise;
+      }
+      fetchStarted.resolve();
+      return pendingImage.promise;
+    });
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle: (element, pseudoElement) => {
+        if ('H1' === element.tagName && '::before' === pseudoElement) {
+          return declaration({
+            'background-image': `url("${activeUrl}")`,
+            background: `transparent url("${activeUrl}") 0 0 / 100% 100% no-repeat`,
+            content: '""',
+            display: 'block',
+            height: '20px',
+            width: '20px'
+          });
+        }
+        return computedStyle(element, pseudoElement);
+      },
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        const item = items[0] as ClipboardItemStub;
+        const html = item?.payload['text/html'];
+        if (!html) throw new Error('clipboard html missing');
+        await blobText(html);
+      }
+    });
+
+    const bgPrep = prepareClipboard(clipboard, preview, { background: true });
+    await fetchStarted.promise;
+    const copy = clipboard.copy(preview);
+    clipboard.releasePrepared?.(preview);
+
+    pendingImage.resolve({
+      blob: async () => new Blob(['bg image'], { type: 'image/png' }),
+      ok: true,
+      url: imageUrl
+    } as unknown as Response);
+
+    await expect(bgPrep).rejects.toThrow();
+    await expect(copy).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+
+    activeUrl = idleUrl;
+    const idlePrep = prepareClipboard(clipboard, preview, { background: true });
+    await idleFetchStarted.promise;
+    clipboard.releasePrepared?.(preview);
+    idleImage.resolve({
+      blob: async () => new Blob(['idle image'], { type: 'image/png' }),
+      ok: true,
+      url: idleUrl
+    } as unknown as Response);
+    await expect(idlePrep).rejects.toThrow();
+  });
+
 });

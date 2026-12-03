@@ -29,6 +29,7 @@ import {
 import {
 	type BackgroundPreparationCache,
 	coalescedBackgroundPreparation,
+	type PreparedClipboardPayload,
 	type PreparedClipboardPayloadCache,
 	preparedClipboardPayload,
 } from "./wechat-prepared-payload";
@@ -69,11 +70,62 @@ export {
 	WECHAT_PNG_TRANSACTION_TIMEOUT_MS,
 } from "./wechat-png-conversion-policy";
 
+type PreparedPayloadOwner = "background" | "copy";
+
+class OwnedPreparedPayloadCache extends WeakMap<
+	HTMLElement,
+	PreparedClipboardPayload
+> {
+	constructor(
+		private readonly backing: PreparedClipboardPayloadCache,
+		private readonly owners: WeakMap<
+			PreparedClipboardPayload,
+			PreparedPayloadOwner
+		>,
+		private readonly owner: PreparedPayloadOwner,
+	) {
+		super();
+	}
+
+	override delete(key: HTMLElement): boolean {
+		return this.backing.delete(key);
+	}
+
+	override get(key: HTMLElement): PreparedClipboardPayload | undefined {
+		return this.backing.get(key);
+	}
+
+	override has(key: HTMLElement): boolean {
+		return this.backing.has(key);
+	}
+
+	override set(key: HTMLElement, value: PreparedClipboardPayload): this {
+		this.owners.set(value, this.owner);
+		this.backing.set(key, value);
+		return this;
+	}
+}
+
 export function createBrowserWechatClipboard(
 	runtime: BrowserWechatClipboardRuntime,
 ): BrowserWechatClipboardPort {
 	const backgroundAssetCache: BackgroundAssetCache = new Map();
 	const preparedPayloads: PreparedClipboardPayloadCache = new WeakMap();
+	const preparedPayloadOwners = new WeakMap<
+		PreparedClipboardPayload,
+		PreparedPayloadOwner
+	>();
+	const copyPreparedPayloads = new OwnedPreparedPayloadCache(
+		preparedPayloads,
+		preparedPayloadOwners,
+		"copy",
+	);
+	const backgroundPreparedPayloads = new OwnedPreparedPayloadCache(
+		preparedPayloads,
+		preparedPayloadOwners,
+		"background",
+	);
+	const activeForegroundCopies = new WeakMap<HTMLElement, number>();
 	const backgroundPreparations: BackgroundPreparationCache = new WeakMap();
 	const geometryMeasurements: PreviewGeometryMeasurementCache = new WeakMap();
 	const mathVectorAtlasCache = createWechatMathVectorAtlasCache();
@@ -92,8 +144,23 @@ export function createBrowserWechatClipboard(
 		geometryMeasurements,
 		mathVectorAtlasLoader,
 		nextPreparationSequence,
-		preparedPayloads,
+		preparedPayloads: copyPreparedPayloads,
 		runtime,
+	};
+	const legacyShared: WechatClipboardCopySharedState = {
+		...shared,
+		preparedPayloads: backgroundPreparedPayloads,
+	};
+	const trackForegroundPreview = (target: HTMLElement): void => {
+		activeForegroundCopies.set(
+			target,
+			(activeForegroundCopies.get(target) ?? 0) + 1,
+		);
+	};
+	const untrackForegroundPreview = (target: HTMLElement): void => {
+		const remaining = (activeForegroundCopies.get(target) ?? 1) - 1;
+		if (remaining > 0) activeForegroundCopies.set(target, remaining);
+		else activeForegroundCopies.delete(target);
 	};
 
 	const runCopy = async (
@@ -169,6 +236,9 @@ export function createBrowserWechatClipboard(
 
 		if (isModernClipboardRuntime(runtime)) {
 			let readyPreview: ReadyPreviewResolution | null = null;
+			let copySettled = false;
+			const trackedPreviews: HTMLElement[] = [preview];
+			trackForegroundPreview(preview);
 			try {
 				// Claim a matching hidden geometry lease synchronously with the user
 				// activation. Theme/mode layout work may make the Preview visible
@@ -186,6 +256,17 @@ export function createBrowserWechatClipboard(
 					options,
 					requiresPreviewResolution,
 				);
+				if (requiresPreviewResolution) {
+					void readyPreview.promise.then(
+						(resolved) => {
+							if (!copySettled && resolved !== preview) {
+								trackedPreviews.push(resolved);
+								trackForegroundPreview(resolved);
+							}
+						},
+						() => undefined,
+					);
+				}
 				const transaction = pngConversionEnabled
 					? createPngCopyTransaction({
 							copyGuard,
@@ -224,6 +305,9 @@ export function createBrowserWechatClipboard(
 				prestartedWrite?.disposeColdSourceFreshness?.();
 				prestartedWrite?.reject(error);
 				throw error;
+			} finally {
+				copySettled = true;
+				trackedPreviews.forEach(untrackForegroundPreview);
 			}
 		}
 
@@ -242,7 +326,7 @@ export function createBrowserWechatClipboard(
 			return { code: "wechat-copy-failed", status: "failed" };
 		}
 
-		return executeLegacyWechatCopy(preview, shared);
+		return executeLegacyWechatCopy(preview, legacyShared);
 	};
 
 	return {
@@ -250,9 +334,31 @@ export function createBrowserWechatClipboard(
 			const prepared = preparedPayloads.get(preview);
 			if (!prepared) return;
 			preparedPayloads.delete(preview);
-			prepared.backgroundCancel?.();
-			prepared.cancel?.();
-			prepared.contentBoxes?.cleanup();
+			const hasActiveCopy = (activeForegroundCopies.get(preview) ?? 0) > 0;
+			const isCopyOwned =
+				"copy" === preparedPayloadOwners.get(prepared) && hasActiveCopy;
+			const deferContentBoxesCleanup = (): void => {
+				const cleanupContentBoxes = (): void => {
+					if (preparedPayloads.get(preview) !== prepared) {
+						prepared.contentBoxes?.cleanup();
+					}
+				};
+				void prepared.promise.then(cleanupContentBoxes, cleanupContentBoxes);
+			};
+			if (isCopyOwned) {
+				if (prepared.payload) {
+					prepared.contentBoxes?.cleanup();
+				} else {
+					deferContentBoxesCleanup();
+				}
+			} else if (hasActiveCopy && !prepared.payload) {
+				prepared.backgroundCancel?.();
+				deferContentBoxesCleanup();
+			} else {
+				prepared.backgroundCancel?.();
+				prepared.cancel?.();
+				prepared.contentBoxes?.cleanup();
+			}
 			if (prepared.fallback?.contentBoxes !== prepared.contentBoxes) {
 				prepared.fallback?.contentBoxes?.cleanup();
 			}
@@ -279,7 +385,7 @@ export function createBrowserWechatClipboard(
 					preview,
 					runtime,
 					backgroundAssetCache,
-					preparedPayloads,
+					backgroundPreparedPayloads,
 					backgroundPreparations,
 					nextPreparationSequence,
 					options.signal,
@@ -291,7 +397,7 @@ export function createBrowserWechatClipboard(
 				preview,
 				runtime,
 				backgroundAssetCache,
-				preparedPayloads,
+				backgroundPreparedPayloads,
 				nextPreparationSequence,
 				true,
 				false,

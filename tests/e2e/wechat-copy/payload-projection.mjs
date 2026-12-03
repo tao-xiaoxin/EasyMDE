@@ -332,14 +332,48 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
       const isPortablePercentageToken = (value) => /^(?:0|(?:\d+(?:\.\d*)?|\.\d+))%$/u.test(value.trim());
       const readHorizontalPaddingUnit = (property, tokenProperty, computedAtWidth) => {
         const inlineValue = projectedRoot.style.getPropertyValue(property).trim();
-        if (isPortablePercentageToken(inlineValue)) return '%';
+        if (inlineValue) {
+          if (isPortablePercentageToken(inlineValue)) return '%';
+          if (/^-?(?:\d+(?:\.\d*)?|\.\d+)px$/iu.test(inlineValue) || /^-?0(?:\.0+)?$/u.test(inlineValue)) {
+            return 'px';
+          }
+        }
         const tokenValue = computed.getPropertyValue(tokenProperty).trim();
-        if (!isPortablePercentageToken(tokenValue) || !Number.isFinite(width) || width <= 0) {
+        if (!isPortablePercentageToken(tokenValue)) {
           return 'px';
         }
         const pct = Number.parseFloat(tokenValue);
         const baselinePx = Number.parseFloat(computedAtWidth);
-        if (!Number.isFinite(pct) || pct <= 0 || !Number.isFinite(baselinePx)) return 'px';
+        if (!Number.isFinite(pct) || pct < 0 || !Number.isFinite(baselinePx)) return 'px';
+        if (0 === pct) {
+          if (Math.abs(baselinePx) > 1) return 'px';
+          if (!Number.isFinite(width) || width <= 0 || 'function' !== typeof projectedRoot.style.setProperty) {
+            return 'zero';
+          }
+          const previousToken = projectedRoot.style.getPropertyValue(tokenProperty);
+          const previousPriority =
+            'function' === typeof projectedRoot.style.getPropertyPriority
+              ? projectedRoot.style.getPropertyPriority(tokenProperty)
+              : '';
+          try {
+            projectedRoot.style.setProperty(tokenProperty, '10%', 'important');
+            const updatedComputed = getComputedStyle(projectedRoot);
+            if ('10%' !== updatedComputed.getPropertyValue(tokenProperty).trim()) {
+              return 'zero';
+            }
+            const probedPx = Number.parseFloat(updatedComputed.getPropertyValue(property));
+            return Number.isFinite(probedPx) && Math.abs(probedPx - 0.1 * width) <= 1 ? '%' : 'px';
+          } finally {
+            if (previousToken) {
+              projectedRoot.style.setProperty(tokenProperty, previousToken, previousPriority);
+            } else if ('function' === typeof projectedRoot.style.removeProperty) {
+              projectedRoot.style.removeProperty(tokenProperty);
+            } else {
+              projectedRoot.style.setProperty(tokenProperty, '');
+            }
+          }
+        }
+        if (!Number.isFinite(width) || width <= 0) return 'px';
         if (Math.abs(baselinePx - (pct / 100) * width) > 1) return 'px';
         const previousHostWidth = host.style.width;
         const probeWidth = width + 200;
@@ -525,8 +559,17 @@ export function assertPayloadMatchesProjection(payload, projection, label) {
     .toEqual(expectedPortablePayloadPadding(projection.padding, projection.paddingUnits));
   if (Array.isArray(projection.paddingUnits) && Array.isArray(payload.paddingUnits)) {
     for (const [index, side] of [[1, 'right'], [3, 'left']]) {
-      const expectedUnit = isPercentagePaddingSpec(projection.paddingUnits[index]) ? '%' : 'px';
-      const actualUnit = isPercentagePaddingSpec(payload.paddingUnits[index]) ? '%' : 'px';
+      const rawExpected = projection.paddingUnits[index];
+      const rawActual = payload.paddingUnits[index];
+      if ('zero' === rawExpected) {
+        expect(
+          '%' === rawActual || 'px' === rawActual,
+          `${label} payload padding-${side} unit should be % or px for indeterminate zero`
+        ).toBe(true);
+        continue;
+      }
+      const expectedUnit = isPercentagePaddingSpec(rawExpected) ? '%' : 'px';
+      const actualUnit = isPercentagePaddingSpec(rawActual) ? '%' : 'px';
       expect(actualUnit, `${label} payload padding-${side} unit`).toBe(expectedUnit);
     }
   }

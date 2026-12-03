@@ -96,7 +96,7 @@ test('assertPayloadMatchesProjection accepts preserved 5% and clamped 30px while
   });
 });
 
-test('readProjectedPreviewBoundary treats 0% portable padding tokens as px instead of misclassifying constant 0px probes as %', async () => {
+test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px override, and indeterminate zero probes', async () => {
   const originalHTMLElement = globalThis.HTMLElement;
   const originalGetComputedStyle = globalThis.getComputedStyle;
   let hostWidthProbeWrites = 0;
@@ -126,8 +126,14 @@ test('readProjectedPreviewBoundary treats 0% portable padding tokens as px inste
           inlineStyles.set('width', value);
         },
         getPropertyValue: (property) => inlineStyles.get(property) ?? '',
+        getPropertyPriority: () => '',
         setProperty: (property, value) => {
           inlineStyles.set(property, value);
+        },
+        removeProperty: (property) => {
+          const previous = inlineStyles.get(property) ?? '';
+          inlineStyles.delete(property);
+          return previous;
         }
       };
     }
@@ -182,50 +188,112 @@ test('readProjectedPreviewBoundary treats 0% portable padding tokens as px inste
   const sourceRoot = mockDocument.createElement('article');
   sourceRoot.parentElement = body;
 
-  globalThis.HTMLElement = MockElement;
-  globalThis.getComputedStyle = (element) => {
-    const currentWidth = Number.parseFloat(element.parentElement?.style.width ?? '600');
-    const rightPx = `${(currentWidth * 5) / 100}px`;
-    const props = {
-      '--easymde-portable-padding-left': '0%',
-      '--easymde-portable-padding-right': '5%',
-      'padding-top': '0px',
-      'padding-right': rightPx,
-      'padding-bottom': '0px',
-      'padding-left': '0px'
-    };
-    return {
-      backgroundColor: 'rgb(255, 255, 255)',
-      backgroundImage: 'none',
-      backgroundPosition: '0% 0%',
-      backgroundRepeat: 'repeat',
-      backgroundSize: 'auto',
-      borderRadius: '0px',
-      boxShadow: 'none',
-      display: 'block',
-      marginTop: '0px',
-      marginRight: '0px',
-      marginBottom: '0px',
-      marginLeft: '0px',
-      paddingTop: props['padding-top'],
-      paddingRight: props['padding-right'],
-      paddingBottom: props['padding-bottom'],
-      paddingLeft: props['padding-left'],
-      getPropertyValue: (property) => props[property] ?? ''
-    };
-  };
+  const makeMockPage = () => ({
+    locator: () => ({
+      evaluate: async (fn, arg) => fn(sourceRoot, arg)
+    })
+  });
 
+  const makeComputed = (props) => ({
+    backgroundColor: 'rgb(255, 255, 255)',
+    backgroundImage: 'none',
+    backgroundPosition: '0% 0%',
+    backgroundRepeat: 'repeat',
+    backgroundSize: 'auto',
+    borderRadius: '0px',
+    boxShadow: 'none',
+    display: 'block',
+    marginTop: '0px',
+    marginRight: '0px',
+    marginBottom: '0px',
+    marginLeft: '0px',
+    paddingTop: props['padding-top'],
+    paddingRight: props['padding-right'],
+    paddingBottom: props['padding-bottom'],
+    paddingLeft: props['padding-left'],
+    getPropertyValue: (property) => props[property] ?? ''
+  });
+
+  globalThis.HTMLElement = MockElement;
   try {
-    const mockPage = {
-      locator: () => ({
-        evaluate: async (fn, arg) => fn(sourceRoot, arg)
-      })
+    // 1. Reactive CSSOM: left uses active `var(--easymde-portable-padding-left)` (`0%`),
+    // right has `--easymde-portable-padding-right: 0%` overridden by fixed `padding-right: 0px`.
+    hostWidthProbeWrites = 0;
+    globalThis.getComputedStyle = (element) => {
+      const currentWidth = Number.parseFloat(element.parentElement?.style.width ?? '600');
+      const leftToken = element.style.getPropertyValue('--easymde-portable-padding-left') || '0%';
+      const rightToken = element.style.getPropertyValue('--easymde-portable-padding-right') || '0%';
+      const leftPct = Number.parseFloat(leftToken);
+      return makeComputed({
+        '--easymde-portable-padding-left': leftToken,
+        '--easymde-portable-padding-right': rightToken,
+        'padding-top': '0px',
+        'padding-right': '0px',
+        'padding-bottom': '0px',
+        'padding-left': `${(currentWidth * leftPct) / 100}px`
+      });
     };
-    const projection = await readProjectedPreviewBoundary(mockPage, 600);
-    assert.deepEqual(projection.padding, ['0px', '30px', '0px', '0px']);
-    assert.deepEqual(projection.paddingUnits, ['px', '%', 'px', 'px']);
-    // Only the positive 5% side should resize the probe host (1 probe + 1 restore = 2 writes).
+    const reactiveProjection = await readProjectedPreviewBoundary(makeMockPage(), 600);
+    assert.deepEqual(reactiveProjection.padding, ['0px', '0px', '0px', '0px']);
+    assert.deepEqual(reactiveProjection.paddingUnits, ['px', 'px', 'px', '%']);
+    assert.equal(hostWidthProbeWrites, 0);
+    // Exact match passes; swapping % and px units on either side fails.
+    assertPayloadMatchesProjection(
+      makeBoundary({ padding: ['0px', '0px', '0px', '0px'], paddingUnits: ['px', 'px', 'px', '%'] }),
+      reactiveProjection,
+      'active 0% left and fixed 0px right'
+    );
+    assert.throws(() => {
+      assertPayloadMatchesProjection(
+        makeBoundary({ padding: ['0px', '0px', '0px', '0px'], paddingUnits: ['px', 'px', 'px', 'px'] }),
+        reactiveProjection,
+        'active 0% wrongly baked to px'
+      );
+    });
+    assert.throws(() => {
+      assertPayloadMatchesProjection(
+        makeBoundary({ padding: ['0px', '0px', '0px', '0px'], paddingUnits: ['px', '%', 'px', '%'] }),
+        reactiveProjection,
+        'fixed 0px override wrongly exported as %'
+      );
+    });
+
+    // 2. Non-reactive CSSOM / indeterminate 0px geometry: custom-property override
+    // cannot be observed, so 0% token reports indeterminate `'zero'` and accepts
+    // either 0% or 0px while positive 5% still probes width.
+    hostWidthProbeWrites = 0;
+    globalThis.getComputedStyle = (element) => {
+      const currentWidth = Number.parseFloat(element.parentElement?.style.width ?? '600');
+      return makeComputed({
+        '--easymde-portable-padding-left': '0%',
+        '--easymde-portable-padding-right': '5%',
+        'padding-top': '0px',
+        'padding-right': `${(currentWidth * 5) / 100}px`,
+        'padding-bottom': '0px',
+        'padding-left': '0px'
+      });
+    };
+    const indeterminateProjection = await readProjectedPreviewBoundary(makeMockPage(), 600);
+    assert.deepEqual(indeterminateProjection.padding, ['0px', '30px', '0px', '0px']);
+    assert.deepEqual(indeterminateProjection.paddingUnits, ['px', '%', 'px', 'zero']);
     assert.equal(hostWidthProbeWrites, 2);
+    assertPayloadMatchesProjection(
+      makeBoundary({ padding: ['0px', '30px', '0px', '0px'], paddingUnits: ['px', '%', 'px', '%'] }),
+      indeterminateProjection,
+      'indeterminate zero accepts 0%'
+    );
+    assertPayloadMatchesProjection(
+      makeBoundary({ padding: ['0px', '30px', '0px', '0px'], paddingUnits: ['px', '%', 'px', 'px'] }),
+      indeterminateProjection,
+      'indeterminate zero accepts 0px'
+    );
+    assert.throws(() => {
+      assertPayloadMatchesProjection(
+        makeBoundary({ padding: ['0px', '30px', '0px', '0px'], paddingUnits: ['px', '%', 'px', ''] }),
+        indeterminateProjection,
+        'indeterminate zero still rejects missing unit'
+      );
+    });
   } finally {
     globalThis.HTMLElement = originalHTMLElement;
     globalThis.getComputedStyle = originalGetComputedStyle;

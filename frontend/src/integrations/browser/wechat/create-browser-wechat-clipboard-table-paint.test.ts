@@ -894,4 +894,61 @@ describe('createBrowserWechatClipboard', () => {
     ).toBeNull();
   });
 
+  it('accepts positive calc() table corner radii while rejecting non-positive or invalid calc() radii', () => {
+    const table = document.createElement('table');
+    table.getBoundingClientRect = () =>
+      ({ width: 320, height: 100, top: 0, left: 0, right: 320, bottom: 100, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const baseStyle = (radius: string) =>
+      declaration({
+        display: 'table',
+        'border-collapse': 'separate',
+        'border-spacing': '0px 0px',
+        'table-layout': 'auto',
+        'overflow-x': 'visible',
+        'overflow-y': 'visible',
+        'border-image-source': 'none',
+        'border-top-left-radius': radius,
+        'border-top-width': '1px',
+        'border-top-style': 'solid',
+        'border-top-color': 'rgb(0, 0, 0)'
+      });
+    const expectedSeparate = { borderCollapse: 'separate', overflowX: 'visible', overflowY: 'visible' };
+
+    // Positive mixed calc() radii retain separate-border scroll-owner metadata.
+    for (const positiveRadius of [
+      'calc(10% + 2px)',
+      'calc(10% + 2px) calc(5% + 4px)',
+      'calc(10% + 2px) 6px',
+      'calc(10% - 2px)',
+      'calc(10% - 20px) 6px',
+      'calc((10% + 4px) / 2)',
+      'calc(2 * (5% + 1px))'
+    ]) {
+      expect(tableScrollOwnerMetadata(table, baseStyle(positiveRadius)), `positive ${positiveRadius}`).toEqual(
+        expectedSeparate
+      );
+    }
+
+    // Also works when box geometry is unavailable (0x0) for strictly positive calc() expressions.
+    const detachedTable = document.createElement('table');
+    expect(tableScrollOwnerMetadata(detachedTable, baseStyle('calc(10% + 2px)'))).toEqual(expectedSeparate);
+
+    // Non-positive, zero-axis, or invalid calc() expressions are rejected.
+    for (const rejectedRadius of [
+      'calc(0% + 0px)',
+      'calc(0px)',
+      'calc(0% - 2px)',
+      'calc(10% - 20px)',
+      'calc(10% + 2px) 0px',
+      'calc(10% + 2px) calc(0% + 0px)',
+      'calc(10% + 2em)',
+      'calc(10% / 0)',
+      'calc(10% + 2)',
+      'calc(10%-2px)',
+      'calc()'
+    ]) {
+      expect(tableScrollOwnerMetadata(table, baseStyle(rejectedRadius)), `rejected ${rejectedRadius}`).toBeNull();
+    }
+  });
+
 });

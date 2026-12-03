@@ -773,7 +773,8 @@ describe('createBrowserWechatClipboard heading empty-paint transport', () => {
     expect(cssBoxShadowPaintIsVisible('0 0 0 0 #000')).toBe(false);
     expect(cssBoxShadowPaintIsVisible('0 0 0 -2px #000')).toBe(false);
     expect(cssBoxShadowPaintIsVisible('0 0 0 2px #000')).toBe(true);
-    expect(cssBoxShadowPaintIsVisible('inset 0 0 0 -2px #000')).toBe(true);
+    expect(cssBoxShadowPaintIsVisible('inset 0 0 0 -2px #000')).toBe(false);
+    expect(cssBoxShadowPaintIsVisible('inset 0 0 0 2px #000')).toBe(true);
     expect(cssBoxShadowPaintIsVisible('3px 0 transparent')).toBe(false);
     expect(cssBoxShadowPaintIsVisible('3px 0 rgba(0, 0, 0, 0)')).toBe(false);
     expect(cssBoxShadowPaintIsVisible('3px 0 rgb(0 0 0 / 0)')).toBe(false);

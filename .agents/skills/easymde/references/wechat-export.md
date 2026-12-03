@@ -804,7 +804,9 @@ animation) and project the finalized `<hr>` clone into a portable responsive
 responsive width, height, and opacity, with no fixed desktop width override and
 no plain-text artifacts) holding inline `<svg>` tiles sized and distributed
 from `background-repeat`, `background-size`, and `background-position` on physical
-axes. Keep the ordinary divider when vertical repetition needs more than the supported single
+axes. Preserve SVG stroke width and dash lengths at round-trip precision.
+Ignore floating-point noise when comparing tile dimensions or counting spaced tiles. Keep the
+ordinary divider when vertical repetition needs more than the supported single
 row or `cover` requires cropping. Unsafe, unsupported, multi-layer, invalid, or
 oversized SVG data URLs remain stripped to `none`. Source `<hr>` SVG background
 inputs participate in freshness signatures so style changes invalidate prepared
@@ -821,12 +823,13 @@ still retain the whitespace carrier because they do not append an image child.
 Omit an out-of-flow (`position: absolute` or `position: fixed`) empty or
 whitespace-only pseudo-element without SVG content when its computed `transform`
 collapses painted 2D area to zero (singular 2D `matrix(...)`, dependent 3D basis
-vectors in `matrix3d(...)`, a singular projection in a proven flat context, or
+vectors in `matrix3d(...)`, a singular projection in the pasted flat context, or
 an explicit zero-scale function in a planar CSSOM transform list). WeChat
 strips positioning on Save+Refresh and
 turns zero-area overlays into phantom normal-flow blocks. Preserve non-singular
 transforms, authored textual pseudos, and normal-flow (`static`/`relative`)
-pseudos whose layout box participates in Preview spacing. An independent pseudo
+pseudos whose layout box participates in Preview spacing. Host `transform-style`
+and `perspective` are absent from the exported context. An independent pseudo
 `rotate` is retained and prevents assuming a flat projection. Pseudo transform,
 rotation, and the zero-area decision participate in freshness across root and
 non-root elements.
@@ -1047,7 +1050,8 @@ filtering or materialization. Retained paint is background paint, at least one
 border edge with a visible color and positive emitted width (excluding explicit
 `none`/`hidden` styles), or a visible non-zero `box-shadow`; zero-alpha
 transparent edges supply geometry only, while nonzero-alpha colors count as
-visible paint. A shape whose paint is transparent, hidden, or zero-extent stays
+visible paint. A shadow with no offset or blur requires positive spread in both
+inset and outset modes. A shape whose paint is transparent, hidden, or zero-extent stays
 on the existing path. Root, special-layout, textual, hidden,
 absolute/fixed/sticky, zero-size, and unexportable pseudos remain on the
 existing path. Replace only

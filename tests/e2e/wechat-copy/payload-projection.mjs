@@ -336,7 +336,7 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
         const parsed = Number.parseFloat(match[1]);
         return Number.isFinite(parsed) ? parsed : null;
       };
-      const isZeroCssLength = (value) => /^-?0(?:\.0+)?(?:px|%)?$/iu.test(String(value ?? '').trim());
+      const isZeroCssLength = (value) => /^-?0(?:\.0+)?(?:px|%)$/iu.test(String(value ?? '').trim());
       const readHorizontalPaddingUnit = (property, tokenProperty, computedAtWidth) => {
         const inlineValue = projectedRoot.style.getPropertyValue(property).trim();
         if (inlineValue) {
@@ -556,7 +556,14 @@ function isPercentagePaddingSpec(unitOrValue) {
 }
 
 function isIndeterminateZeroPaddingValue(value) {
-  return /^-?0(?:\.0+)?(?:px|%)?$/iu.test(String(value ?? '').trim());
+  return /^-?0(?:\.0+)?(?:px|%)$/iu.test(String(value ?? '').trim());
+}
+
+function normalizeIndeterminateZeroActualPadding(value, expectedUnit) {
+  if ('zero' === expectedUnit && isIndeterminateZeroPaddingValue(value)) {
+    return '0px';
+  }
+  return value;
 }
 
 function expectedHorizontalPaddingValue(value, unit) {
@@ -581,8 +588,17 @@ export function expectedPortablePayloadPadding(projectionPadding, paddingUnits =
 export function assertPayloadMatchesProjection(payload, projection, label) {
   expect(payload.connected, `${label} payload root should remain connected`).toBe(true);
   expect(payload.margin, `${label} payload margin`).toEqual(projection.margin);
-  expect(payload.padding, `${label} payload padding`)
-    .toEqual(expectedPortablePayloadPadding(projection.padding, projection.paddingUnits));
+  const projectionUnits = Array.isArray(projection.paddingUnits) ? projection.paddingUnits : null;
+  const actualPadding = Array.isArray(payload.padding) && 4 === payload.padding.length
+    ? [
+        payload.padding[0],
+        normalizeIndeterminateZeroActualPadding(payload.padding[1], projectionUnits?.[1] ?? null),
+        payload.padding[2],
+        normalizeIndeterminateZeroActualPadding(payload.padding[3], projectionUnits?.[3] ?? null)
+      ]
+    : payload.padding;
+  expect(actualPadding, `${label} payload padding`)
+    .toEqual(expectedPortablePayloadPadding(projection.padding, projectionUnits));
   if (Array.isArray(projection.paddingUnits) && Array.isArray(payload.paddingUnits)) {
     for (const [index, side] of [[1, 'right'], [3, 'left']]) {
       const rawExpected = projection.paddingUnits[index];

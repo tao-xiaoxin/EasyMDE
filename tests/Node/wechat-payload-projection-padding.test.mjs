@@ -281,7 +281,7 @@ test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px over
       const leftToken = element.style.getPropertyValue('--easymde-portable-padding-left') || '0%';
       return makeComputed({
         '--easymde-portable-padding-left': leftToken,
-        '--easymde-portable-padding-right': '0%',
+        '--easymde-portable-padding-right': '0px',
         'padding-top': '0px',
         'padding-right': '0px',
         'padding-bottom': '0px',
@@ -296,15 +296,21 @@ test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px over
       try {
         const hiddenProjection = await readProjectedPreviewBoundary(makeMockPage(), widthArg);
         assert.deepEqual(hiddenProjection.padding, ['0px', '0px', '0px', '0%']);
+        assert.equal(hiddenProjection.paddingUnits[1], 'px');
         assert.equal(hiddenProjection.paddingUnits[3], 'zero');
         assert.deepEqual(
           expectedPortablePayloadPadding(hiddenProjection.padding, hiddenProjection.paddingUnits),
           ['0px', '0px', '0px', '0px']
         );
         assertPayloadMatchesProjection(
+          makeBoundary({ padding: ['0px', '0px', '0px', '0%'], paddingUnits: ['px', 'px', 'px', '%'] }),
+          hiddenProjection,
+          `display:none zero width=${widthArg} accepts hidden payload 0%`
+        );
+        assertPayloadMatchesProjection(
           makeBoundary({ padding: ['0px', '0px', '0px', '0px'], paddingUnits: ['px', 'px', 'px', '%'] }),
           hiddenProjection,
-          `display:none zero width=${widthArg} accepts 0%`
+          `display:none zero width=${widthArg} accepts visible payload 0%`
         );
         assertPayloadMatchesProjection(
           makeBoundary({ padding: ['0px', '0px', '0px', '0px'], paddingUnits: ['px', 'px', 'px', 'px'] }),
@@ -313,9 +319,37 @@ test('readProjectedPreviewBoundary distinguishes active 0% token, fixed 0px over
         );
         assert.throws(() => {
           assertPayloadMatchesProjection(
+            makeBoundary({ padding: ['0px', '0px', '0px', '5%'], paddingUnits: ['px', 'px', 'px', '%'] }),
+            hiddenProjection,
+            `display:none zero width=${widthArg} rejects non-zero percentage`
+          );
+        });
+        assert.throws(() => {
+          assertPayloadMatchesProjection(
             makeBoundary({ padding: ['0px', '0px', '0px', '12px'], paddingUnits: ['px', 'px', 'px', 'px'] }),
             hiddenProjection,
-            `display:none zero width=${widthArg} rejects non-zero`
+            `display:none zero width=${widthArg} rejects non-zero px`
+          );
+        });
+        assert.throws(() => {
+          assertPayloadMatchesProjection(
+            makeBoundary({ padding: ['0px', '0px', '0px', '0'], paddingUnits: ['px', 'px', 'px', 'px'] }),
+            hiddenProjection,
+            `display:none zero width=${widthArg} rejects unitless zero padding value`
+          );
+        });
+        assert.throws(() => {
+          assertPayloadMatchesProjection(
+            makeBoundary({ padding: ['0px', '0px', '0px', '0px'], paddingUnits: ['px', 'px', 'px', ''] }),
+            hiddenProjection,
+            `display:none zero width=${widthArg} rejects missing padding unit`
+          );
+        });
+        assert.throws(() => {
+          assertPayloadMatchesProjection(
+            makeBoundary({ padding: ['0px', '0%', '0px', '0%'], paddingUnits: ['px', '%', 'px', '%'] }),
+            hiddenProjection,
+            `display:none zero width=${widthArg} rejects 0% on non-zero right side`
           );
         });
       } finally {

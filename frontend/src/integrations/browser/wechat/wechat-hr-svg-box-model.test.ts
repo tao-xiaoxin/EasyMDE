@@ -1,14 +1,26 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { declaration, mockStyleRuntime } from "./wechat-clipboard-test-fixtures";
+import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
+import { collectPreparedSignatures } from "./wechat-fidelity-signature";
+import {
+	captureWechatHrSvgBackground,
+	hrSvgBackgroundFreshnessSignature,
+} from "./wechat-hr-svg-background";
 import {
 	hasGuaranteedFixedBox,
 	resolveHrBoxGeometry,
+	resolveHrMobileContainingBlockWidth,
 } from "./wechat-hr-svg-box-model";
 import { planWechatHrSvgLayout } from "./wechat-hr-svg-layout";
 import {
 	serializeClipboardPayload,
 	serializeClipboardPayloadSynchronously,
 } from "./wechat-portable-serialization";
+import { MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX as FINALIZE_MAX_ROOT_PADDING } from "./wechat-portable-serialization-finalize";
+import {
+	MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX as CATALOG_MAX_ROOT_PADDING,
+	WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE,
+} from "./wechat-style-policy-catalog";
 
 function svgBgUrl(svgMarkup: string): string {
 	return `url("data:image/svg+xml,${encodeURIComponent(svgMarkup)}")`;
@@ -1348,5 +1360,416 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 				previewRectWidth: 600,
 			}),
 		).toBeNull();
+	});
+
+	it("fails closed on unprovable mobileTileCap, missing defaultView styles, root export context, non-flow <hr>/root/multi-column, and invalidates freshness on ancestor semantic/writing-mode changes (R11)", () => {
+		// 1. Canonical root horizontal padding constant is shared from catalog.
+		expect(CATALOG_MAX_ROOT_PADDING).toBe(16);
+		expect(FINALIZE_MAX_ROOT_PADDING).toBe(CATALOG_MAX_ROOT_PADDING);
+
+		// 2. R11-R2-B1: space / round / spaced repeat fail closed when canonical
+		// mobile width is unprovable (null semanticComputed, calc() max-width, or
+		// unprovable flex containing block).
+		const svg18 = {
+			viewBox: [0, 0, 18, 18] as const,
+			intrinsicWidth: 18,
+			intrinsicHeight: 18,
+			preserveAspectRatio: null,
+			rootAttributes: [] as const,
+			children: [] as const,
+		};
+		for (const [repeat, bgSize] of [
+			["space no-repeat", "18px 18px"],
+			["round no-repeat", "18px 18px"],
+			["repeat no-repeat", "40px 18px"],
+		] as const) {
+			const baseDecl = declaration({
+				display: "block",
+				width: "70%",
+				"max-width": "none",
+				"box-sizing": "border-box",
+				height: "18px",
+				"background-size": bgSize,
+				"background-repeat": repeat,
+				"background-position": "center",
+			});
+			expect(
+				planWechatHrSvgLayout({
+					computed: baseDecl,
+					semanticComputed: null,
+					svg: svg18,
+					hrRectWidth: 420,
+					hrRectHeight: 18,
+					previewRectWidth: 600,
+				}),
+			).toBeNull();
+
+			const calcMaxDecl = declaration({
+				display: "block",
+				width: "70%",
+				"max-width": "calc(50% + 10px)",
+				"box-sizing": "border-box",
+				height: "18px",
+				"background-size": bgSize,
+				"background-repeat": repeat,
+				"background-position": "center",
+			});
+			expect(
+				planWechatHrSvgLayout({
+					computed: baseDecl,
+					semanticComputed: calcMaxDecl,
+					svg: svg18,
+					hrRectWidth: 420,
+					hrRectHeight: 18,
+					previewRectWidth: 600,
+				}),
+			).toBeNull();
+
+			expect(
+				planWechatHrSvgLayout({
+					computed: baseDecl,
+					semanticComputed: baseDecl,
+					svg: svg18,
+					hrRectWidth: 420,
+					hrRectHeight: 18,
+					previewRectWidth: 600,
+					resolveMobileContainingBlockWidth: () => null,
+				}),
+			).toBeNull();
+		}
+
+		// Missing getComputedStyle result fails closed instead of substituting
+		// <hr>'s computed style for previewRoot or ancestors.
+		const detachedDoc = document.implementation.createHTMLDocument("detached");
+		const detachedRoot = detachedDoc.createElement("article");
+		const detachedHr = detachedDoc.createElement("hr");
+		detachedRoot.appendChild(detachedHr);
+		expect(
+			resolveHrMobileContainingBlockWidth(
+				detachedHr,
+				detachedRoot,
+				() => null,
+				null,
+			),
+		).toBeNull();
+		const detachedHrStyle = declaration({
+			display: "block",
+			visibility: "visible",
+			opacity: "1",
+			width: "70%",
+			height: "18px",
+			"box-sizing": "border-box",
+			"background-image": SOLID_RED_SVG,
+			"background-size": "18px 18px",
+			"background-repeat": "space no-repeat",
+			"background-position": "center",
+		});
+		expect(
+			captureWechatHrSvgBackground(
+				detachedHr,
+				detachedHrStyle,
+				null,
+				detachedRoot,
+			),
+		).toBeNull();
+
+		// 3. R11-R2-B2: previewRoot reads export-context styles (ignoring editor
+		// live padding, honoring export border), and symmetric normal-flow checks
+		// reject non-block/multi-column/vertical-writing-mode on root, ancestors,
+		// and <hr> itself.
+		const preview = document.createElement("article");
+		const wrapper = document.createElement("div");
+		const hr = document.createElement("hr");
+		wrapper.appendChild(hr);
+		preview.appendChild(wrapper);
+		document.body.appendChild(preview);
+		mountedPreviews.push(preview);
+
+		const makeSemantics = (
+			rootExportStyle: CSSStyleDeclaration,
+			rootSemStyle: CSSStyleDeclaration | null,
+			ancSemStyle: CSSStyleDeclaration | null,
+		) =>
+			({
+				cleanup: () => undefined,
+				getComputedStyle: (el: Element) => {
+					if (el === preview) return rootSemStyle;
+					if (el === wrapper) return ancSemStyle;
+					return null;
+				},
+				getFormattingOwnerDisplay: () => "block",
+				getRefreshGeneration: () => 1,
+				getRootComputedStyle: (el: Element) =>
+					el === preview ? rootExportStyle : null,
+				getSourceComputedStyle: () => declaration({ display: "block" }),
+				rasterizesVisualRoots: false,
+				refresh: () => undefined,
+			}) as unknown as WechatDimensionSemanticsContext;
+
+		const normalHr = declaration({
+			display: "block",
+			position: "static",
+			float: "none",
+			"writing-mode": "horizontal-tb",
+		});
+		const normalAnc = declaration({
+			display: "block",
+			position: "static",
+			float: "none",
+			"writing-mode": "horizontal-tb",
+			"column-count": "auto",
+			"column-width": "auto",
+			"box-sizing": "border-box",
+			width: "auto",
+			"max-width": "none",
+			"margin-left": "0px",
+			"margin-right": "0px",
+			"padding-left": "0px",
+			"padding-right": "0px",
+			"border-left-style": "none",
+			"border-right-style": "none",
+		});
+		// Live previewRoot carries editor.css 28px padding and border:0, while
+		// export context has padding:0 and 4px left/right border -> 288 - 8 = 280.
+		const liveEditorRoot = declaration({
+			display: "block",
+			"writing-mode": "horizontal-tb",
+			"padding-left": "28px",
+			"padding-right": "28px",
+			"border-left-style": "none",
+			"border-right-style": "none",
+		});
+		const exportBorderedRoot = declaration({
+			display: "block",
+			"writing-mode": "horizontal-tb",
+			"padding-left": "0px",
+			"padding-right": "0px",
+			"border-left-style": "solid",
+			"border-left-width": "4px",
+			"border-right-style": "solid",
+			"border-right-width": "4px",
+		});
+		expect(
+			resolveHrMobileContainingBlockWidth(
+				hr,
+				preview,
+				(el) =>
+					el === preview ? liveEditorRoot : el === wrapper ? normalAnc : normalHr,
+				makeSemantics(exportBorderedRoot, liveEditorRoot, normalAnc),
+			),
+		).toBe(280);
+
+		// Reject root display:flex / inline / writing-mode:vertical-rl / column-count:2.
+		for (const badRootOverrides of [
+			{ display: "flex" },
+			{ display: "inline" },
+			{ display: "table" },
+			{ "writing-mode": "vertical-rl" },
+			{ "column-count": "2" },
+			{ "column-width": "120px" },
+		]) {
+			const badRoot = declaration({
+				display: "block",
+				"writing-mode": "horizontal-tb",
+				"padding-left": "0px",
+				"padding-right": "0px",
+				"border-left-style": "none",
+				"border-right-style": "none",
+				...badRootOverrides,
+			});
+			expect(
+				resolveHrMobileContainingBlockWidth(
+					hr,
+					preview,
+					(el) =>
+						el === preview ? badRoot : el === wrapper ? normalAnc : normalHr,
+					makeSemantics(badRoot, badRoot, normalAnc),
+				),
+			).toBeNull();
+		}
+
+		// Reject multi-column ancestor.
+		for (const colOverrides of [
+			{ "column-count": "2" },
+			{ "column-width": "120px" },
+		]) {
+			const colAnc = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"box-sizing": "border-box",
+				width: "auto",
+				"max-width": "none",
+				"padding-left": "0px",
+				"padding-right": "0px",
+				"border-left-style": "none",
+				"border-right-style": "none",
+				...colOverrides,
+			});
+			expect(
+				resolveHrMobileContainingBlockWidth(
+					hr,
+					preview,
+					(el) =>
+						el === preview
+							? exportBorderedRoot
+							: el === wrapper
+								? colAnc
+								: normalHr,
+					makeSemantics(exportBorderedRoot, exportBorderedRoot, colAnc),
+				),
+			).toBeNull();
+		}
+
+		// Reject non-normal-flow or vertical-writing-mode <hr> itself.
+		for (const badHrOverrides of [
+			{ display: "inline-block" },
+			{ position: "absolute" },
+			{ position: "fixed" },
+			{ float: "left" },
+			{ "writing-mode": "vertical-rl" },
+		]) {
+			const badHr = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				...badHrOverrides,
+			});
+			expect(
+				resolveHrMobileContainingBlockWidth(
+					hr,
+					preview,
+					(el) =>
+						el === preview
+							? exportBorderedRoot
+							: el === wrapper
+								? normalAnc
+								: badHr,
+					makeSemantics(exportBorderedRoot, exportBorderedRoot, normalAnc),
+				),
+			).toBeNull();
+		}
+
+		// 4. R11-R2-B3: Freshness signature & collectPreparedSignatures invalidate
+		// when desktop pixels stay 60px but ancestor semantic padding changes from
+		// 60px to calc(5% + 30px), or ancestor writing-mode flips to vertical-rl,
+		// or root export border / portable padding token changes.
+		const hrSvgStyle = declaration({
+			display: "block",
+			position: "static",
+			float: "none",
+			"writing-mode": "horizontal-tb",
+			visibility: "visible",
+			opacity: "1",
+			width: "70%",
+			height: "36px",
+			"padding-top": "9px",
+			"padding-bottom": "9px",
+			"box-sizing": "border-box",
+			"background-image": SOLID_RED_SVG,
+			"background-size": "18px 18px",
+			"background-repeat": "no-repeat",
+			"background-position": "center",
+		});
+		const makeFreshnessCase = (overrides: {
+			ancSemPaddingLeft?: string;
+			ancWritingMode?: string;
+			rootExportBorderLeft?: string;
+			rootPortablePaddingToken?: string;
+		}) => {
+			const ancComp = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": overrides.ancWritingMode ?? "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				"box-sizing": "border-box",
+				"padding-left": "60px",
+				"padding-right": "0px",
+				"border-left-style": "none",
+				"border-right-style": "none",
+			});
+			const ancSem = declaration({
+				width: "auto",
+				"max-width": "none",
+				"margin-left": "0px",
+				"margin-right": "0px",
+				"padding-left": overrides.ancSemPaddingLeft ?? "60px",
+				"padding-right": "0px",
+			});
+			const rootExp = declaration({
+				display: "block",
+				"writing-mode": "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				"padding-left": "16px",
+				"padding-right": "0px",
+				"--easymde-portable-padding-left":
+					overrides.rootPortablePaddingToken ?? "",
+				"--easymde-portable-padding-right": "",
+				"border-left-style": overrides.rootExportBorderLeft ? "solid" : "none",
+				"border-left-width": overrides.rootExportBorderLeft ?? "0px",
+				"border-right-style": "none",
+				"border-right-width": "0px",
+			});
+			const resolver = (el: Element, pseudoElement?: string) => {
+				if (pseudoElement) return declaration({ content: "none" });
+				if (el === hr) return hrSvgStyle;
+				if (el === wrapper) return ancComp;
+				if (el === preview) {
+					return el.hasAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE)
+						? rootExp
+						: liveEditorRoot;
+				}
+				return declaration({ display: "block" });
+			};
+			const semantics = makeSemantics(rootExp, rootExp, ancSem);
+			const hrSig = hrSvgBackgroundFreshnessSignature(
+				hr,
+				hrSvgStyle,
+				semantics,
+				preview,
+				resolver,
+			);
+			const bundle = collectPreparedSignatures({
+				preview,
+				runtime: mockStyleRuntime(resolver),
+				dimensionSemantics: semantics,
+			});
+			return { hrSig, bundle };
+		};
+
+		const baseFresh = makeFreshnessCase({});
+		const calcPadFresh = makeFreshnessCase({
+			ancSemPaddingLeft: "calc(5% + 30px)",
+		});
+		const verticalModeFresh = makeFreshnessCase({
+			ancWritingMode: "vertical-rl",
+		});
+		const rootBorderFresh = makeFreshnessCase({
+			rootExportBorderLeft: "4px",
+		});
+		const rootTokenFresh = makeFreshnessCase({
+			rootPortablePaddingToken: "10%",
+		});
+
+		expect(calcPadFresh.hrSig).not.toBe(baseFresh.hrSig);
+		expect(calcPadFresh.bundle.layout).not.toBe(baseFresh.bundle.layout);
+		expect(calcPadFresh.bundle.dimension).not.toBe(baseFresh.bundle.dimension);
+
+		expect(verticalModeFresh.hrSig).not.toBe(baseFresh.hrSig);
+		expect(verticalModeFresh.bundle.layout).not.toBe(baseFresh.bundle.layout);
+		expect(verticalModeFresh.bundle.dimension).not.toBe(
+			baseFresh.bundle.dimension,
+		);
+
+		expect(rootBorderFresh.hrSig).not.toBe(baseFresh.hrSig);
+		expect(rootBorderFresh.bundle.layout).not.toBe(baseFresh.bundle.layout);
+
+		expect(rootTokenFresh.hrSig).not.toBe(baseFresh.hrSig);
+		expect(rootTokenFresh.bundle.layout).not.toBe(baseFresh.bundle.layout);
 	});
 });

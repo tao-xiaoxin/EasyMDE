@@ -396,17 +396,17 @@ export function resolveHorizontalTilePlan(
 	params: Readonly<{
 		repeatX: BackgroundRepeatAxis;
 		containerWidth: number;
-		getMobileTileCapWidth: () => number;
+		getMobileContentWidth: () => number | null;
 		tile: HrTileGeometry;
 		spacedColumnCount: number;
 		singleTileOnX: boolean;
 		positionalJustify: HrFlexJustify;
 	}>,
-): HrHorizontalTilePlan {
+): HrHorizontalTilePlan | null {
 	const {
 		repeatX,
 		containerWidth,
-		getMobileTileCapWidth,
+		getMobileContentWidth,
 		tile,
 		spacedColumnCount,
 		singleTileOnX,
@@ -422,10 +422,12 @@ export function resolveHorizontalTilePlan(
 	}
 
 	if ("space" === repeatX) {
+		const mobileWidth = getMobileContentWidth();
+		if (null === mobileWidth || mobileWidth <= 0) return null;
 		const tileCount = Math.min(
 			MAX_HR_SVG_TILES,
 			spacedColumnCount,
-			mobileTileCap(tile.graphicWidth, getMobileTileCapWidth()),
+			mobileTileCap(tile.graphicWidth, mobileWidth),
 		);
 		return {
 			tileCount,
@@ -437,6 +439,8 @@ export function resolveHorizontalTilePlan(
 	const slotGap = Math.max(0, tile.slotWidth - tile.graphicWidth);
 	const isSpacedTile = slotGap > tile.graphicWidth * 0.05;
 	if (isSpacedTile || "round" === repeatX) {
+		const mobileWidth = getMobileContentWidth();
+		if (null === mobileWidth || mobileWidth <= 0) return null;
 		const rawCount =
 			"round" === repeatX
 				? Math.round(containerWidth / tile.slotWidth)
@@ -445,7 +449,7 @@ export function resolveHorizontalTilePlan(
 		const tileCount = Math.min(
 			MAX_HR_SVG_TILES,
 			desired,
-			mobileTileCap(tile.graphicWidth, getMobileTileCapWidth()),
+			mobileTileCap(tile.graphicWidth, mobileWidth),
 		);
 		return {
 			tileCount,
@@ -708,20 +712,13 @@ export function planWechatHrSvgLayout(
 	const horizontalPlan = resolveHorizontalTilePlan({
 		repeatX,
 		containerWidth,
-		getMobileTileCapWidth: () => {
-			const proven = getMobileContentWidth();
-			if (null !== proven) return proven;
-			const baseWidth =
-				getMobileContainingBlockWidth() ?? MOBILE_ARTICLE_WIDTH_PX;
-			return null !== widthPercent
-				? (baseWidth * widthPercent) / 100
-				: baseWidth;
-		},
+		getMobileContentWidth,
 		tile,
 		spacedColumnCount,
 		singleTileOnX,
 		positionalJustify,
 	});
+	if (!horizontalPlan) return null;
 
 	// Keep the letterbox so the SVG owns alignment and clips at the original
 	// viewport edge, not at the viewBox edge (which can cut off strokes).

@@ -524,6 +524,7 @@ export function auxiliaryFidelitySignature(
 	getTableNativeGridRulesScan?: () => AuthorPseudoWidthRulesScan,
 	includeContentBoxInput = false,
 	precomputedMarkerDecisionEntries?: readonly string[] | null,
+	previewRoot?: HTMLElement | null,
 ): string | { layout: string; contentBoxInput: string } {
 	const activeConversion =
 		conversionActive || Boolean(dimensionSemantics?.rasterizesVisualRoots);
@@ -628,6 +629,8 @@ export function auxiliaryFidelitySignature(
 					element,
 					computed ?? runtime.getComputedStyle(element),
 					dimensionSemantics,
+					previewRoot ?? null,
+					(node) => runtime.getComputedStyle(node),
 				)
 			: "";
 	const result = `${markerSignature}:${inlineMarkerSignature}:${quotePseudoSignature}:${headingAfterPseudoSignature}:${taskCheckboxSignature}:${tableHeaderSignature}:${tableScrollSignature}:${tableNativeGridSignature}:${mermaidAdmission}:${markerDecisions}:${inlinePseudoPaint}:${nestedListProjectionSignature}:${headingTemplateEdgeVisibility}:${hrSvgBackgroundSignature}`;

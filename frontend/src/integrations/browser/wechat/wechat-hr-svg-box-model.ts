@@ -1,10 +1,11 @@
 import { splitCssList } from "./wechat-css-list";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
+import { MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX } from "./wechat-style-policy-catalog";
 import { finitePixelValue } from "./wechat-style-policy-content-box";
+import { rootExportComputedStyle } from "./wechat-style-policy-semantics";
 
 export const TILE_DIMENSION_EPSILON_PX = 1e-9;
 export const MOBILE_ARTICLE_WIDTH_PX = 288;
-const PORTABLE_ROOT_MAX_HORIZONTAL_PADDING_PX = 16;
 
 const PROVABLE_CONTAINING_BLOCK_DISPLAYS: ReadonlySet<string> = new Set([
 	"block",
@@ -397,14 +398,18 @@ export function resolveAxisSingleTileFlexAlign(
 	return null;
 }
 
+function parseNonNegativePercent(normalized: string): number | null {
+	const match = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(normalized);
+	if (!match?.[1]) return null;
+	const pct = Number(match[1]);
+	return Number.isFinite(pct) && pct >= 0 ? pct : null;
+}
+
 function parseMobileLengthPx(rawValue: string, basisPx: number): number | null {
 	const normalized = rawValue.trim().toLowerCase();
 	if ("0" === normalized) return 0;
-	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(normalized);
-	if (pctMatch?.[1]) {
-		const pct = Number(pctMatch[1]);
-		return Number.isFinite(pct) && pct >= 0 ? (basisPx * pct) / 100 : null;
-	}
+	const pct = parseNonNegativePercent(normalized);
+	if (null !== pct) return (basisPx * pct) / 100;
 	const px = finitePixelValue(normalized);
 	return null !== px && px >= 0 ? px : null;
 }
@@ -544,31 +549,88 @@ export function estimateMobileContentWidth(
 	});
 }
 
+function isNormalFlowHorizontalBlock(computed: CSSStyleDeclaration): boolean {
+	const display = computed.getPropertyValue("display").trim().toLowerCase();
+	const position = computed.getPropertyValue("position").trim().toLowerCase();
+	const floatValue = computed.getPropertyValue("float").trim().toLowerCase();
+	const writingMode = computed
+		.getPropertyValue("writing-mode")
+		.trim()
+		.toLowerCase();
+	return (
+		PROVABLE_CONTAINING_BLOCK_DISPLAYS.has(display) &&
+		(!position || "static" === position || "relative" === position) &&
+		(!floatValue || "none" === floatValue) &&
+		(!writingMode || "horizontal-tb" === writingMode)
+	);
+}
+
+function hasMultiColumnLayout(computed: CSSStyleDeclaration): boolean {
+	const columnCount = computed
+		.getPropertyValue("column-count")
+		.trim()
+		.toLowerCase();
+	const columnWidth = computed
+		.getPropertyValue("column-width")
+		.trim()
+		.toLowerCase();
+	return (
+		(Boolean(columnCount) && "auto" !== columnCount) ||
+		(Boolean(columnWidth) && "auto" !== columnWidth)
+	);
+}
+
 function parseRootPortableHorizontalPaddingPx(
-	computed: CSSStyleDeclaration,
+	rootExport: CSSStyleDeclaration,
+	rootSemantic: CSSStyleDeclaration | null,
 	property: "padding-left" | "padding-right",
 	tokenProperty:
 		| "--easymde-portable-padding-left"
 		| "--easymde-portable-padding-right",
 ): number | null {
-	const computedPx = parseOptionalNonNegativePx(
-		computed.getPropertyValue(property),
-	);
-	if (null === computedPx) return null;
-	if (0 === computedPx) return 0;
-	const clampedPx = Math.min(
-		PORTABLE_ROOT_MAX_HORIZONTAL_PADDING_PX,
-		computedPx,
-	);
-	const rawToken = computed.getPropertyValue(tokenProperty).trim();
-	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(rawToken);
-	if (pctMatch?.[1]) {
-		const pct = Number(pctMatch[1]);
-		if (Number.isFinite(pct) && pct >= 0) {
-			return Math.max((MOBILE_ARTICLE_WIDTH_PX * pct) / 100, clampedPx);
+	const rawExport = rootExport.getPropertyValue(property).trim().toLowerCase();
+	let exportPx: number;
+	if (!rawExport || "0" === rawExport) {
+		exportPx = 0;
+	} else {
+		const pct = parseNonNegativePercent(rawExport);
+		if (null !== pct) {
+			exportPx = (MOBILE_ARTICLE_WIDTH_PX * pct) / 100;
+		} else {
+			const px = finitePixelValue(rawExport);
+			if (null === px || px < 0) return null;
+			exportPx = Math.min(MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX, px);
 		}
 	}
-	return clampedPx;
+
+	let resolved = exportPx;
+	if (rootSemantic && rootSemantic !== rootExport) {
+		const rawSemantic = rootSemantic
+			.getPropertyValue(property)
+			.trim()
+			.toLowerCase();
+		if (rawSemantic && "0" !== rawSemantic) {
+			const pct = parseNonNegativePercent(rawSemantic);
+			if (null !== pct) {
+				if (exportPx > 0) {
+					resolved = Math.max(resolved, (MOBILE_ARTICLE_WIDTH_PX * pct) / 100);
+				}
+			} else {
+				const semanticPx = finitePixelValue(rawSemantic);
+				if (null === semanticPx || semanticPx < 0) return null;
+			}
+		}
+	}
+
+	if (resolved > 0) {
+		const tokenPct = parseNonNegativePercent(
+			rootExport.getPropertyValue(tokenProperty).trim().toLowerCase(),
+		);
+		if (null !== tokenPct) {
+			resolved = Math.max(resolved, (MOBILE_ARTICLE_WIDTH_PX * tokenPct) / 100);
+		}
+	}
+	return resolved;
 }
 
 function parseAncestorHorizontalPaddingPx(
@@ -593,17 +655,23 @@ function parseAncestorHorizontalPaddingPx(
 
 /**
  * Resolves a provable lower bound on `<hr>`'s horizontal containing-block width
- * at a `MOBILE_ARTICLE_WIDTH_PX` (288px) destination viewport by walking from
- * `previewRoot` down through every intermediate ancestor. Returns `null` when
- * an intermediate ancestor uses unprovable layout (e.g. `flex`, `grid`,
- * `table-cell`, `float`, `absolute`, `calc()`, or missing raw mirror styles).
+ * at a `MOBILE_ARTICLE_WIDTH_PX` (288px) destination viewport by checking `<hr>`
+ * itself, `previewRoot` in its export style context, and every intermediate
+ * ancestor. Returns `null` when any node uses unprovable layout (e.g. `flex`,
+ * `grid`, `table-cell`, `inline-block`, `float`, `absolute`/`fixed`,
+ * multi-column, non-horizontal `writing-mode`, `calc()`, or missing styles).
  */
 export function resolveHrMobileContainingBlockWidth(
 	source: Element,
 	previewRoot: HTMLElement,
-	getComputedStyle: (element: Element) => CSSStyleDeclaration,
+	getComputedStyle: (element: Element) => CSSStyleDeclaration | null,
 	dimensionSemantics: WechatDimensionSemanticsContext | null,
 ): number | null {
+	const sourceComputed = getComputedStyle(source);
+	if (!sourceComputed || !isNormalFlowHorizontalBlock(sourceComputed)) {
+		return null;
+	}
+
 	const ancestors: Element[] = [];
 	let cursor: Element | null = source.parentElement;
 	while (cursor && cursor !== previewRoot) {
@@ -613,19 +681,40 @@ export function resolveHrMobileContainingBlockWidth(
 	if (cursor !== previewRoot) return null;
 	ancestors.reverse();
 
-	const rootComputed = getComputedStyle(previewRoot);
+	const liveRootComputed = getComputedStyle(previewRoot);
+	if (!liveRootComputed) return null;
+	const rootExport = rootExportComputedStyle(
+		previewRoot,
+		liveRootComputed,
+		dimensionSemantics,
+	);
+	const rootDisplay = rootExport.getPropertyValue("display").trim().toLowerCase();
+	const rootWritingMode = rootExport
+		.getPropertyValue("writing-mode")
+		.trim()
+		.toLowerCase();
+	if (
+		!PROVABLE_CONTAINING_BLOCK_DISPLAYS.has(rootDisplay) ||
+		(rootWritingMode && "horizontal-tb" !== rootWritingMode) ||
+		hasMultiColumnLayout(rootExport)
+	) {
+		return null;
+	}
+	const rootSemantic = dimensionSemantics?.getComputedStyle(previewRoot) ?? null;
 	const rootPadLeft = parseRootPortableHorizontalPaddingPx(
-		rootComputed,
+		rootExport,
+		rootSemantic,
 		"padding-left",
 		"--easymde-portable-padding-left",
 	);
 	const rootPadRight = parseRootPortableHorizontalPaddingPx(
-		rootComputed,
+		rootExport,
+		rootSemantic,
 		"padding-right",
 		"--easymde-portable-padding-right",
 	);
-	const rootBorderLeft = parseOptionalBorderWidthPx(rootComputed, "left");
-	const rootBorderRight = parseOptionalBorderWidthPx(rootComputed, "right");
+	const rootBorderLeft = parseOptionalBorderWidthPx(rootExport, "left");
+	const rootBorderRight = parseOptionalBorderWidthPx(rootExport, "right");
 	if (
 		null === rootPadLeft ||
 		null === rootPadRight ||
@@ -647,25 +736,10 @@ export function resolveHrMobileContainingBlockWidth(
 	for (const ancestor of ancestors) {
 		const elComputed = getComputedStyle(ancestor);
 		const elSemantic = dimensionSemantics?.getComputedStyle(ancestor) ?? null;
-		if (!elSemantic) return null;
-		const display = elComputed.getPropertyValue("display").trim().toLowerCase();
-		const position = elComputed
-			.getPropertyValue("position")
-			.trim()
-			.toLowerCase();
-		const floatValue = elComputed
-			.getPropertyValue("float")
-			.trim()
-			.toLowerCase();
-		const writingMode = elComputed
-			.getPropertyValue("writing-mode")
-			.trim()
-			.toLowerCase();
+		if (!elComputed || !elSemantic) return null;
 		if (
-			!PROVABLE_CONTAINING_BLOCK_DISPLAYS.has(display) ||
-			(position && "static" !== position && "relative" !== position) ||
-			(floatValue && "none" !== floatValue) ||
-			(writingMode && "horizontal-tb" !== writingMode)
+			!isNormalFlowHorizontalBlock(elComputed) ||
+			hasMultiColumnLayout(elComputed)
 		) {
 			return null;
 		}
@@ -708,6 +782,102 @@ export function resolveHrMobileContainingBlockWidth(
 		currentWidth = nextWidth;
 	}
 	return currentWidth;
+}
+
+const HR_ROOT_FRESHNESS_PROPERTIES = [
+	"display",
+	"writing-mode",
+	"column-count",
+	"column-width",
+	"padding-left",
+	"padding-right",
+	"--easymde-portable-padding-left",
+	"--easymde-portable-padding-right",
+	"border-left-style",
+	"border-left-width",
+	"border-right-style",
+	"border-right-width",
+] as const;
+
+const HR_ANCESTOR_COMPUTED_FRESHNESS_PROPERTIES = [
+	"display",
+	"position",
+	"float",
+	"writing-mode",
+	"column-count",
+	"column-width",
+	"box-sizing",
+	"padding-left",
+	"padding-right",
+	"border-left-style",
+	"border-left-width",
+	"border-right-style",
+	"border-right-width",
+] as const;
+
+const HR_ANCESTOR_SEMANTIC_FRESHNESS_PROPERTIES = [
+	"width",
+	"max-width",
+	"margin-left",
+	"margin-right",
+	"padding-left",
+	"padding-right",
+] as const;
+
+/**
+ * Captures the `previewRoot` export-context and intermediate-ancestor inputs
+ * consumed by `resolveHrMobileContainingBlockWidth` so prepared payload caches
+ * invalidate when semantic padding, `writing-mode`, multi-column rules, or
+ * root portable padding/border change even if desktop pixels stay identical.
+ */
+export function hrContainingBlockFreshnessSignature(
+	source: Element,
+	previewRoot: HTMLElement | null,
+	getComputedStyle: (element: Element) => CSSStyleDeclaration | null,
+	dimensionSemantics: WechatDimensionSemanticsContext | null,
+): string {
+	if (!previewRoot) return "";
+	const ancestors: Element[] = [];
+	let cursor: Element | null = source.parentElement;
+	while (cursor && cursor !== previewRoot) {
+		ancestors.push(cursor);
+		cursor = cursor.parentElement;
+	}
+	if (cursor !== previewRoot) return "cb=detached";
+
+	const liveRootComputed = getComputedStyle(previewRoot);
+	if (!liveRootComputed) return "cb=root-unavailable";
+	const rootExport = rootExportComputedStyle(
+		previewRoot,
+		liveRootComputed,
+		dimensionSemantics,
+	);
+	const rootSemantic = dimensionSemantics?.getComputedStyle(previewRoot) ?? null;
+	const rootPart = [
+		...HR_ROOT_FRESHNESS_PROPERTIES.map(
+			(property) => `${property}=${rootExport.getPropertyValue(property)}`,
+		),
+		`raw-pl=${rootSemantic?.getPropertyValue("padding-left") ?? ""}`,
+		`raw-pr=${rootSemantic?.getPropertyValue("padding-right") ?? ""}`,
+	].join(";");
+
+	ancestors.reverse();
+	const ancestorParts = ancestors.map((ancestor) => {
+		const elComputed = getComputedStyle(ancestor);
+		const elSemantic = dimensionSemantics?.getComputedStyle(ancestor) ?? null;
+		const comp = elComputed
+			? HR_ANCESTOR_COMPUTED_FRESHNESS_PROPERTIES.map(
+					(property) => `${property}=${elComputed.getPropertyValue(property)}`,
+				).join(";")
+			: "missing";
+		const sem = elSemantic
+			? HR_ANCESTOR_SEMANTIC_FRESHNESS_PROPERTIES.map(
+					(property) => `${property}=${elSemantic.getPropertyValue(property)}`,
+				).join(";")
+			: "missing";
+		return `[${comp}|${sem}]`;
+	});
+	return `cb-root={${rootPart}}|cb-anc={${ancestorParts.join(",")}}`;
 }
 
 function isSafeBound(

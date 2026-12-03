@@ -5,7 +5,10 @@ import {
 	splitCssList,
 } from "./wechat-css-list";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
-import { resolveHrMobileContainingBlockWidth } from "./wechat-hr-svg-box-model";
+import {
+	hrContainingBlockFreshnessSignature,
+	resolveHrMobileContainingBlockWidth,
+} from "./wechat-hr-svg-box-model";
 import {
 	type HrFlexAlign,
 	type HrFlexJustify,
@@ -78,6 +81,9 @@ const HR_FRESHNESS_STYLE_PROPERTIES = [
 	"border-left-width",
 	"border-left-style",
 	"display",
+	"position",
+	"float",
+	"writing-mode",
 	"visibility",
 	"content-visibility",
 	"opacity",
@@ -150,7 +156,7 @@ export function captureWechatHrSvgBackground(
 	computed: CSSStyleDeclaration,
 	dimensionSemantics: WechatDimensionSemanticsContext | null,
 	previewRoot: HTMLElement,
-	getComputedStyle?: (element: Element) => CSSStyleDeclaration,
+	getComputedStyle?: (element: Element) => CSSStyleDeclaration | null,
 ): WechatHrSvgBackgroundCapture | null {
 	if ("HR" !== source.tagName || XHTML_NAMESPACE !== source.namespaceURI) {
 		return null;
@@ -164,12 +170,17 @@ export function captureWechatHrSvgBackground(
 		.getPropertyValue("content-visibility")
 		.trim()
 		.toLowerCase();
+	const writingMode = computed
+		.getPropertyValue("writing-mode")
+		.trim()
+		.toLowerCase();
 	const opacity = Number.parseFloat(computed.getPropertyValue("opacity"));
 	if (
 		"none" === display ||
 		"hidden" === visibility ||
 		"collapse" === visibility ||
 		"hidden" === contentVisibility ||
+		(writingMode && "horizontal-tb" !== writingMode) ||
 		(Number.isFinite(opacity) && opacity <= 0)
 	) {
 		return null;
@@ -187,10 +198,10 @@ export function captureWechatHrSvgBackground(
 	const previewRect = previewRoot.getBoundingClientRect?.();
 	const semanticComputed = dimensionSemantics?.getComputedStyle(source) ?? null;
 
-	const resolveElementStyle =
+	const resolveElementStyle: (element: Element) => CSSStyleDeclaration | null =
 		getComputedStyle ??
 		((element: Element) =>
-			element.ownerDocument.defaultView?.getComputedStyle(element) ?? computed);
+			element.ownerDocument.defaultView?.getComputedStyle(element) ?? null);
 	const layout = planWechatHrSvgLayout({
 		computed,
 		semanticComputed,
@@ -370,6 +381,8 @@ export function hrSvgBackgroundFreshnessSignature(
 	element: Element,
 	computed: CSSStyleDeclaration,
 	dimensionSemantics: WechatDimensionSemanticsContext | null,
+	previewRoot?: HTMLElement | null,
+	getComputedStyle?: (element: Element) => CSSStyleDeclaration | null,
 ): string {
 	if ("HR" !== element.tagName || XHTML_NAMESPACE !== element.namespaceURI) {
 		return "";
@@ -390,5 +403,15 @@ export function hrSvgBackgroundFreshnessSignature(
 	const semanticHeight = semantic?.getPropertyValue("height") ?? "";
 	const semanticMinHeight = semantic?.getPropertyValue("min-height") ?? "";
 	const semanticMaxHeight = semantic?.getPropertyValue("max-height") ?? "";
-	return `hr-svg-bg:${computedSignature}|raw-w=${semanticWidth}|raw-minw=${semanticMinWidth}|raw-mw=${semanticMaxWidth}|raw-ml=${semanticMarginLeft}|raw-mr=${semanticMarginRight}|raw-h=${semanticHeight}|raw-minh=${semanticMinHeight}|raw-mh=${semanticMaxHeight}`;
+	const resolveElementStyle: (element: Element) => CSSStyleDeclaration | null =
+		getComputedStyle ??
+		((node: Element) =>
+			node.ownerDocument.defaultView?.getComputedStyle(node) ?? null);
+	const containingBlockSignature = hrContainingBlockFreshnessSignature(
+		element,
+		previewRoot ?? null,
+		resolveElementStyle,
+		dimensionSemantics,
+	);
+	return `hr-svg-bg:${computedSignature}|raw-w=${semanticWidth}|raw-minw=${semanticMinWidth}|raw-mw=${semanticMaxWidth}|raw-ml=${semanticMarginLeft}|raw-mr=${semanticMarginRight}|raw-h=${semanticHeight}|raw-minh=${semanticMinHeight}|raw-mh=${semanticMaxHeight}|${containingBlockSignature}`;
 }

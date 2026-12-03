@@ -55,6 +55,7 @@ import {
 	appendDeclarations,
 	markWechatGradientDarkmodeExemptions,
 } from "./wechat-style-policy";
+import { MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX } from "./wechat-style-policy-catalog";
 import type { WechatSvgPortableIntegration } from "./wechat-svg-portable-integration";
 import {
 	applyWechatTableNativeGridForSerialization,
@@ -284,7 +285,7 @@ export function removeOmittedNodes(
 	}
 }
 
-export const MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX = 16;
+export { MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX };
 
 const PORTABLE_ROOT_PADDING_LONGHANDS = [
 	"padding-top",

@@ -90,6 +90,7 @@ export type CollectPreparedSignaturesWithYieldOptions =
 		}>;
 
 type LayoutSignatureContext = Readonly<{
+	preview: HTMLElement;
 	runtime: BrowserWechatClipboardRuntime;
 	dimensionSemantics: WechatDimensionSemanticsContext | null;
 	conversionActive: boolean;
@@ -139,6 +140,9 @@ function collectElementSignatures(
 			predicates,
 			undefined,
 			ctx.getTableNativeGridRulesScan,
+			false,
+			undefined,
+			ctx.preview,
 		);
 		const childPseudoMargin = root
 			? ""
@@ -245,6 +249,7 @@ function collectElementSignatures(
 		ctx.getTableNativeGridRulesScan,
 		ctx.includeContentBoxInputLayout,
 		precomputedMarkerDecisions,
+		ctx.preview,
 	);
 	const auxiliary =
 		typeof auxiliaryResult === "string"
@@ -287,6 +292,7 @@ function collectElementSignatures(
 					ctx.getTableNativeGridRulesScan,
 					false,
 					precomputedMarkerDecisions,
+					ctx.preview,
 				)
 			: auxiliary;
 		dimensionGeometryEntry = `${domIndex}:${width},${height}:${dimensions}:${childPseudoMargin}:${rootExportStyle}:${typeof geometryAuxiliary === "string" ? geometryAuxiliary : geometryAuxiliary.layout}`;
@@ -321,6 +327,7 @@ function createPreparedSignatureCollector(
 	const includeLayout = options.includeLayout ?? true;
 	let tableNativeGridRulesScan: AuthorPseudoWidthRulesScan | null = null;
 	const ctx: LayoutSignatureContext = {
+		preview: options.preview,
 		runtime: styleCache.runtime,
 		dimensionSemantics: dimensionSemanticsCache.dimensionSemantics,
 		conversionActive: options.conversionActive ?? false,

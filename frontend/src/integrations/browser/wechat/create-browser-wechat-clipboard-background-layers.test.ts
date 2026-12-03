@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBrowserWechatClipboard } from './create-browser-wechat-clipboard';
+import { appendThemeImages } from './wechat-background-images';
 import { THEME_IMAGE_BACKDROP_CARRIERS } from './wechat-clone-metadata';
+import { serializeClipboardPayloadSynchronously } from './wechat-portable-serialization';
 import { clampPortableRootHorizontalPadding } from './wechat-portable-serialization-finalize';
 
 import {
   blobText,
   computedStyle,
   declaration,
-  installClipboardTestEnvironment
+  declaredStyleValue,
+  installClipboardTestEnvironment,
+  mockStyleRuntime
 } from './wechat-clipboard-test-fixtures';
 
 describe('createBrowserWechatClipboard', () => {
@@ -1056,6 +1060,270 @@ describe('createBrowserWechatClipboard', () => {
       else delete (HTMLElement.prototype as unknown as { getBoundingClientRect?: unknown }).getBoundingClientRect;
       if (originalRangeClientRects) Object.defineProperty(Range.prototype, 'getClientRects', originalRangeClientRects);
       else delete (Range.prototype as unknown as { getClientRects?: unknown }).getClientRects;
+    }
+  });
+
+  it('keeps inline phrasing hosts in inline flow without inserting block-level backdrop carriers', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<p>Before <strong>word</strong> after</p>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Before word after' });
+    const imageUrl = new URL('/assets/images/cupid-busy-heart.png', document.baseURI).href;
+    const fetch = vi.fn(
+      async () =>
+        ({ ok: true, blob: async () => new window.Blob(['theme image'], { type: 'image/png' }) }) as unknown as Response
+    );
+    const getComputedStyle = (element: Element, pseudoElement?: string): CSSStyleDeclaration => {
+      if ('STRONG' === element.tagName && !pseudoElement) {
+        return declaration({
+          display: 'inline',
+          background: `url("${imageUrl}") center / 16px 16px no-repeat`,
+          'background-image': `url("${imageUrl}")`,
+          'background-position': 'center',
+          'background-repeat': 'no-repeat',
+          'background-size': '16px 16px'
+        });
+      }
+      if ('P' === element.tagName && '::before' === pseudoElement) {
+        return declaration({
+          content: '"Lead "',
+          display: 'inline',
+          background: `url("${imageUrl}") left center / 12px 12px no-repeat`,
+          'background-image': `url("${imageUrl}")`,
+          'background-position': 'left center',
+          'background-repeat': 'no-repeat',
+          'background-size': '12px 12px'
+        });
+      }
+      return computedStyle(element, pseudoElement);
+    };
+    const clipboard = createBrowserWechatClipboard({
+      blob: window.Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle,
+      getSelection: window.getSelection.bind(window),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        writes.push(items);
+      },
+      pageOffset: () => ({ x: 0, y: 0 })
+    });
+
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const item = (writes[0] as ClipboardItemStub[])[0];
+    if (!item?.payload['text/html'] || !item?.payload['text/plain']) {
+      throw new Error('clipboard payloads missing');
+    }
+    const html = await blobText(item.payload['text/html']);
+    const plain = await blobText(item.payload['text/plain']);
+    const holder = document.createElement('div');
+    holder.innerHTML = html;
+
+    const strong = holder.querySelector('strong');
+    expect(strong).not.toBeNull();
+    expect(strong?.querySelector('span[aria-hidden="true"]')).toBeNull();
+    expect(strong?.querySelector('img')).toBeNull();
+    expect(strong?.textContent).toBe('word');
+    const strongStyle = strong?.getAttribute('style') ?? '';
+    expect(strongStyle).toContain('display:inline');
+    expect(strongStyle).toContain('background-image:url("data:image/png;base64,');
+    expect(strongStyle).not.toContain('display:flow-root');
+
+    const inlinePseudo = holder.querySelector('p > span[aria-hidden="true"]');
+    expect(inlinePseudo).not.toBeNull();
+    expect(inlinePseudo?.querySelector('span[aria-hidden="true"]')).toBeNull();
+    expect(inlinePseudo?.querySelector('img')).toBeNull();
+    expect(inlinePseudo?.getAttribute('style') ?? '').toContain('background-image:url("data:image/png;base64,');
+
+    expect(plain).toBe('Lead Before word after');
+
+    const dataImage = 'data:image/png;base64,iVBORw0KGgo=';
+    const syncStyle = (element: Element, pseudoElement?: string): CSSStyleDeclaration => {
+      if ('STRONG' === element.tagName && !pseudoElement) {
+        return declaration({
+          display: 'inline',
+          background: `url("${dataImage}") center / 16px 16px no-repeat`,
+          'background-image': `url("${dataImage}")`,
+          'background-position': 'center',
+          'background-repeat': 'no-repeat',
+          'background-size': '16px 16px'
+        });
+      }
+      return computedStyle(element, pseudoElement);
+    };
+    const syncPayload = serializeClipboardPayloadSynchronously(preview, mockStyleRuntime(syncStyle));
+    expect(syncPayload).not.toBeNull();
+    expect(syncPayload?.text).toBe('Before word after');
+    const syncHolder = document.createElement('div');
+    syncHolder.innerHTML = syncPayload?.html ?? '';
+    const syncStrong = syncHolder.querySelector('strong');
+    expect(syncStrong?.querySelector('span[aria-hidden="true"]')).toBeNull();
+    expect(syncStrong?.querySelector('img')).toBeNull();
+    expect(syncStrong?.getAttribute('style') ?? '').toContain(`background-image:url("${dataImage}")`);
+
+    // Direct defensive guard: appendThemeImages must never inject a block-level
+    // carrier or block image into an inline host.
+    const directInline = document.createElement('strong');
+    directInline.textContent = 'word';
+    appendThemeImages(
+      directInline,
+      [{ layerIndex: 0, src: dataImage }],
+      declaration({ display: 'inline', 'background-size': '16px 16px' }),
+      false
+    );
+    expect(directInline.querySelector('span[aria-hidden="true"]')).toBeNull();
+    expect(directInline.querySelector('img')).toBeNull();
+    expect(directInline.textContent).toBe('word');
+  });
+
+  it('keeps horizontal backdrop bleed responsive when a host retains portable percentage padding', async () => {
+    const styleSheet = document.createElement('style');
+    styleSheet.textContent = `
+      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote blockquote {
+        --easymde-portable-padding-left: 5%;
+        --easymde-portable-padding-right: 5%;
+        padding-left: var(--easymde-portable-padding-left);
+        padding-right: var(--easymde-portable-padding-right);
+      }
+      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote.mixed-padding blockquote {
+        --easymde-portable-padding-left: 5%;
+        padding-left: var(--easymde-portable-padding-left);
+        padding-right: 16px;
+      }
+    `;
+    document.head.appendChild(styleSheet);
+    const writes: unknown[] = [];
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.className = 'easymde-rendered-content easymde-markdown-theme-phycat-sky';
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML =
+      '<blockquote><blockquote class="both-percent"><p>Both percent</p></blockquote></blockquote>' +
+      '<blockquote class="mixed-padding"><blockquote class="left-percent-only"><p>Mixed padding</p></blockquote></blockquote>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Both percent\nMixed padding' });
+    document.body.appendChild(preview);
+    const imageUrl = new URL('/assets/images/cupid-busy-heart.png', document.baseURI).href;
+    const fetch = vi.fn(
+      async () =>
+        ({ ok: true, blob: async () => new window.Blob(['theme image'], { type: 'image/png' }) }) as unknown as Response
+    );
+    try {
+      const clipboard = createBrowserWechatClipboard({
+        blob: window.Blob,
+        clipboardItem: ClipboardItemStub,
+        document,
+        fetch,
+        getComputedStyle: (element, pseudoElement) => {
+          if (!pseudoElement && element.classList.contains('both-percent')) {
+            return declaration({
+              display: 'block',
+              'box-sizing': 'border-box',
+              height: '80px',
+              'padding-top': '12px',
+              'padding-right': '30px',
+              'padding-bottom': '12px',
+              'padding-left': '30px',
+              '--easymde-portable-padding-left': '5%',
+              '--easymde-portable-padding-right': '5%',
+              'background-image': `url("${imageUrl}")`,
+              'background-position': 'left top',
+              'background-repeat': 'no-repeat',
+              'background-size': '16px 16px'
+            });
+          }
+          if (!pseudoElement && element.classList.contains('left-percent-only')) {
+            return declaration({
+              display: 'block',
+              'box-sizing': 'border-box',
+              height: '80px',
+              'padding-top': '12px',
+              'padding-right': '16px',
+              'padding-bottom': '12px',
+              'padding-left': '30px',
+              '--easymde-portable-padding-left': '5%',
+              'background-image': `url("${imageUrl}")`,
+              'background-position': 'left top',
+              'background-repeat': 'no-repeat',
+              'background-size': '16px 16px'
+            });
+          }
+          return computedStyle(element, pseudoElement);
+        },
+        getSelection: window.getSelection.bind(window),
+        scrollTo: vi.fn(),
+        write: async (items) => {
+          writes.push(items);
+        },
+        pageOffset: () => ({ x: 0, y: 0 })
+      });
+
+      await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+      const item = (writes[0] as ClipboardItemStub[])[0];
+      const htmlBlob = item?.payload['text/html'];
+      if (!htmlBlob) throw new Error('clipboard html missing');
+      const holder = document.createElement('div');
+      holder.innerHTML = await blobText(htmlBlob);
+      const rootSection = holder.firstElementChild;
+      const outerQuotes = Array.from(rootSection?.children ?? []);
+      const bothPercentQuote = outerQuotes[0]?.querySelector(':scope > section');
+      const mixedQuote = outerQuotes[1]?.querySelector(':scope > section');
+      if (!bothPercentQuote || !mixedQuote) throw new Error('projected nested blockquotes missing');
+
+      expect(declaredStyleValue(bothPercentQuote, 'padding-left')).toBe('5%');
+      expect(declaredStyleValue(bothPercentQuote, 'padding-right')).toBe('5%');
+      const bothCarrier = bothPercentQuote.querySelector(':scope > span[aria-hidden="true"]');
+      if (!bothCarrier) throw new Error('both-percent carrier missing');
+      const bothMarginLeft = declaredStyleValue(bothCarrier, 'margin-left');
+      const bothMarginRight = declaredStyleValue(bothCarrier, 'margin-right');
+      expect(bothMarginLeft).toMatch(/^-\d+(?:\.\d+)?%$/);
+      expect(bothMarginRight).toMatch(/^-\d+(?:\.\d+)?%$/);
+      expect(bothMarginLeft).not.toBe('-30px');
+      expect(bothMarginRight).not.toBe('-30px');
+      // Verify exact padding-edge alignment in both a 600px desktop column and a 320px mobile column.
+      for (const columnWidth of [600, 320]) {
+        const hostPadding = columnWidth * 0.05;
+        const contentWidth = columnWidth - hostPadding * 2;
+        const leftBleed = contentWidth * (Number.parseFloat(bothMarginLeft) / 100);
+        const rightBleed = contentWidth * (Number.parseFloat(bothMarginRight) / 100);
+        expect(Math.abs(hostPadding + leftBleed)).toBeLessThan(0.01);
+        expect(Math.abs(hostPadding + rightBleed)).toBeLessThan(0.01);
+      }
+
+      expect(declaredStyleValue(mixedQuote, 'padding-left')).toBe('5%');
+      expect(declaredStyleValue(mixedQuote, 'padding-right')).toBe('16px');
+      const mixedCarrier = mixedQuote.querySelector(':scope > span[aria-hidden="true"]');
+      if (!mixedCarrier) throw new Error('mixed-padding carrier missing');
+      expect(declaredStyleValue(mixedCarrier, 'margin-left')).toMatch(/^-\d+(?:\.\d+)?%$/);
+      expect(declaredStyleValue(mixedCarrier, 'margin-right')).toBe('-16px');
+
+      // Clamping a root with one percentage side and one oversized pixel side
+      // updates only the clamped pixel side and leaves the responsive side intact.
+      const mixedRoot = document.createElement('section');
+      mixedRoot.setAttribute('style', 'padding-top:12px;padding-right:30px;padding-bottom:12px;padding-left:5%');
+      const mixedRootCarrier = document.createElement('span');
+      mixedRootCarrier.setAttribute('aria-hidden', 'true');
+      mixedRootCarrier.setAttribute(
+        'style',
+        'display:flow-root;height:12px;margin-top:-12px;margin-right:-30px;margin-left:-5.2632%;margin-bottom:0px'
+      );
+      THEME_IMAGE_BACKDROP_CARRIERS.add(mixedRootCarrier);
+      mixedRoot.appendChild(mixedRootCarrier);
+      clampPortableRootHorizontalPadding(mixedRoot);
+      expect(declaredStyleValue(mixedRoot, 'padding-left')).toBe('5%');
+      expect(declaredStyleValue(mixedRoot, 'padding-right')).toBe('16px');
+      expect(declaredStyleValue(mixedRootCarrier, 'margin-left')).toBe('-5.2632%');
+      expect(declaredStyleValue(mixedRootCarrier, 'margin-right')).toBe('-16px');
+    } finally {
+      preview.remove();
+      styleSheet.remove();
     }
   });
 

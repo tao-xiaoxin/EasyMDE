@@ -2,8 +2,8 @@ import {
 	appendThemeImages,
 	type BackgroundAssetCache,
 	dataImageLayersFromDeclarations,
-	hasRepeatingBackground,
 	removeDataImageBackgroundDeclarations,
+	shouldPreserveThemeBackgroundAsCss,
 	type ThemeImageLayer,
 } from "./wechat-background-images";
 import {
@@ -85,7 +85,7 @@ import {
 type NodeFidelityResult = Readonly<{
 	exportComputed: CSSStyleDeclaration;
 	imageLayers: ThemeImageLayer[];
-	preserveRepeatingBackground: boolean;
+	preserveCssBackground: boolean;
 	registeredVisualRoot: boolean;
 }>;
 
@@ -207,13 +207,13 @@ function applyNodeFidelity(
 	const exportComputed = root
 		? rootExportComputedStyle(source, computed, dimensionSemantics)
 		: computed;
-	const preserveRepeatingBackground =
-		imageLayers.length > 0 && hasRepeatingBackground(exportComputed);
+	const preserveCssBackground =
+		imageLayers.length > 0 && shouldPreserveThemeBackgroundAsCss(exportComputed);
 	const portableDeclarations =
 		imageLayers.length > 0
 			? removeDataImageBackgroundDeclarations(
 					declarations,
-					preserveRepeatingBackground,
+					preserveCssBackground,
 				)
 			: declarations;
 	if (portableDeclarations.length)
@@ -320,7 +320,7 @@ function applyNodeFidelity(
 	return {
 		exportComputed,
 		imageLayers,
-		preserveRepeatingBackground,
+		preserveCssBackground,
 		registeredVisualRoot,
 	};
 }
@@ -460,7 +460,7 @@ async function inlineStylesNode(
 	throwIfBackgroundPreparationAborted(ctx.signal);
 	if (ctx.yieldToBrowser?.shouldYield()) await ctx.yieldToBrowser();
 	throwIfBackgroundPreparationAborted(ctx.signal);
-	if (fidelity.imageLayers.length && !fidelity.preserveRepeatingBackground) {
+	if (fidelity.imageLayers.length && !fidelity.preserveCssBackground) {
 		appendThemeImages(
 			clone,
 			fidelity.imageLayers,
@@ -620,7 +620,7 @@ function inlineStylesNodeSynchronously(
 			return false;
 	}
 	capturePostPseudoNodeMetadata(source, computed, ctx);
-	if (fidelity.imageLayers.length && !fidelity.preserveRepeatingBackground) {
+	if (fidelity.imageLayers.length && !fidelity.preserveCssBackground) {
 		appendThemeImages(
 			clone,
 			fidelity.imageLayers,

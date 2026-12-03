@@ -13,10 +13,10 @@ import {
   type BackgroundAssetCache,
   appendThemeImages,
   dataImageLayersFromDeclarations,
-  hasRepeatingBackground,
   materializeBackgroundValue,
   materializeBackgroundValueSynchronously,
   removeDataImageBackgroundDeclarations,
+  shouldPreserveThemeBackgroundAsCss,
   type ThemeImageLayer
 } from './wechat-background-images';
 import {
@@ -527,9 +527,9 @@ export function createPseudoMarker(
 ): Element | null {
   if (!textContent && !declarations.length && !svgContent) return null;
   const imageLayers = dataImageLayersFromDeclarations(declarations);
-  const preserveRepeatingBackground = hasRepeatingBackground(computed);
-  const appendedImageLayers = preserveRepeatingBackground ? [] : imageLayers;
-  const portableDeclarations = removeDataImageBackgroundDeclarations(declarations, preserveRepeatingBackground);
+  const preserveCssBackground = shouldPreserveThemeBackgroundAsCss(computed);
+  const appendedImageLayers = preserveCssBackground ? [] : imageLayers;
+  const portableDeclarations = removeDataImageBackgroundDeclarations(declarations, preserveCssBackground);
   const taskPaintOnlyPseudo = isTaskListCheckbox(source) && !textContent && !appendedImageLayers.length && !svgContent;
   const headingEmptyPseudoFlow =
     headingEmptyPseudoFlowFor(source, pseudo, computed, textContent, getComputedStyle, root) ??

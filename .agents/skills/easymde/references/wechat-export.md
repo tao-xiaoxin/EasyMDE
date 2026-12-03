@@ -803,10 +803,12 @@ animation) and project the finalized `<hr>` clone into a portable responsive
 `section` flexbox container (`max-width:100%`, preserved semantic margins,
 responsive width, height, and opacity, with no fixed desktop width override and
 no plain-text artifacts) holding inline `<svg>` tiles sized and distributed
-from `background-repeat`, `background-size`, and `background-position`. Unsafe,
-multi-layer, invalid, or oversized SVG data URLs fail closed and remain stripped
-to `none`. Source `<hr>` SVG background inputs participate in freshness
-signatures so style changes invalidate prepared payloads.
+from `background-repeat`, `background-size`, and `background-position` on physical
+axes. Keep the ordinary divider when vertical repetition needs more than the supported single
+row or `cover` requires cropping. Unsafe, unsupported, multi-layer, invalid, or
+oversized SVG data URLs remain stripped to `none`. Source `<hr>` SVG background
+inputs participate in freshness signatures so style changes invalidate prepared
+payloads.
 
 An empty generated pseudo retains an invisible whitespace carrier only when no
 image child is actually materialized, except for the task checkbox paint path
@@ -818,13 +820,16 @@ colors, shadows, filtered SVG/remote URLs, and other CSS-only empty decorations
 still retain the whitespace carrier because they do not append an image child.
 Omit an out-of-flow (`position: absolute` or `position: fixed`) empty or
 whitespace-only pseudo-element without SVG content when its computed `transform`
-collapses painted 2D area to zero (singular 2D `matrix(...)`, zero-X/Y
-`matrix3d(...)` projection, or an explicit zero-scale function in a planar
-CSSOM transform list), because WeChat strips positioning on Save+Refresh and
+collapses painted 2D area to zero (singular 2D `matrix(...)`, dependent 3D basis
+vectors in `matrix3d(...)`, a singular projection in a proven flat context, or
+an explicit zero-scale function in a planar CSSOM transform list). WeChat
+strips positioning on Save+Refresh and
 turns zero-area overlays into phantom normal-flow blocks. Preserve non-singular
 transforms, authored textual pseudos, and normal-flow (`static`/`relative`)
-pseudos whose layout box participates in Preview spacing. Pseudo `transform`
-participates in freshness across root and non-root elements.
+pseudos whose layout box participates in Preview spacing. An independent pseudo
+`rotate` is retained and prevents assuming a flat projection. Pseudo transform,
+rotation, and the zero-area decision participate in freshness across root and
+non-root elements.
 
 Eligible static inline pseudo paint is captured once while the existing
 asynchronous or synchronous XHTML style walk already owns the computed owner
@@ -845,9 +850,11 @@ use the same actual-appended-layer decision.
 Single empty-decoration theme images stay direct normal-flow `<img>` children to
 preserve intrinsic decoration footprints. Materialized overlays behind content,
 multi-layer stacks, and `cover`/`contain` layers use normal-flow `aria-hidden`
-flex backdrop carriers (`height` paired with compensating negative
-`margin-bottom`, `overflow:visible`, and negative padding-box offsets when the
-host has padding) wrapping a non-positioned slot `<span>` and static `<img>`
+backdrop carriers. A flow-root shell with the host's top padding as its height
+and the opposite top margin consumes zero flow space. The full-height inner
+flex paint box overflows the shell and uses left-to-right axes, so sibling
+margins and content direction are preserved. It wraps a non-positioned slot
+`<span>` and static `<img>`
 with no `position:absolute`, no `z-index`, no `transform` on `<img>`, and no
 `line-height:0`, so native WeChat Paste/Save `position` stripping and `<img>`
 static-wrapping cannot displace the backdrop or inflate host height. When a

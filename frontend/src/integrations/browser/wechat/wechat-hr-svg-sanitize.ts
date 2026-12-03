@@ -144,6 +144,15 @@ export function formatSvgNumber(value: number): string {
 	return String(Math.round(value * 100) / 100);
 }
 
+/**
+ * Formats a validated SVG coordinate/viewBox number at round-trip precision so
+ * small positive dimensions (e.g. `0.004` inside a `0 0 .004 .004` viewBox)
+ * never round down to `"0"` and disable SVG rendering.
+ */
+export function formatSvgCoordinate(value: number): string {
+	return String(value);
+}
+
 function parseFiniteSvgNumber(
 	value: string,
 	options?: Readonly<{ min?: number; max?: number; allowPxSuffix?: boolean }>,
@@ -381,7 +390,7 @@ function validatePoints(value: string, minPoints: number): string | null {
 	for (const part of parts) {
 		const num = parseFiniteSvgNumber(part);
 		if (null === num) return null;
-		normalized.push(formatSvgNumber(num));
+		normalized.push(formatSvgCoordinate(num));
 	}
 	return normalized.join(" ");
 }
@@ -702,7 +711,7 @@ export function parseSafeStaticHrSvg(
 						: parseFiniteSvgNumber(attribute.value);
 				if (null === num) return null;
 				if ("r" === lowerName) circleR = num;
-				validatedAttrs.push([lowerName, formatSvgNumber(num)]);
+				validatedAttrs.push([lowerName, formatSvgCoordinate(num)]);
 				continue;
 			}
 
@@ -714,7 +723,7 @@ export function parseSafeStaticHrSvg(
 				if (null === num) return null;
 				if ("rx" === lowerName) ellipseRx = num;
 				else if ("ry" === lowerName) ellipseRy = num;
-				validatedAttrs.push([lowerName, formatSvgNumber(num)]);
+				validatedAttrs.push([lowerName, formatSvgCoordinate(num)]);
 				continue;
 			}
 
@@ -731,7 +740,7 @@ export function parseSafeStaticHrSvg(
 				if (null === num) return null;
 				if ("width" === lowerName) rectW = num;
 				else if ("height" === lowerName) rectH = num;
-				validatedAttrs.push([lowerName, formatSvgNumber(num)]);
+				validatedAttrs.push([lowerName, formatSvgCoordinate(num)]);
 				continue;
 			}
 
@@ -742,7 +751,7 @@ export function parseSafeStaticHrSvg(
 				else if ("y1" === lowerName) lineY1 = num;
 				else if ("x2" === lowerName) lineX2 = num;
 				else if ("y2" === lowerName) lineY2 = num;
-				validatedAttrs.push([lowerName, formatSvgNumber(num)]);
+				validatedAttrs.push([lowerName, formatSvgCoordinate(num)]);
 				continue;
 			}
 

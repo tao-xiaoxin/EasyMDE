@@ -12,9 +12,11 @@ import {
   declaration,
   installClipboardTestEnvironment,
   mdmdtNormalPngDataUrl,
+  mockStyleRuntime,
   prepareClipboard,
   dispatchSuccessfulLegacyCopy
 } from './wechat-clipboard-test-fixtures';
+import { serializeClipboardPayload, serializeClipboardPayloadSynchronously } from './wechat-portable-serialization';
 
 describe('createBrowserWechatClipboard', () => {
   installClipboardTestEnvironment();
@@ -564,6 +566,7 @@ describe('createBrowserWechatClipboard', () => {
       'scaleZ(0)',
       'scale3d(1, 1, 0)',
       'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)',
+      'matrix3d(0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1)',
       'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1)',
       'matrix(0, 0, 0, 1, 0)',
       'scale(0,)',
@@ -572,6 +575,34 @@ describe('createBrowserWechatClipboard', () => {
     ]) {
       expect(pseudoTransformCollapsesArea(preserved), preserved).toBe(false);
     }
+  });
+
+  it.each([
+    ['none', 'flat', 'none', false],
+    ['y -90deg', 'flat', 'none', true],
+    ['none', 'preserve-3d', 'none', true],
+    ['none', 'flat', '500px', true],
+  ])('handles an edge-on pseudo with rotate=%s, transform-style=%s, perspective=%s', async (rotate, transformStyle, perspective, preserved) => {
+    const preview = document.createElement('article');
+    preview.innerHTML = '<h2>Heading</h2>';
+    const getComputedStyle = (element: Element, pseudo?: string): CSSStyleDeclaration => {
+      if (element.tagName === 'H2' && pseudo === '::after') {
+        return declaration({
+          content: '""', position: 'absolute', display: 'block',
+          width: '12px', height: '12px', 'background-color': 'red',
+          transform: 'matrix3d(0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1)', rotate,
+        });
+      }
+      return declaration(pseudo ? { content: 'none' } : { display: 'block', 'transform-style': transformStyle, perspective });
+    };
+    const runtime = mockStyleRuntime(getComputedStyle);
+    const payload = await serializeClipboardPayload(preview, runtime, new Map());
+    expect(serializeClipboardPayloadSynchronously(preview, runtime)?.html).toBe(payload.html);
+    const holder = document.createElement('div');
+    holder.innerHTML = payload.html;
+    const marker = holder.querySelector('h2 > span[aria-hidden="true"]');
+    expect(Boolean(marker)).toBe(preserved);
+    if (rotate !== 'none') expect(marker?.getAttribute('style')).toContain('rotate:y -90deg');
   });
 
   it.each([

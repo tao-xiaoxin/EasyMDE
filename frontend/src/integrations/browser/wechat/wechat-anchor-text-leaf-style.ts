@@ -7,6 +7,7 @@ import {
 	type CssDeclaration,
 	formatCssDeclaration,
 	splitCssDeclarations,
+	splitCssWhitespace,
 } from "./wechat-css-list";
 import { WECHAT_GRADIENT_FUNCTION } from "./wechat-style-policy-catalog";
 
@@ -38,13 +39,28 @@ const BORDER_BOTTOM_PROPERTIES: ReadonlySet<string> = new Set([
 	"border-bottom-color",
 ]);
 
+const BORDER_BOTTOM_OVERRIDES = [
+	...BORDER_BOTTOM_PROPERTIES,
+	"border",
+	"border-width",
+	"border-style",
+	"border-color",
+] as const;
+
+const BORDER_STYLES: ReadonlySet<string> = new Set([
+	"none", "hidden", "dotted", "dashed", "solid", "double",
+	"groove", "ridge", "inset", "outset",
+]);
+
 const OTHER_BORDER_SIDES = ["top", "right", "left"] as const;
 
 const ZERO_CSS_LENGTH = /^[+-]?(?:0(?:\.0+)?|\.0+)(?:[a-z%]+)?$/iu;
 
-function effectiveDeclarations(styleText: string): Map<string, CssDeclaration> {
+function effectiveDeclarations(
+	declarations: readonly CssDeclaration[],
+): Map<string, CssDeclaration> {
 	const effective = new Map<string, CssDeclaration>();
-	for (const declaration of splitCssDeclarations(styleText)) {
+	for (const declaration of declarations) {
 		const current = effective.get(declaration.property);
 		if (current?.important && !declaration.important) continue;
 		effective.set(declaration.property, declaration);
@@ -108,19 +124,29 @@ function hasOtherVisibleBorderSide(
 }
 
 function hasActiveBorderBottom(
-	effective: ReadonlyMap<string, CssDeclaration>,
+	orderedBorderBottom: readonly CssDeclaration[],
 ): boolean {
-	const shorthand = effective.get("border-bottom");
-	if (shorthand) return isBorderShorthandActive(shorthand.value);
-	const style = effective
-		.get("border-bottom-style")
-		?.value.trim()
-		.toLowerCase();
-	const width = effective.get("border-bottom-width")?.value.trim();
-	const color = effective.get("border-bottom-color")?.value.trim();
-	if (!style && !width && !color) return false;
+	if (!orderedBorderBottom.length) return false;
+	// Replay the shorthand resets and longhand overrides in cascade order.
+	const cascadeOrdered = [
+		...orderedBorderBottom.filter((declaration) => !declaration.important),
+		...orderedBorderBottom.filter((declaration) => declaration.important),
+	];
+	let style: string | null = null;
+	let widthZero = false;
+	for (const declaration of cascadeOrdered) {
+		if ("border-bottom" === declaration.property) {
+			const tokens = splitCssWhitespace(declaration.value.toLowerCase());
+			style = tokens.find((token) => BORDER_STYLES.has(token)) ?? "none";
+			widthZero = tokens.some(isZeroCssLength);
+		} else if ("border-bottom-style" === declaration.property) {
+			style = declaration.value.trim().toLowerCase();
+		} else if ("border-bottom-width" === declaration.property) {
+			widthZero = isZeroCssLength(declaration.value);
+		}
+	}
 	if ("none" === style || "hidden" === style) return false;
-	if (width && isZeroCssLength(width)) return false;
+	if (widthZero) return false;
 	return true;
 }
 
@@ -164,15 +190,10 @@ function childDeclaresConflictingProperty(
 	property: string,
 ): boolean {
 	if (existingProperties.has(property)) return true;
-	if ("border-bottom" === property) {
-		return (
-			existingProperties.has("border-bottom-width") ||
-			existingProperties.has("border-bottom-style") ||
-			existingProperties.has("border-bottom-color")
-		);
-	}
 	if (BORDER_BOTTOM_PROPERTIES.has(property)) {
-		return existingProperties.has("border-bottom");
+		return BORDER_BOTTOM_OVERRIDES.some((override) =>
+			existingProperties.has(override),
+		);
 	}
 	if ("background-color" === property) {
 		return existingProperties.has("background");
@@ -268,7 +289,8 @@ export function preserveAnchorTextLeafStyles(
 		}
 		if (!textLeafWrappers.length) continue;
 
-		const effective = effectiveDeclarations(styleText);
+		const declarations = splitCssDeclarations(styleText);
+		const effective = effectiveDeclarations(declarations);
 		const declarationsToCarry: CssDeclaration[] = [];
 		const candidatePropertiesToMove = new Set<string>();
 		let movedBackgroundColor = false;
@@ -293,12 +315,15 @@ export function preserveAnchorTextLeafStyles(
 			const paintedBackgroundImage =
 				hasPaintedBackgroundImageOrGradient(effective);
 
-			if (!otherBorders && hasActiveBorderBottom(effective)) {
-				for (const property of BORDER_BOTTOM_PROPERTIES) {
-					const declaration = effective.get(property);
-					if (!declaration) continue;
+			const orderedBorderBottom = declarations.filter(
+				(declaration) =>
+					BORDER_BOTTOM_PROPERTIES.has(declaration.property) &&
+					effective.get(declaration.property) === declaration,
+			);
+			if (!otherBorders && hasActiveBorderBottom(orderedBorderBottom)) {
+				for (const declaration of orderedBorderBottom) {
 					declarationsToCarry.push(declaration);
-					candidatePropertiesToMove.add(property);
+					candidatePropertiesToMove.add(declaration.property);
 				}
 			}
 

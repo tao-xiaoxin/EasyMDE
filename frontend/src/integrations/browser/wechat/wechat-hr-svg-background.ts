@@ -10,6 +10,7 @@ import {
 } from "./wechat-css-list";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import {
+	formatSvgCoordinate,
 	formatSvgNumber,
 	parseSafeStaticHrSvg,
 	SVG_NAMESPACE,
@@ -47,6 +48,7 @@ const STRIPPED_HR_DECLARATION_PROPERTIES: ReadonlySet<string> = new Set([
 	"background-size",
 	"display",
 	"flex-direction",
+	"direction",
 	"flex-wrap",
 	"flex-flow",
 	"justify-content",
@@ -103,21 +105,20 @@ function parseBackgroundRepeatAxis(token: string): BackgroundRepeatAxis | null {
 	return null;
 }
 
-function parseBackgroundRepeatX(
+function parseBackgroundRepeat(
 	computed: CSSStyleDeclaration,
-): BackgroundRepeatAxis {
+): readonly [BackgroundRepeatAxis, BackgroundRepeatAxis] | null {
 	const raw = splitCssList(computed.getPropertyValue("background-repeat"))[0]
 		?.trim()
 		.toLowerCase();
-	if (!raw) return "repeat";
+	if (!raw) return ["repeat", "repeat"];
 	const tokens = raw.split(/\s+/u).filter(Boolean);
-	if (1 === tokens.length) {
-		const only = tokens[0] ?? "";
-		if ("repeat-x" === only) return "repeat";
-		if ("repeat-y" === only) return "no-repeat";
-		return parseBackgroundRepeatAxis(only) ?? "repeat";
-	}
-	return parseBackgroundRepeatAxis(tokens[0] ?? "") ?? "repeat";
+	if ("repeat-x" === raw) return ["repeat", "no-repeat"];
+	if ("repeat-y" === raw) return ["no-repeat", "repeat"];
+	if (tokens.length > 2) return null;
+	const x = parseBackgroundRepeatAxis(tokens[0] ?? "");
+	const y = tokens[1] ? parseBackgroundRepeatAxis(tokens[1]) : x;
+	return x && y ? [x, y] : null;
 }
 
 function parseSizeLength(token: string, basis: number): number | null {
@@ -181,9 +182,10 @@ function resolveTileGeometry(
 		slotWidth = vbW * scale;
 		slotHeight = vbH * scale;
 	} else if ("cover" === tokens[0]) {
-		const scale = Math.max(containerWidth / vbW, containerHeight / vbH);
-		slotWidth = Math.min(containerWidth, vbW * scale);
-		slotHeight = Math.min(containerHeight, vbH * scale);
+		// The row cannot reproduce a cropped cover viewport or its positioning.
+		if (containerWidth / vbW !== containerHeight / vbH) return null;
+		slotWidth = containerWidth;
+		slotHeight = containerHeight;
 	} else {
 		const rawW = tokens[0] ?? "auto";
 		const rawH = tokens[1] ?? "auto";
@@ -384,7 +386,9 @@ export function captureWechatHrSvgBackground(
 			: rectHeight;
 	if (null === containerHeight || containerHeight <= 0) return null;
 
-	const repeatX = parseBackgroundRepeatX(computed);
+	const repeat = parseBackgroundRepeat(computed);
+	if (!repeat) return null;
+	const [repeatX, repeatY] = repeat;
 	const tile = resolveTileGeometry(
 		computed,
 		svg,
@@ -393,6 +397,45 @@ export function captureWechatHrSvgBackground(
 		repeatX,
 	);
 	if (!tile) return null;
+	const position = backgroundImagePosition(computed, 0);
+	const x = backgroundPositionAxis(position.x, "x");
+	const y = backgroundPositionAxis(position.y, "y");
+	const flexAlignments = ["start", "center", "end"];
+	const singleSpacedColumn = "space" === repeatX && containerWidth < 2 * tile.slotWidth;
+	const exactSingleColumn = tile.slotWidth <= containerWidth &&
+		tile.graphicWidth === tile.slotWidth && !position.xOffset && flexAlignments.includes(x);
+	if (singleSpacedColumn && !exactSingleColumn) return null;
+	// With space, fewer than two fitting tiles use a single positioned image.
+	// Only admit it when collapsing the SVG viewport to its graphic size
+	// cannot discard alignment space within that viewport.
+	const fullHeightTile = tile.slotHeight === containerHeight;
+	if ("space" === repeatY && !fullHeightTile) {
+		if (
+			containerHeight >= 2 * tile.slotHeight ||
+			("no-repeat" !== repeatX && !singleSpacedColumn) ||
+			tile.slotHeight > containerHeight ||
+			!exactSingleColumn ||
+			tile.graphicHeight !== tile.slotHeight ||
+			position.yOffset ||
+			!flexAlignments.includes(y)
+		) {
+			return null;
+		}
+	}
+	// Repeating a full-height tile at a percentage position adds no other rows.
+	// Offset or shorter tiles, and vertical round sizing, need a different projection.
+	if ("repeat" === repeatY || "round" === repeatY || ("space" === repeatY && fullHeightTile)) {
+		if (
+			"round" === repeatY ||
+			!fullHeightTile ||
+			position.yOffset ||
+			(!["start", "center", "end"].includes(y) &&
+				!/^[-+]?(?:\d+(?:\.\d+)?|\.\d+)%$/u.test(y) &&
+				0 !== finitePixelValue(y))
+		) {
+			return null;
+		}
+	}
 
 	const estimatedMobileWidth =
 		null !== widthPercent
@@ -404,7 +447,6 @@ export function captureWechatHrSvgBackground(
 	const slotGap = Math.max(0, tile.slotWidth - tile.graphicWidth);
 	const isSpacedTile = slotGap > tile.graphicWidth * 0.05;
 
-	const position = backgroundImagePosition(computed, 0);
 	const alignItems = mapPositionAxisToFlex(position.y, "y", "center");
 	const positionalJustify = mapPositionAxisToFlex(
 		position.x,
@@ -416,7 +458,7 @@ export function captureWechatHrSvgBackground(
 	let justifyContent: WechatHrSvgBackgroundCapture["justifyContent"];
 	let continuousTile = false;
 
-	if ("no-repeat" === repeatX) {
+	if ("no-repeat" === repeatX || singleSpacedColumn) {
 		tileCount = 1;
 		justifyContent = positionalJustify;
 	} else if ("space" === repeatX) {
@@ -472,7 +514,7 @@ function buildSafeSvgTileElement(
 	svgEl.setAttribute("xmlns", SVG_NAMESPACE);
 	svgEl.setAttribute(
 		"viewBox",
-		capture.svg.viewBox.map(formatSvgNumber).join(" "),
+		capture.svg.viewBox.map(formatSvgCoordinate).join(" "),
 	);
 	if (capture.svg.preserveAspectRatio) {
 		svgEl.setAttribute("preserveAspectRatio", capture.svg.preserveAspectRatio);
@@ -540,6 +582,7 @@ function buildProjectedSectionStyle(
 	retained.push(
 		"display:flex",
 		"flex-direction:row",
+		"direction:ltr",
 		"flex-wrap:nowrap",
 		`align-items:${capture.alignItems}`,
 		`justify-content:${capture.justifyContent}`,

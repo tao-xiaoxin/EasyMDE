@@ -82,14 +82,14 @@ describe('createBrowserWechatClipboard', () => {
       'height:auto'
     );
     const carrier = holder.querySelector('h1 > span[aria-hidden="true"]:first-child');
-    const carrierStyle = carrier?.getAttribute('style') ?? '';
+    const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
     const overlayImage = carrier?.querySelector('img');
     const overlayStyle = overlayImage?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('display:flex');
     expect(carrierStyle).toContain('justify-content:flex-start');
     expect(carrierStyle).toContain('align-items:center');
     expect(carrierStyle).toContain('height:40px');
-    expect(carrierStyle).toContain('margin-bottom:-40px');
+    expect(carrier?.getAttribute('style')).toContain('margin-bottom:0px');
     expect(carrierStyle).toContain('overflow:visible');
     expect(carrierStyle).not.toContain('line-height:0');
     expect(overlayImage?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);

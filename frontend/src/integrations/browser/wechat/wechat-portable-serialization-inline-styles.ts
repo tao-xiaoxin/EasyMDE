@@ -142,7 +142,29 @@ type InlineStylesAsyncWalkContext = InlineStylesSyncWalkContext &
 		conversion: WechatPngConversionContext | undefined;
 		signal: AbortSignal | undefined;
 		onAsyncBoundary: () => void;
+		sourceByClone: WeakMap<Element, Element>;
 	}>;
+
+function snapshotSourceByClone(source: Element, clone: Element): WeakMap<Element, Element> {
+	const sourceByClone = new WeakMap<Element, Element>();
+	const pending: Array<readonly [Element, Element]> = [[source, clone]];
+	while (pending.length) {
+		const pair = pending.pop();
+		if (!pair) break;
+		const [sourceParent, cloneParent] = pair;
+		let sourceChild = sourceParent.firstChild;
+		let cloneChild = cloneParent.firstChild;
+		while (sourceChild && cloneChild) {
+			if (sourceChild instanceof Element && cloneChild instanceof Element) {
+				sourceByClone.set(cloneChild, sourceChild);
+				pending.push([sourceChild, cloneChild]);
+			}
+			sourceChild = sourceChild.nextSibling;
+			cloneChild = cloneChild.nextSibling;
+		}
+	}
+	return sourceByClone;
+}
 
 function promotePortableSvgFilter(
 	source: Element,
@@ -398,14 +420,9 @@ async function inlineStylesNode(
 		);
 		if (raw) ctx.inlinePseudoPaintCaptures.push(raw);
 	}
-	const sourceChildren = source.childNodes;
-	const cloneChildren = clone.childNodes;
-	for (let index = 0; index < sourceChildren.length; index += 1) {
-		const child = sourceChildren.item(index);
-		const cloneChild = cloneChildren.item(index);
-		if (child && cloneChild) {
-			await inlineStylesNode(child, cloneChild, false, ctx);
-		}
+	for (const cloneChild of Array.from(clone.children)) {
+		const child = ctx.sourceByClone.get(cloneChild);
+		if (child) await inlineStylesNode(child, cloneChild, false, ctx);
 	}
 	if (SVG_NAMESPACE !== source.namespaceURI) {
 		await addPseudoElement(
@@ -494,6 +511,8 @@ export async function inlineStyles(
 		quoteFlowCollector: options.quoteFlowCollector,
 		runtime: runtimeStyleCache.runtime,
 		signal: options.signal,
+		// Freeze every pair before the first yield, including unvisited subtrees.
+		sourceByClone: snapshotSourceByClone(options.source, options.clone),
 		sourceRoot: options.sourceRoot ?? options.previewRoot,
 		taskGeometry: options.taskGeometry ?? null,
 		yieldToBrowser: sliceYield,

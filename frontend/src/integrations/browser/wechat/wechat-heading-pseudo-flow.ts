@@ -163,9 +163,14 @@ export function cssBoxShadowPaintIsVisible(value: string, fallbackColor = ''): b
       colorToken = token;
     }
     if (lengths.length < 2 || lengths.length > 4) return false;
-    const blur = lengths[2];
-    if (undefined !== blur && blur < 0) return false;
-    if (!lengths.some((length) => 0 !== length)) return false;
+    const offsetX = lengths[0] ?? 0;
+    const offsetY = lengths[1] ?? 0;
+    const blur = lengths[2] ?? 0;
+    const spread = lengths[3] ?? 0;
+    if (blur < 0) return false;
+    if (0 === offsetX && 0 === offsetY && 0 === blur) {
+      if (0 === spread || (!sawInset && spread < 0)) return false;
+    }
     const resolvedColor =
       null === colorToken || 'currentcolor' === colorToken.toLowerCase() ? fallbackColor.trim() : colorToken;
     return headingEmptyPseudoPaintColorIsVisible(resolvedColor);

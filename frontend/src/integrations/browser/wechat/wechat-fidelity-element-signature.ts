@@ -25,6 +25,7 @@ import { nestedOrdinaryListProjectionSignature } from "./wechat-nested-list-proj
 import { WechatPngConversionError } from "./wechat-png-conversion-policy";
 import { pseudoContent } from "./wechat-pseudo-content";
 import { inlineTextMarkerFreshnessSignature } from "./wechat-pseudo-elements";
+import { isZeroAreaOutOfFlowEmptyPseudo } from "./wechat-pseudo-transform";
 import { quotePseudoFlowFreshnessSignature } from "./wechat-quote-pseudo-flow";
 import {
 	COPY_STYLE_PROPERTIES,
@@ -174,6 +175,12 @@ export function preparedPseudoStyleAndMarginSignature(
 		pseudoBody += pseudoBody ? `;${property}=${value}` : `${property}=${value}`;
 	}
 	const signature = `${pseudoElement}:${pseudoBody}`;
+	const flatProjection = null !== emittedContent && isZeroAreaOutOfFlowEmptyPseudo(
+		exported,
+		emittedContent,
+		false,
+		() => runtime.getComputedStyle(element),
+	) ? ";zero-area" : "";
 	const semanticPseudoWidth =
 		!root && marginEligible
 			? semanticPseudoPercentageDimension("width", semanticComputed)
@@ -202,7 +209,7 @@ export function preparedPseudoStyleAndMarginSignature(
 	return {
 		childMargin,
 		rawContent,
-		style: `${signature}${semanticPseudoDimensions}${generatedHeadingVisibility}`,
+		style: `${signature}${semanticPseudoDimensions}${generatedHeadingVisibility}${flatProjection}`,
 	};
 }
 

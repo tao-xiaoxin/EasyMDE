@@ -539,12 +539,13 @@ export type PortableStyleDeclarationContext = Readonly<{
 const PORTABLE_ORDINARY_ROOT_PROPERTIES = COPY_STYLE_PROPERTIES;
 const PORTABLE_ORDINARY_ROOT_PSEUDO_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
-	["width", "height"],
+	["width", "height", "transform", "rotate"],
 );
 const PORTABLE_ORDINARY_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	ORDINARY_LAYOUT_PROPERTIES,
 );
+const PORTABLE_ORDINARY_PSEUDO_PROPERTIES = uniqueStyleProperties(PORTABLE_ORDINARY_PROPERTIES, ["rotate"]);
 const PORTABLE_ORDINARY_TASK_CHECKBOX_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	TASK_LIST_CHECKBOX_STYLE_PROPERTIES,
@@ -554,6 +555,7 @@ const PORTABLE_SPECIAL_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	SPECIAL_LAYOUT_PROPERTIES,
 );
+const PORTABLE_SPECIAL_PSEUDO_PROPERTIES = uniqueStyleProperties(PORTABLE_SPECIAL_PROPERTIES, ["rotate"]);
 const PORTABLE_SVG_SPECIAL_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	SVG_STYLE_PROPERTIES,
@@ -580,8 +582,8 @@ export function portableStyleProperties(
 	const specialLayout =
 		precomputed?.specialLayout ?? supportsSpecialLayout(source);
 	if (!taskCheckbox && !svg) {
-		if (specialLayout) return PORTABLE_SPECIAL_PROPERTIES;
-		if (!root) return PORTABLE_ORDINARY_PROPERTIES;
+		if (specialLayout) return pseudoElement ? PORTABLE_SPECIAL_PSEUDO_PROPERTIES : PORTABLE_SPECIAL_PROPERTIES;
+		if (!root) return pseudoElement ? PORTABLE_ORDINARY_PSEUDO_PROPERTIES : PORTABLE_ORDINARY_PROPERTIES;
 		return pseudoElement
 			? PORTABLE_ORDINARY_ROOT_PSEUDO_PROPERTIES
 			: PORTABLE_ORDINARY_ROOT_PROPERTIES;

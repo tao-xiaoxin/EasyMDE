@@ -20,7 +20,7 @@ describe('createBrowserWechatClipboard', () => {
     class ClipboardItemStub { constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {  }  }
     const preview = document.createElement('article');
     preview.setAttribute('data-easymde-preview-html-sink', '1');
-    preview.innerHTML = '<h1>Theme heading</h1>';
+    preview.innerHTML = '<h1 dir="rtl">Theme heading</h1>';
     Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Theme heading' });
     const imageUrl = new URL('/assets/images/fullstack-blue-h2.png', document.baseURI).href;
     const fetch = vi.fn(
@@ -36,6 +36,7 @@ describe('createBrowserWechatClipboard', () => {
         if ('H1' === element.tagName && !pseudoElement) {
           return declaration({
             display: 'block',
+            direction: 'rtl',
             position: 'relative',
             width: '100px',
             height: '40px',
@@ -62,13 +63,14 @@ describe('createBrowserWechatClipboard', () => {
     const holder = document.createElement('div');
     holder.innerHTML = await blobText(htmlBlob);
     const carrier = holder.querySelector('h1 > span[aria-hidden="true"]');
-    const carrierStyle = carrier?.getAttribute('style') ?? '';
+    const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
     const imageStyle = carrier?.querySelector('img')?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('display:flex');
+    expect(carrierStyle).toContain('direction:ltr');
     expect(carrierStyle).toContain('justify-content:center');
     expect(carrierStyle).toContain('align-items:center');
     expect(carrierStyle).toContain('height:40px');
-    expect(carrierStyle).toContain('margin-bottom:-40px');
+    expect(carrier?.getAttribute('style')).toContain('margin-bottom:0px');
     expect(carrierStyle).toContain('overflow:visible');
     expect(carrierStyle).not.toContain('line-height:0');
     expect(imageStyle).toContain('width:20px');
@@ -76,6 +78,7 @@ describe('createBrowserWechatClipboard', () => {
     expect(imageStyle).not.toContain('position:absolute');
     expect(imageStyle).not.toContain('z-index:');
     expect(imageStyle).not.toContain('transform:');
+    expect(holder.querySelector('h1')?.getAttribute('dir')).toBe('rtl');
     expect(fetch).toHaveBeenCalledOnce();
   });
 
@@ -126,13 +129,13 @@ describe('createBrowserWechatClipboard', () => {
     const holder = document.createElement('div');
     holder.innerHTML = await blobText(htmlBlob);
     const carrier = holder.querySelector('h3 > span[aria-hidden="true"]');
-    const carrierStyle = carrier?.getAttribute('style') ?? '';
+    const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
     const imageStyle = carrier?.querySelector('img')?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('display:flex');
     expect(carrierStyle).toContain('justify-content:center');
     expect(carrierStyle).toContain('align-items:center');
     expect(carrierStyle).toContain('height:40px');
-    expect(carrierStyle).toContain('margin-bottom:-40px');
+    expect(carrier?.getAttribute('style')).toContain('margin-bottom:0px');
     expect(imageStyle).toContain('width:30px');
     expect(imageStyle).toContain('height:30px');
     expect(imageStyle).not.toContain('position:absolute');
@@ -187,13 +190,13 @@ describe('createBrowserWechatClipboard', () => {
     const holder = document.createElement('div');
     holder.innerHTML = await blobText(htmlBlob);
     const carrier = holder.querySelector('h4 > span[aria-hidden="true"]');
-    const carrierStyle = carrier?.getAttribute('style') ?? '';
-    const slotStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
+    const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
+    const slotStyle = carrier?.firstElementChild?.firstElementChild?.getAttribute('style') ?? '';
     const imageStyle = carrier?.querySelector('img')?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('justify-content:center');
     expect(carrierStyle).toContain('align-items:flex-start');
     expect(carrierStyle).toContain('height:40px');
-    expect(carrierStyle).toContain('margin-bottom:-40px');
+    expect(carrier?.getAttribute('style')).toContain('margin-bottom:0px');
     expect(slotStyle).not.toContain('transform:');
     expect(imageStyle).not.toContain('position:absolute');
     expect(fetch).toHaveBeenCalledOnce();
@@ -259,10 +262,10 @@ describe('createBrowserWechatClipboard', () => {
     holder.innerHTML = await blobText(htmlBlob);
     const leftCarrier = holder.querySelector('h4 > span[aria-hidden="true"]');
     const topCarrier = holder.querySelector('h5 > span[aria-hidden="true"]');
-    const leftCarrierStyle = leftCarrier?.getAttribute('style') ?? '';
-    const leftSlotStyle = leftCarrier?.firstElementChild?.getAttribute('style') ?? '';
-    const topCarrierStyle = topCarrier?.getAttribute('style') ?? '';
-    const topSlotStyle = topCarrier?.firstElementChild?.getAttribute('style') ?? '';
+    const leftCarrierStyle = leftCarrier?.firstElementChild?.getAttribute('style') ?? '';
+    const leftSlotStyle = leftCarrier?.firstElementChild?.firstElementChild?.getAttribute('style') ?? '';
+    const topCarrierStyle = topCarrier?.firstElementChild?.getAttribute('style') ?? '';
+    const topSlotStyle = topCarrier?.firstElementChild?.firstElementChild?.getAttribute('style') ?? '';
     expect(leftCarrierStyle).toContain('justify-content:flex-start');
     expect(leftCarrierStyle).toContain('align-items:flex-start');
     expect(leftSlotStyle).toContain('margin-top:10px');
@@ -321,13 +324,13 @@ describe('createBrowserWechatClipboard', () => {
     const holder = document.createElement('div');
     holder.innerHTML = await blobText(htmlBlob);
     const carrier = holder.querySelector('h5 > span[aria-hidden="true"]');
-    const carrierStyle = carrier?.getAttribute('style') ?? '';
-    const slotStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
+    const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
+    const slotStyle = carrier?.firstElementChild?.firstElementChild?.getAttribute('style') ?? '';
     const imageStyle = carrier?.querySelector('img')?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('justify-content:flex-start');
     expect(carrierStyle).toContain('align-items:flex-start');
     expect(carrierStyle).toContain('height:40px');
-    expect(carrierStyle).toContain('margin-bottom:-40px');
+    expect(carrier?.getAttribute('style')).toContain('margin-bottom:0px');
     expect(slotStyle).toContain('margin-left:25%');
     expect(slotStyle).toContain('transform:translateX(-25%)');
     expect(slotStyle).toContain('margin-top:7.5px');
@@ -553,13 +556,13 @@ describe('createBrowserWechatClipboard', () => {
     const holder = document.createElement('div');
     holder.innerHTML = await blobText(htmlBlob);
     const carrier = holder.querySelector('h3 > span[aria-hidden="true"]');
-    const carrierStyle = carrier?.getAttribute('style') ?? '';
-    const slotStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
+    const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
+    const slotStyle = carrier?.firstElementChild?.firstElementChild?.getAttribute('style') ?? '';
     const imageStyle = carrier?.querySelector('img')?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('justify-content:flex-end');
     expect(carrierStyle).toContain('align-items:flex-end');
     expect(carrierStyle).toContain('height:40px');
-    expect(carrierStyle).toContain('margin-bottom:-40px');
+    expect(carrier?.getAttribute('style')).toContain('margin-bottom:0px');
     expect(slotStyle).toContain('margin-right:12px');
     expect(slotStyle).toContain('margin-bottom:6px');
     expect(slotStyle).not.toContain('margin-top:12px');
@@ -655,12 +658,12 @@ describe('createBrowserWechatClipboard', () => {
     const carrier = directChildren[0];
     const contentWrapper = directChildren[1];
     expect(carrier?.getAttribute('aria-hidden')).toBe('true');
-    const carrierStyle = carrier?.getAttribute('style') ?? '';
+    const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('display:flex');
     expect(carrierStyle).toContain('justify-content:center');
     expect(carrierStyle).toContain('align-items:center');
     expect(carrierStyle).toContain('height:91.2px');
-    expect(carrierStyle).toContain('margin-bottom:-91.2px');
+    expect(carrier?.getAttribute('style')).toContain('margin-bottom:0px');
     expect(carrierStyle).toContain('overflow:visible');
     expect(carrierStyle).not.toContain('line-height:0');
 
@@ -853,10 +856,11 @@ describe('createBrowserWechatClipboard', () => {
 
     const paddedCarrier = holder.querySelector('h2 > span[aria-hidden="true"]');
     const paddedCarrierStyle = paddedCarrier?.getAttribute('style') ?? '';
-    expect(paddedCarrierStyle).toContain('height:96px');
+    expect(paddedCarrier?.firstElementChild?.getAttribute('style')).toContain('height:96px');
+    expect(paddedCarrierStyle).toContain('height:12px');
     expect(paddedCarrierStyle).toContain('margin-top:-12px');
     expect(paddedCarrierStyle).toContain('margin-right:-20px');
-    expect(paddedCarrierStyle).toContain('margin-bottom:-84px');
+    expect(paddedCarrierStyle).toContain('margin-bottom:0px');
     expect(paddedCarrierStyle).toContain('margin-left:-16px');
     expect(paddedCarrier?.querySelector('img')?.getAttribute('style')).not.toContain('position:absolute');
 

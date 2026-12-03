@@ -314,7 +314,7 @@ export function resolveAxisSingleTileFlexAlign(
 	tileSlotSize: number,
 	positionAxis: string,
 	positionOffset: string | null,
-	isResponsiveAxis: boolean,
+	isResponsiveAxis: () => boolean,
 ): HrAxisFlexAlign | null {
 	if (
 		axis.contentSize <= 0 ||
@@ -347,43 +347,134 @@ export function resolveAxisSingleTileFlexAlign(
 		}
 		const pxFromStart = finitePixelValue(positionAxis);
 		if (null === pxFromStart) return null;
+		const responsive = isResponsiveAxis();
 		return matchPixelStartToFlexAlign(
 			pxFromStart,
 			startPos,
 			centerPos,
 			endPos,
 			true,
-			!isResponsiveAxis,
-			!isResponsiveAxis,
+			!responsive,
+			!responsive,
 		);
 	}
 
 	const offsetPx = finitePixelValue(positionOffset);
 	if (null === offsetPx) return null;
 	if ("start" === positionAxis) {
+		const responsive = isResponsiveAxis();
 		return matchPixelStartToFlexAlign(
 			offsetPx,
 			startPos,
 			centerPos,
 			endPos,
 			true,
-			!isResponsiveAxis,
-			!isResponsiveAxis,
+			!responsive,
+			!responsive,
 		);
 	}
 	if ("end" === positionAxis) {
+		const responsive = isResponsiveAxis();
 		const tileStart = axis.positioningSize - offsetPx - tileSlotSize;
 		return matchPixelStartToFlexAlign(
 			tileStart,
 			startPos,
 			centerPos,
 			endPos,
-			!isResponsiveAxis,
-			!isResponsiveAxis,
+			!responsive,
+			!responsive,
 			true,
 		);
 	}
 	return null;
+}
+
+function parseMobileWidthBound(
+	rawValue: string,
+	allowKeyword: "auto" | "none",
+): Readonly<{ px: number; isPercent: boolean; isKeyword: boolean }> | null {
+	const normalized = rawValue.trim().toLowerCase();
+	if (!normalized || allowKeyword === normalized) {
+		return {
+			px:
+				"auto" === allowKeyword
+					? MOBILE_ARTICLE_WIDTH_PX
+					: Number.POSITIVE_INFINITY,
+			isPercent: false,
+			isKeyword: true,
+		};
+	}
+	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(normalized);
+	if (pctMatch?.[1]) {
+		const pct = Number(pctMatch[1]);
+		if (Number.isFinite(pct) && pct >= 0) {
+			return {
+				px: (MOBILE_ARTICLE_WIDTH_PX * pct) / 100,
+				isPercent: true,
+				isKeyword: false,
+			};
+		}
+		return null;
+	}
+	const px = finitePixelValue(normalized);
+	return null !== px && px >= 0
+		? { px, isPercent: false, isKeyword: false }
+		: null;
+}
+
+/**
+ * Computes a conservative lower bound on the projected `<section>`'s horizontal
+ * content-box width inside a `MOBILE_ARTICLE_WIDTH_PX` (288px) destination
+ * column, accounting for `width`, `max-width`, `box-sizing`, and horizontal
+ * padding/border. Returns `null` if either width constraint cannot be proven
+ * (e.g. `calc()`, `vw`, or intrinsic sizing keywords).
+ */
+export function estimateMobileContentWidth(
+	computed: CSSStyleDeclaration,
+	semanticComputed: CSSStyleDeclaration | null,
+	boxes: HrBoxGeometry,
+): number | null {
+	const { boxSizing, horizontal } = boxes;
+	const horizontalEdges =
+		horizontal.paddingStart +
+		horizontal.paddingEnd +
+		horizontal.borderStart +
+		horizontal.borderEnd;
+	const rawWidth =
+		semanticComputed?.getPropertyValue("width").trim() ||
+		computed.getPropertyValue("width").trim();
+	const rawMaxWidth =
+		semanticComputed?.getPropertyValue("max-width").trim() ||
+		computed.getPropertyValue("max-width").trim();
+	const widthBound = parseMobileWidthBound(rawWidth, "auto");
+	const maxWidthBound = parseMobileWidthBound(rawMaxWidth, "none");
+	if (!widthBound || !maxWidthBound) return null;
+
+	if ("border-box" === boxSizing) {
+		const borderBox = Math.min(
+			MOBILE_ARTICLE_WIDTH_PX,
+			widthBound.px,
+			maxWidthBound.px,
+		);
+		return Math.max(0, borderBox - horizontalEdges);
+	}
+
+	const maxContentFromWidth = widthBound.isKeyword
+		? MOBILE_ARTICLE_WIDTH_PX - horizontalEdges
+		: widthBound.px;
+	const maxContentFromMaxWidth = maxWidthBound.isKeyword
+		? MOBILE_ARTICLE_WIDTH_PX - horizontalEdges
+		: maxWidthBound.isPercent
+			? maxWidthBound.px - horizontalEdges
+			: maxWidthBound.px;
+	return Math.max(
+		0,
+		Math.min(
+			maxContentFromWidth,
+			maxContentFromMaxWidth,
+			MOBILE_ARTICLE_WIDTH_PX - horizontalEdges,
+		),
+	);
 }
 
 function isSafeBound(

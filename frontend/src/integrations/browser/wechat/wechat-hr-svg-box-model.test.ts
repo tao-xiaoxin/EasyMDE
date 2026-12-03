@@ -742,4 +742,249 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 			}),
 		).toBeNull();
 	});
+
+	it("incorporates max-width into mobile content width estimation and skips fixed-box semantic reads for rejected repeat-x and keyword-aligned dividers", async () => {
+		const wideRedSvg = svgBgUrl(
+			'<svg xmlns="http://www.w3.org/2000/svg" width="150" height="18" viewBox="0 0 150 18"><rect width="150" height="18" fill="#ff0000"/></svg>',
+		);
+		const rejectedMaxWidthCases: ReadonlyArray<
+			readonly [string, Record<string, string>, number]
+		> = [
+			[
+				"border-box width:70% + max-width:30% + repeat-y + clip:content-box shrinks below 150px at 360px/288px",
+				{
+					width: "70%",
+					"max-width": "30%",
+					"box-sizing": "border-box",
+					height: "36px",
+					"padding-top": "9px",
+					"padding-right": "10px",
+					"padding-bottom": "9px",
+					"padding-left": "10px",
+					"border-top-width": "0px",
+					"border-right-width": "0px",
+					"border-bottom-width": "0px",
+					"border-left-width": "0px",
+					"background-origin": "padding-box",
+					"background-clip": "content-box",
+					"background-image": wideRedSvg,
+					"background-size": "150px 18px",
+					"background-repeat": "repeat-y",
+					"background-position": "50% 9px",
+				},
+				180,
+			],
+			[
+				"vertical-only padding with max-width:30% still enforces mobile content width for single tile",
+				{
+					width: "70%",
+					"max-width": "30%",
+					"box-sizing": "border-box",
+					height: "36px",
+					"padding-top": "9px",
+					"padding-right": "0px",
+					"padding-bottom": "9px",
+					"padding-left": "0px",
+					"background-origin": "padding-box",
+					"background-clip": "content-box",
+					"background-image": wideRedSvg,
+					"background-size": "150px 18px",
+					"background-repeat": "repeat-y",
+					"background-position": "50% 9px",
+				},
+				180,
+			],
+			[
+				"content-box width:200px + max-width:30% shrinks below 150px at 288px",
+				{
+					width: "200px",
+					"max-width": "30%",
+					"box-sizing": "content-box",
+					height: "18px",
+					"padding-top": "9px",
+					"padding-right": "10px",
+					"padding-bottom": "9px",
+					"padding-left": "10px",
+					"background-origin": "padding-box",
+					"background-clip": "content-box",
+					"background-image": wideRedSvg,
+					"background-size": "150px 18px",
+					"background-repeat": "no-repeat",
+					"background-position": "50% 9px",
+				},
+				200,
+			],
+			[
+				"unprovable calc() max-width falls back to ordinary <hr>",
+				{
+					width: "70%",
+					"max-width": "calc(50% - 10px)",
+					"box-sizing": "border-box",
+					height: "36px",
+					"padding-top": "9px",
+					"padding-right": "10px",
+					"padding-bottom": "9px",
+					"padding-left": "10px",
+					"background-origin": "padding-box",
+					"background-clip": "content-box",
+					"background-image": wideRedSvg,
+					"background-size": "150px 18px",
+					"background-repeat": "no-repeat",
+					"background-position": "50% 9px",
+				},
+				290,
+			],
+		];
+
+		for (const [_label, styles, rectWidth] of rejectedMaxWidthCases) {
+			const { preview, resolver } = buildPreviewWithHr(styles, {
+				hrRectWidth: rectWidth,
+				hrRectHeight: 36,
+				previewRectWidth: 600,
+			});
+			const runtime = mockStyleRuntime(resolver);
+			const asyncPayload = await serializeClipboardPayload(
+				preview,
+				runtime,
+				new Map(),
+			);
+			const syncPayload = serializeClipboardPayloadSynchronously(
+				preview,
+				runtime,
+			);
+			expect(syncPayload).toEqual(asyncPayload);
+			const holder = document.createElement("div");
+			holder.innerHTML = asyncPayload.html;
+			expect(holder.querySelector("svg")).toBeNull();
+			expect(holder.querySelector("hr")).not.toBeNull();
+		}
+
+		// Positive control: border-box width:70% + max-width:170px + padding:9px 10px
+		// guarantees 170 - 20 = 150px content width at 288px, fitting a 150px tile.
+		const { preview, resolver } = buildPreviewWithHr(
+			{
+				width: "70%",
+				"max-width": "170px",
+				"box-sizing": "border-box",
+				height: "36px",
+				"padding-top": "9px",
+				"padding-right": "10px",
+				"padding-bottom": "9px",
+				"padding-left": "10px",
+				"border-top-width": "0px",
+				"border-right-width": "0px",
+				"border-bottom-width": "0px",
+				"border-left-width": "0px",
+				"background-origin": "padding-box",
+				"background-clip": "content-box",
+				"background-image": wideRedSvg,
+				"background-size": "150px 18px",
+				"background-repeat": "repeat-y",
+				"background-position": "50% 9px",
+			},
+			{ hrRectWidth: 170, hrRectHeight: 36, previewRectWidth: 600 },
+		);
+		const runtime = mockStyleRuntime(resolver);
+		const positivePayload = await serializeClipboardPayload(
+			preview,
+			runtime,
+			new Map(),
+		);
+		expect(serializeClipboardPayloadSynchronously(preview, runtime)).toEqual(
+			positivePayload,
+		);
+		const positiveHolder = document.createElement("div");
+		positiveHolder.innerHTML = positivePayload.html;
+		expect(positiveHolder.querySelectorAll("svg")).toHaveLength(1);
+		expect(positiveHolder.querySelector("hr")).toBeNull();
+
+		// Read-budget verification: padded repeat-x rejects before reading height or
+		// min/max bounds, and fixed-width keyword-aligned dividers skip height/min.
+		const svgFixture = {
+			viewBox: [0, 0, 18, 18] as const,
+			intrinsicWidth: 18,
+			intrinsicHeight: 18,
+			preserveAspectRatio: null,
+			rootAttributes: [] as const,
+			children: [] as const,
+		};
+		const trackReads = (props: Record<string, string>) => {
+			const reads: string[] = [];
+			const raw = declaration(props);
+			const tracked = {
+				getPropertyValue(name: string) {
+					reads.push(name);
+					return raw.getPropertyValue(name);
+				},
+			} as CSSStyleDeclaration;
+			return { raw, tracked, reads };
+		};
+
+		const repeatX = trackReads({
+			width: "200px",
+			"box-sizing": "border-box",
+			height: "36px",
+			"padding-top": "9px",
+			"padding-right": "10px",
+			"padding-bottom": "9px",
+			"padding-left": "10px",
+			"max-width": "none",
+			"min-width": "auto",
+			"max-height": "none",
+			"min-height": "auto",
+			"background-origin": "padding-box",
+			"background-clip": "border-box",
+			"background-size": "18px 18px",
+			"background-repeat": "repeat-x",
+			"background-position": "50% 9px",
+		});
+		expect(
+			planWechatHrSvgLayout({
+				computed: repeatX.raw,
+				semanticComputed: repeatX.tracked,
+				svg: svgFixture,
+				hrRectWidth: 200,
+				hrRectHeight: 36,
+				previewRectWidth: 600,
+			}),
+		).toBeNull();
+		expect(repeatX.reads).not.toContain("height");
+		expect(repeatX.reads).not.toContain("min-width");
+		expect(repeatX.reads).not.toContain("max-width");
+		expect(repeatX.reads).not.toContain("min-height");
+		expect(repeatX.reads).not.toContain("max-height");
+
+		const fixedCentered = trackReads({
+			width: "200px",
+			"box-sizing": "border-box",
+			height: "36px",
+			"padding-top": "9px",
+			"padding-right": "10px",
+			"padding-bottom": "9px",
+			"padding-left": "10px",
+			"max-width": "none",
+			"min-width": "auto",
+			"max-height": "none",
+			"min-height": "auto",
+			"background-origin": "padding-box",
+			"background-clip": "border-box",
+			"background-size": "18px 18px",
+			"background-repeat": "no-repeat",
+			"background-position": "50% 9px",
+		});
+		expect(
+			planWechatHrSvgLayout({
+				computed: fixedCentered.raw,
+				semanticComputed: fixedCentered.tracked,
+				svg: svgFixture,
+				hrRectWidth: 200,
+				hrRectHeight: 36,
+				previewRectWidth: 600,
+			}),
+		).not.toBeNull();
+		expect(fixedCentered.reads).not.toContain("height");
+		expect(fixedCentered.reads).not.toContain("min-width");
+		expect(fixedCentered.reads).not.toContain("min-height");
+		expect(fixedCentered.reads).not.toContain("max-height");
+	});
 });

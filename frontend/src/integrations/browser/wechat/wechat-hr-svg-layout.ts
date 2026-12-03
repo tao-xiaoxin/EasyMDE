@@ -32,6 +32,20 @@ export type HrVerticalBoxes = Readonly<{
 	contentHeight: number;
 	positioningHeight: number;
 	paintingHeight: number;
+	originTopInset: number;
+	originBottomInset: number;
+	clipTopInset: number;
+	clipBottomInset: number;
+}>;
+
+export type HrHorizontalBoxes = Readonly<{
+	contentWidth: number;
+	positioningWidth: number;
+	paintingWidth: number;
+	originLeftInset: number;
+	originRightInset: number;
+	clipLeftInset: number;
+	clipRightInset: number;
 }>;
 
 export type HrTileGeometry = Readonly<{
@@ -137,10 +151,19 @@ function parseOptionalBorderWidthPx(
 	);
 }
 
-export function resolveHrVerticalBoxes(
+function boxAxisInset(
+	box: BackgroundBox,
+	padding: number,
+	border: number,
+): number {
+	if ("content-box" === box) return 0;
+	if ("padding-box" === box) return padding;
+	return padding + border;
+}
+
+function parseHrBoxSizing(
 	computed: CSSStyleDeclaration,
-	rectHeight: number | null,
-): HrVerticalBoxes | null {
+): "content-box" | "border-box" | null {
 	const rawBoxSizing = computed
 		.getPropertyValue("box-sizing")
 		.trim()
@@ -152,35 +175,127 @@ export function resolveHrVerticalBoxes(
 	) {
 		return null;
 	}
-	const boxSizing = rawBoxSizing || "content-box";
+	return rawBoxSizing === "border-box" ? "border-box" : "content-box";
+}
 
-	const origin = parseBackgroundBox(
-		computed,
-		"background-origin",
-		"padding-box",
-	);
+type HrAxisBoxContext = Readonly<{
+	boxSizing: "content-box" | "border-box";
+	originStartInset: number;
+	originEndInset: number;
+	clipStartInset: number;
+	clipEndInset: number;
+	totalEdges: number;
+}>;
+
+function resolveHrAxisBoxContext(
+	computed: CSSStyleDeclaration,
+	startSide: "top" | "left",
+	endSide: "bottom" | "right",
+): HrAxisBoxContext | null {
+	const boxSizing = parseHrBoxSizing(computed);
+	if (!boxSizing) return null;
+	const origin = parseBackgroundBox(computed, "background-origin", "padding-box");
 	const clip = parseBackgroundBox(computed, "background-clip", "border-box");
 	if (!origin || !clip) return null;
-
-	const paddingTop = parseOptionalNonNegativePx(
-		computed.getPropertyValue("padding-top"),
+	const paddingStart = parseOptionalNonNegativePx(
+		computed.getPropertyValue(`padding-${startSide}`),
 	);
-	const paddingBottom = parseOptionalNonNegativePx(
-		computed.getPropertyValue("padding-bottom"),
+	const paddingEnd = parseOptionalNonNegativePx(
+		computed.getPropertyValue(`padding-${endSide}`),
 	);
-	const borderTop = parseOptionalBorderWidthPx(computed, "top");
-	const borderBottom = parseOptionalBorderWidthPx(computed, "bottom");
+	const borderStart = parseOptionalBorderWidthPx(computed, startSide);
+	const borderEnd = parseOptionalBorderWidthPx(computed, endSide);
 	if (
-		null === paddingTop ||
-		null === paddingBottom ||
-		null === borderTop ||
-		null === borderBottom
+		null === paddingStart ||
+		null === paddingEnd ||
+		null === borderStart ||
+		null === borderEnd
 	) {
 		return null;
 	}
+	return {
+		boxSizing,
+		originStartInset: boxAxisInset(origin, paddingStart, borderStart),
+		originEndInset: boxAxisInset(origin, paddingEnd, borderEnd),
+		clipStartInset: boxAxisInset(clip, paddingStart, borderStart),
+		clipEndInset: boxAxisInset(clip, paddingEnd, borderEnd),
+		totalEdges: paddingStart + paddingEnd + borderStart + borderEnd,
+	};
+}
 
-	const verticalPadding = paddingTop + paddingBottom;
-	const verticalBorder = borderTop + borderBottom;
+function resolveAxisBoxMetrics(context: HrAxisBoxContext, contentSize: number) {
+	const positioningSize =
+		contentSize + context.originStartInset + context.originEndInset;
+	const paintingSize =
+		contentSize + context.clipStartInset + context.clipEndInset;
+	if (
+		!Number.isFinite(positioningSize) ||
+		!Number.isFinite(paintingSize) ||
+		positioningSize <= 0 ||
+		paintingSize <= 0
+	) {
+		return null;
+	}
+	return {
+		contentSize,
+		positioningSize,
+		paintingSize,
+		originStartInset: context.originStartInset,
+		originEndInset: context.originEndInset,
+		clipStartInset: context.clipStartInset,
+		clipEndInset: context.clipEndInset,
+	};
+}
+
+export function resolveHrHorizontalBoxes(
+	computed: CSSStyleDeclaration,
+	hrRectWidth: number | null,
+	widthPercent: number | null,
+	previewBaseWidth: number,
+): HrHorizontalBoxes | null {
+	const context = resolveHrAxisBoxContext(computed, "left", "right");
+	if (!context) return null;
+
+	const computedWidthPx = finitePixelValue(computed.getPropertyValue("width"));
+	let contentWidth: number;
+	if (null !== hrRectWidth && Number.isFinite(hrRectWidth) && hrRectWidth > 0) {
+		contentWidth = Math.max(0, hrRectWidth - context.totalEdges);
+	} else if (null !== computedWidthPx && computedWidthPx > 0) {
+		contentWidth =
+			"border-box" === context.boxSizing
+				? Math.max(0, computedWidthPx - context.totalEdges)
+				: computedWidthPx;
+	} else {
+		const fallbackWidth =
+			null !== widthPercent
+				? (previewBaseWidth * widthPercent) / 100
+				: previewBaseWidth;
+		contentWidth =
+			"content-box" === context.boxSizing && null !== widthPercent
+				? fallbackWidth
+				: Math.max(0, fallbackWidth - context.totalEdges);
+	}
+
+	const axis = resolveAxisBoxMetrics(context, contentWidth);
+	if (!axis) return null;
+	return {
+		contentWidth: axis.contentSize,
+		positioningWidth: axis.positioningSize,
+		paintingWidth: axis.paintingSize,
+		originLeftInset: axis.originStartInset,
+		originRightInset: axis.originEndInset,
+		clipLeftInset: axis.clipStartInset,
+		clipRightInset: axis.clipEndInset,
+	};
+}
+
+export function resolveHrVerticalBoxes(
+	computed: CSSStyleDeclaration,
+	rectHeight: number | null,
+): HrVerticalBoxes | null {
+	const context = resolveHrAxisBoxContext(computed, "top", "bottom");
+	if (!context) return null;
+
 	const rawHeight = computed.getPropertyValue("height").trim();
 	const computedHeightPx = finitePixelValue(rawHeight);
 	if (
@@ -192,45 +307,28 @@ export function resolveHrVerticalBoxes(
 	}
 
 	let contentHeight: number;
-	let paddingBoxHeight: number;
-	let borderBoxHeight: number;
-
 	if (null !== computedHeightPx && computedHeightPx >= 0) {
-		if ("border-box" === boxSizing) {
-			borderBoxHeight = computedHeightPx;
-			paddingBoxHeight = Math.max(0, borderBoxHeight - verticalBorder);
-			contentHeight = Math.max(0, paddingBoxHeight - verticalPadding);
-		} else {
-			contentHeight = computedHeightPx;
-			paddingBoxHeight = contentHeight + verticalPadding;
-			borderBoxHeight = paddingBoxHeight + verticalBorder;
-		}
+		contentHeight =
+			"border-box" === context.boxSizing
+				? Math.max(0, computedHeightPx - context.totalEdges)
+				: computedHeightPx;
 	} else if (null !== rectHeight && rectHeight > 0) {
-		borderBoxHeight = rectHeight;
-		paddingBoxHeight = Math.max(0, borderBoxHeight - verticalBorder);
-		contentHeight = Math.max(0, paddingBoxHeight - verticalPadding);
+		contentHeight = Math.max(0, rectHeight - context.totalEdges);
 	} else {
 		return null;
 	}
 
-	const selectBoxHeight = (box: BackgroundBox): number => {
-		if ("content-box" === box) return contentHeight;
-		if ("padding-box" === box) return paddingBoxHeight;
-		return borderBoxHeight;
+	const axis = resolveAxisBoxMetrics(context, contentHeight);
+	if (!axis) return null;
+	return {
+		contentHeight: axis.contentSize,
+		positioningHeight: axis.positioningSize,
+		paintingHeight: axis.paintingSize,
+		originTopInset: axis.originStartInset,
+		originBottomInset: axis.originEndInset,
+		clipTopInset: axis.clipStartInset,
+		clipBottomInset: axis.clipEndInset,
 	};
-
-	const positioningHeight = selectBoxHeight(origin);
-	const paintingHeight = selectBoxHeight(clip);
-	if (
-		!Number.isFinite(positioningHeight) ||
-		!Number.isFinite(paintingHeight) ||
-		positioningHeight <= 0 ||
-		paintingHeight <= 0
-	) {
-		return null;
-	}
-
-	return { contentHeight, positioningHeight, paintingHeight };
 }
 
 function isSafeBound(
@@ -490,6 +588,28 @@ export function mobileTileCap(
 	);
 }
 
+function singleTileOriginAlignsWithContentBox(
+	originStartInset: number,
+	originEndInset: number,
+	positionAxis: string,
+	hasOffset: boolean,
+): boolean {
+	if (
+		originStartInset <= TILE_DIMENSION_EPSILON_PX &&
+		originEndInset <= TILE_DIMENSION_EPSILON_PX
+	) {
+		return true;
+	}
+	if (hasOffset || !FLEX_ALIGNMENTS.has(positionAxis)) return false;
+	if ("start" === positionAxis) {
+		return originStartInset <= TILE_DIMENSION_EPSILON_PX;
+	}
+	if ("end" === positionAxis) {
+		return originEndInset <= TILE_DIMENSION_EPSILON_PX;
+	}
+	return Math.abs(originStartInset - originEndInset) <= TILE_DIMENSION_EPSILON_PX;
+}
+
 export function admitsSingleRowVerticalRepeat(
 	params: Readonly<{
 		repeatX: BackgroundRepeatAxis;
@@ -519,6 +639,26 @@ export function admitsSingleRowVerticalRepeat(
 		intrinsicLetterbox,
 	} = params;
 
+	const positioningExceedsContent =
+		verticalBoxes.originTopInset > TILE_DIMENSION_EPSILON_PX ||
+		verticalBoxes.originBottomInset > TILE_DIMENSION_EPSILON_PX;
+	const paintingExceedsContent =
+		verticalBoxes.clipTopInset > TILE_DIMENSION_EPSILON_PX ||
+		verticalBoxes.clipBottomInset > TILE_DIMENSION_EPSILON_PX;
+	const fitsInContentHeight =
+		verticalBoxes.contentHeight > 0 &&
+		tile.slotHeight <= verticalBoxes.contentHeight + TILE_DIMENSION_EPSILON_PX;
+	const verticalOriginAligned = singleTileOriginAlignsWithContentBox(
+		verticalBoxes.originTopInset,
+		verticalBoxes.originBottomInset,
+		positionY,
+		hasYOffset,
+	);
+
+	if (positioningExceedsContent && (!fitsInContentHeight || !verticalOriginAligned)) {
+		return false;
+	}
+
 	if ("no-repeat" === repeatY) return true;
 	if ("round" === repeatY) return false;
 
@@ -526,9 +666,13 @@ export function admitsSingleRowVerticalRepeat(
 		containerHeight,
 		verticalBoxes.paintingHeight,
 	);
-	const fullHeightTile =
-		Math.abs(tile.slotHeight - containerHeight) <= TILE_DIMENSION_EPSILON_PX &&
-		verticalRepeatHeight - tile.slotHeight <= TILE_DIMENSION_EPSILON_PX;
+	const fullHeightTile = paintingExceedsContent
+		? Math.abs(tile.slotHeight - containerHeight) <= TILE_DIMENSION_EPSILON_PX &&
+			verticalRepeatHeight - tile.slotHeight <= TILE_DIMENSION_EPSILON_PX
+		: Math.abs(tile.slotHeight - verticalBoxes.contentHeight) <=
+				TILE_DIMENSION_EPSILON_PX &&
+			verticalBoxes.paintingHeight - tile.slotHeight <=
+				TILE_DIMENSION_EPSILON_PX;
 
 	if ("space" === repeatY && !fullHeightTile) {
 		// With space, fewer than two fitting tiles use a single positioned image.
@@ -676,7 +820,6 @@ export function planWechatHrSvgLayout(
 	const semanticWidthPx = semanticComputed
 		? finitePixelValue(semanticComputed.getPropertyValue("width"))
 		: null;
-	const computedWidthPx = finitePixelValue(computed.getPropertyValue("width"));
 	const previewBaseWidth =
 		null !== previewRectWidth &&
 		Number.isFinite(previewRectWidth) &&
@@ -684,24 +827,18 @@ export function planWechatHrSvgLayout(
 			? previewRectWidth
 			: DESKTOP_FALLBACK_WIDTH_PX;
 
-	const containerWidth =
-		null !== hrRectWidth && Number.isFinite(hrRectWidth) && hrRectWidth > 0
-			? hrRectWidth
-			: null !== computedWidthPx && computedWidthPx > 0
-				? computedWidthPx
-				: null !== widthPercent
-					? (previewBaseWidth * widthPercent) / 100
-					: previewBaseWidth;
+	const horizontalBoxes = resolveHrHorizontalBoxes(
+		computed,
+		hrRectWidth,
+		widthPercent,
+		previewBaseWidth,
+	);
+	if (!horizontalBoxes) return null;
+	const containerWidth = horizontalBoxes.positioningWidth;
 
 	const verticalBoxes = resolveHrVerticalBoxes(computed, hrRectHeight);
 	if (!verticalBoxes) return null;
 	const containerHeight = verticalBoxes.positioningHeight;
-	if (
-		verticalBoxes.positioningHeight >
-		verticalBoxes.contentHeight + TILE_DIMENSION_EPSILON_PX
-	) {
-		return null;
-	}
 
 	const repeat = parseBackgroundRepeat(computed);
 	if (!repeat) return null;
@@ -733,6 +870,12 @@ export function planWechatHrSvgLayout(
 	const position = backgroundImagePosition(computed, 0);
 	const positionX = backgroundPositionAxis(position.x, "x");
 	const positionY = backgroundPositionAxis(position.y, "y");
+	const horizontalPositioningExceedsContent =
+		horizontalBoxes.originLeftInset > TILE_DIMENSION_EPSILON_PX ||
+		horizontalBoxes.originRightInset > TILE_DIMENSION_EPSILON_PX;
+	const horizontalPaintingExceedsContent =
+		horizontalBoxes.clipLeftInset > TILE_DIMENSION_EPSILON_PX ||
+		horizontalBoxes.clipRightInset > TILE_DIMENSION_EPSILON_PX;
 	const horizontalPadding =
 		Math.abs(tile.slotWidth - tile.graphicWidth) > TILE_DIMENSION_EPSILON_PX;
 	const verticalPadding =
@@ -749,6 +892,22 @@ export function planWechatHrSvgLayout(
 				)
 			: 0;
 	const singleSpacedColumn = 1 === spacedColumnCount;
+	const singleTileOnX = "no-repeat" === repeatX || singleSpacedColumn;
+	if (horizontalPositioningExceedsContent || horizontalPaintingExceedsContent) {
+		if (
+			!singleTileOnX ||
+			horizontalBoxes.contentWidth <= 0 ||
+			tile.slotWidth > horizontalBoxes.contentWidth + TILE_DIMENSION_EPSILON_PX ||
+			!singleTileOriginAlignsWithContentBox(
+				horizontalBoxes.originLeftInset,
+				horizontalBoxes.originRightInset,
+				positionX,
+				Boolean(position.xOffset),
+			)
+		) {
+			return null;
+		}
+	}
 	const exactSingleColumn =
 		tile.slotWidth - containerWidth <= TILE_DIMENSION_EPSILON_PX &&
 		(!horizontalPadding || intrinsicLetterbox) &&

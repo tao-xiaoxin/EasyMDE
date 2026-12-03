@@ -648,6 +648,142 @@ describe("wechat-hr-svg edge cases and regressions", () => {
 			expect(declaredStyleValue(dividerEl, "overflow")).toBe("hidden");
 		});
 
+		it("preserves a centered no-repeat SVG on a symmetrically padded content-box <hr> under default padding-box origin, while rejecting asymmetric, clipped, or multi-row padded cases", async () => {
+			// Exact Review #1 regression: width:70%; height:18px; padding:9px 10px;
+			// box-sizing:content-box; background-size:18px 18px; center no-repeat;
+			// default background-origin:padding-box / background-clip:border-box.
+			for (const [previewWidth, hrRectWidth] of [
+				[600, 440],
+				[360, 272],
+			] as const) {
+				const { preview, resolver } = buildPreviewWithHr(
+					{
+						display: "block",
+						position: "static",
+						float: "none",
+						width: "70%",
+						"min-width": "auto",
+						"max-width": "none",
+						height: "18px",
+						"min-height": "auto",
+						"max-height": "none",
+						"padding-top": "9px",
+						"padding-right": "10px",
+						"padding-bottom": "9px",
+						"padding-left": "10px",
+						"box-sizing": "content-box",
+						"background-origin": "padding-box",
+						"background-clip": "border-box",
+						"background-image": squareSvg,
+						"background-size": "18px 18px",
+						"background-repeat": "no-repeat",
+						"background-position": "50% 50%",
+					},
+					{ hrRectWidth, hrRectHeight: 36, previewRectWidth: previewWidth },
+				);
+				const runtime = mockStyleRuntime(resolver);
+				const asyncPayload = await serializeClipboardPayload(
+					preview,
+					runtime,
+					new Map(),
+				);
+				const syncPayload = serializeClipboardPayloadSynchronously(
+					preview,
+					runtime,
+				);
+				expect(syncPayload).toEqual(asyncPayload);
+
+				const holder = document.createElement("div");
+				holder.innerHTML = asyncPayload.html;
+				expect(holder.querySelector("hr")).toBeNull();
+				const divider = holder.querySelector("section > section");
+				expect(divider).not.toBeNull();
+				expect(divider?.querySelectorAll("svg")).toHaveLength(1);
+				expect(divider?.querySelector("svg")?.getAttribute("width")).toBe("18");
+				expect(divider?.querySelector("svg")?.getAttribute("height")).toBe(
+					"18",
+				);
+				expect(declaredStyleValue(divider as Element, "box-sizing")).toBe(
+					"content-box",
+				);
+				expect(declaredStyleValue(divider as Element, "height")).toBe("18px");
+				expect(declaredStyleValue(divider as Element, "align-items")).toBe(
+					"center",
+				);
+				expect(declaredStyleValue(divider as Element, "justify-content")).toBe(
+					"center",
+				);
+			}
+
+			// Reject padded cases whose background cannot be faithfully projected
+			// into the flex content box: asymmetric vertical padding, oversized tile,
+			// top-aligned into top padding, vertical repeat into padding, or
+			// horizontal repeat into horizontal padding.
+			const rejectedOverrides: ReadonlyArray<
+				readonly [string, Record<string, string>]
+			> = [
+				[
+					"asymmetric vertical padding",
+					{ "padding-top": "4px", "padding-bottom": "14px" },
+				],
+				[
+					"asymmetric horizontal padding",
+					{ "padding-left": "4px", "padding-right": "16px" },
+				],
+				["tile taller than content height", { "background-size": "24px 24px" }],
+				["top-aligned into top padding", { "background-position": "50% 0%" }],
+				[
+					"left-aligned into left padding",
+					{ "background-position": "0% 50%" },
+				],
+				[
+					"vertical repeat into padding",
+					{ "background-repeat": "no-repeat repeat" },
+				],
+				[
+					"horizontal repeat into padding",
+					{ "background-repeat": "repeat-x" },
+				],
+			];
+			for (const [_label, override] of rejectedOverrides) {
+				const { preview, resolver } = buildPreviewWithHr(
+					{
+						display: "block",
+						position: "static",
+						float: "none",
+						width: "70%",
+						"min-width": "auto",
+						"max-width": "none",
+						height: "18px",
+						"min-height": "auto",
+						"max-height": "none",
+						"padding-top": "9px",
+						"padding-right": "10px",
+						"padding-bottom": "9px",
+						"padding-left": "10px",
+						"box-sizing": "content-box",
+						"background-origin": "padding-box",
+						"background-clip": "border-box",
+						"background-image": squareSvg,
+						"background-size": "18px 18px",
+						"background-repeat": "no-repeat",
+						"background-position": "50% 50%",
+						...override,
+					},
+					{ hrRectWidth: 440, hrRectHeight: 36, previewRectWidth: 600 },
+				);
+				const payload = await serializeClipboardPayload(
+					preview,
+					mockStyleRuntime(resolver),
+					new Map(),
+				);
+				const holder = document.createElement("div");
+				holder.innerHTML = payload.html;
+				expect(holder.querySelector("svg")).toBeNull();
+				expect(holder.querySelector("hr")).not.toBeNull();
+			}
+		});
+
 		it("applies symmetric epsilon tolerance for vertical space height checks and rejects vertical round repeat", () => {
 			const baseParams = {
 				repeatX: "no-repeat" as const,
@@ -657,6 +793,10 @@ describe("wechat-hr-svg edge cases and regressions", () => {
 					contentHeight: 18,
 					positioningHeight: 18,
 					paintingHeight: 19,
+					originTopInset: 0,
+					originBottomInset: 0,
+					clipTopInset: 0.5,
+					clipBottomInset: 0.5,
 				},
 				tile: {
 					slotWidth: 18,
@@ -691,6 +831,10 @@ describe("wechat-hr-svg edge cases and regressions", () => {
 						contentHeight: 18,
 						positioningHeight: 18,
 						paintingHeight: 18,
+						originTopInset: 0,
+						originBottomInset: 0,
+						clipTopInset: 0,
+						clipBottomInset: 0,
 					},
 					tile: {
 						...baseParams.tile,

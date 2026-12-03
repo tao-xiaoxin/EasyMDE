@@ -6,6 +6,7 @@ import { splitCssList } from "./wechat-css-list";
 import {
 	axisHasExtendedOrClippedBox,
 	axisPaintingExceedsContent,
+	estimateMobileContentWidth,
 	FLEX_ALIGNMENTS,
 	type HrAxisBoxes,
 	type HrAxisFlexAlign,
@@ -332,7 +333,7 @@ export function admitsSingleRowVerticalRepeat(
 					tile.slotHeight,
 					positionY,
 					positionYOffset ?? (hasYOffset ? "" : null),
-					false,
+					() => false,
 				)
 		: null;
 	if (verticalExtended && null === resolvedVerticalAlign) {
@@ -530,7 +531,7 @@ export function planWechatHrSvgLayout(
 		previewBaseWidth,
 	);
 	if (!boxes) return null;
-	const { boxSizing, horizontal, vertical } = boxes;
+	const { horizontal, vertical } = boxes;
 	const containerWidth = horizontal.positioningSize;
 	const containerHeight = vertical.positioningSize;
 
@@ -596,43 +597,36 @@ export function planWechatHrSvgLayout(
 	const singleSpacedColumn = 1 === spacedColumnCount;
 	const singleTileOnX = "no-repeat" === repeatX || singleSpacedColumn;
 
+	if (horizontalExtendedOrClipped && !singleTileOnX) {
+		return null;
+	}
+	if (
+		(horizontalExtendedOrClipped || verticalExtendedOrClipped) &&
+		singleTileOnX
+	) {
+		const estimatedMobileContentWidth = estimateMobileContentWidth(
+			computed,
+			semanticComputed,
+			boxes,
+		);
+		if (
+			null === estimatedMobileContentWidth ||
+			tile.slotWidth > estimatedMobileContentWidth + TILE_DIMENSION_EPSILON_PX
+		) {
+			return null;
+		}
+	}
 	const horizontalSingleTileAlign = horizontalExtendedOrClipped
 		? resolveAxisSingleTileFlexAlign(
 				horizontal,
 				tile.slotWidth,
 				positionX,
 				position.xOffset,
-				!isGuaranteedFixedBox(),
+				() => !isGuaranteedFixedBox(),
 			)
 		: null;
-	if (horizontalExtendedOrClipped) {
-		const horizontalEdges =
-			horizontal.paddingStart +
-			horizontal.paddingEnd +
-			horizontal.borderStart +
-			horizontal.borderEnd;
-		// Fixed-pixel `content-box` dividers serialize to `border-box` with
-		// `max-width: 100%`, and percentage `content-box` dividers can also be
-		// bounded to the 288px mobile column; clamp content width accordingly.
-		const estimatedMobileContentWidth =
-			"content-box" === boxSizing &&
-			(null !== widthPercent ||
-				(null !== semanticWidthPx && semanticWidthPx >= 0))
-				? Math.max(
-						0,
-						Math.min(
-							estimatedMobileWidth,
-							MOBILE_ARTICLE_WIDTH_PX - horizontalEdges,
-						),
-					)
-				: Math.max(0, estimatedMobileWidth - horizontalEdges);
-		if (
-			!singleTileOnX ||
-			tile.slotWidth > estimatedMobileContentWidth + TILE_DIMENSION_EPSILON_PX ||
-			null === horizontalSingleTileAlign
-		) {
-			return null;
-		}
+	if (horizontalExtendedOrClipped && null === horizontalSingleTileAlign) {
+		return null;
 	}
 
 	const verticalSingleTileAlign = verticalExtendedOrClipped
@@ -641,7 +635,7 @@ export function planWechatHrSvgLayout(
 				tile.slotHeight,
 				positionY,
 				position.yOffset,
-				false,
+				() => false,
 			)
 		: null;
 	if (verticalExtendedOrClipped && null === verticalSingleTileAlign) {

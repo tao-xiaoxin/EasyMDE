@@ -1182,19 +1182,52 @@ describe('createBrowserWechatClipboard', () => {
     expect(directInline.textContent).toBe('word');
   });
 
-  it('keeps horizontal backdrop bleed responsive when a host retains portable percentage padding', async () => {
+  it('keeps horizontal backdrop bleed responsive only when content-box percentage math is exact and falls back to resolved pixels otherwise', async () => {
     const styleSheet = document.createElement('style');
     styleSheet.textContent = `
-      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote blockquote {
+      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote blockquote.both-percent {
         --easymde-portable-padding-left: 5%;
         --easymde-portable-padding-right: 5%;
         padding-left: var(--easymde-portable-padding-left);
         padding-right: var(--easymde-portable-padding-right);
       }
-      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote.mixed-padding blockquote {
-        --easymde-portable-padding-left: 5%;
+      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote blockquote.one-side-percent-zero {
+        --easymde-portable-padding-left: 10%;
         padding-left: var(--easymde-portable-padding-left);
-        padding-right: 16px;
+        padding-right: 0px;
+      }
+      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote blockquote.mixed-padding {
+        --easymde-portable-padding-left: 10%;
+        padding-left: var(--easymde-portable-padding-left);
+        padding-right: 20px;
+      }
+      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote blockquote.review-regression {
+        --easymde-portable-padding-left: 10%;
+        padding-left: var(--easymde-portable-padding-left);
+        padding-right: 20px;
+        margin: 0 40px;
+        border: 2px solid black;
+      }
+      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote blockquote.margin-host {
+        --easymde-portable-padding-left: 10%;
+        --easymde-portable-padding-right: 10%;
+        padding-left: var(--easymde-portable-padding-left);
+        padding-right: var(--easymde-portable-padding-right);
+        margin: 0 40px;
+      }
+      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote blockquote.border-host {
+        --easymde-portable-padding-left: 10%;
+        --easymde-portable-padding-right: 10%;
+        padding-left: var(--easymde-portable-padding-left);
+        padding-right: var(--easymde-portable-padding-right);
+        border: 2px solid black;
+      }
+      .easymde-rendered-content.easymde-markdown-theme-phycat-sky blockquote blockquote.inline-block-host {
+        --easymde-portable-padding-left: 10%;
+        --easymde-portable-padding-right: 10%;
+        padding-left: var(--easymde-portable-padding-left);
+        padding-right: var(--easymde-portable-padding-right);
+        display: inline-block;
       }
     `;
     document.head.appendChild(styleSheet);
@@ -1205,16 +1238,40 @@ describe('createBrowserWechatClipboard', () => {
     const preview = document.createElement('article');
     preview.className = 'easymde-rendered-content easymde-markdown-theme-phycat-sky';
     preview.setAttribute('data-easymde-preview-html-sink', '1');
-    preview.innerHTML =
-      '<blockquote><blockquote class="both-percent"><p>Both percent</p></blockquote></blockquote>' +
-      '<blockquote class="mixed-padding"><blockquote class="left-percent-only"><p>Mixed padding</p></blockquote></blockquote>';
-    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Both percent\nMixed padding' });
+    preview.innerHTML = [
+      '<blockquote><blockquote class="both-percent"><p>Both percent</p></blockquote></blockquote>',
+      '<blockquote><blockquote class="one-side-percent-zero"><p>One side percent</p></blockquote></blockquote>',
+      '<blockquote><blockquote class="mixed-padding"><p>Mixed padding</p></blockquote></blockquote>',
+      '<blockquote><blockquote class="review-regression"><p>Review regression</p></blockquote></blockquote>',
+      '<blockquote><blockquote class="margin-host"><p>Margin host</p></blockquote></blockquote>',
+      '<blockquote><blockquote class="border-host"><p>Border host</p></blockquote></blockquote>',
+      '<blockquote><blockquote class="inline-block-host"><p>Inline-block host</p></blockquote></blockquote>'
+    ].join('');
+    Object.defineProperty(preview, 'innerText', {
+      configurable: true,
+      value: 'Both percent\nOne side percent\nMixed padding\nReview regression\nMargin host\nBorder host\nInline-block host'
+    });
     document.body.appendChild(preview);
     const imageUrl = new URL('/assets/images/cupid-busy-heart.png', document.baseURI).href;
     const fetch = vi.fn(
       async () =>
         ({ ok: true, blob: async () => new window.Blob(['theme image'], { type: 'image/png' }) }) as unknown as Response
     );
+    const baseBackdropStyle = {
+      display: 'block',
+      'box-sizing': 'border-box',
+      height: '80px',
+      'padding-top': '12px',
+      'padding-bottom': '12px',
+      'margin-left': '0px',
+      'margin-right': '0px',
+      'border-left-width': '0px',
+      'border-right-width': '0px',
+      'background-image': `url("${imageUrl}")`,
+      'background-position': 'left top',
+      'background-repeat': 'no-repeat',
+      'background-size': '16px 16px'
+    };
     try {
       const clipboard = createBrowserWechatClipboard({
         blob: window.Blob,
@@ -1224,35 +1281,75 @@ describe('createBrowserWechatClipboard', () => {
         getComputedStyle: (element, pseudoElement) => {
           if (!pseudoElement && element.classList.contains('both-percent')) {
             return declaration({
-              display: 'block',
-              'box-sizing': 'border-box',
-              height: '80px',
-              'padding-top': '12px',
+              ...baseBackdropStyle,
               'padding-right': '30px',
-              'padding-bottom': '12px',
               'padding-left': '30px',
               '--easymde-portable-padding-left': '5%',
-              '--easymde-portable-padding-right': '5%',
-              'background-image': `url("${imageUrl}")`,
-              'background-position': 'left top',
-              'background-repeat': 'no-repeat',
-              'background-size': '16px 16px'
+              '--easymde-portable-padding-right': '5%'
             });
           }
-          if (!pseudoElement && element.classList.contains('left-percent-only')) {
+          if (!pseudoElement && element.classList.contains('one-side-percent-zero')) {
             return declaration({
-              display: 'block',
-              'box-sizing': 'border-box',
-              height: '80px',
-              'padding-top': '12px',
-              'padding-right': '16px',
-              'padding-bottom': '12px',
-              'padding-left': '30px',
-              '--easymde-portable-padding-left': '5%',
-              'background-image': `url("${imageUrl}")`,
-              'background-position': 'left top',
-              'background-repeat': 'no-repeat',
-              'background-size': '16px 16px'
+              ...baseBackdropStyle,
+              'padding-right': '0px',
+              'padding-left': '60px',
+              '--easymde-portable-padding-left': '10%'
+            });
+          }
+          if (!pseudoElement && element.classList.contains('mixed-padding')) {
+            return declaration({
+              ...baseBackdropStyle,
+              'padding-right': '20px',
+              'padding-left': '60px',
+              '--easymde-portable-padding-left': '10%'
+            });
+          }
+          if (!pseudoElement && element.classList.contains('review-regression')) {
+            return declaration({
+              ...baseBackdropStyle,
+              'margin-left': '40px',
+              'margin-right': '40px',
+              'border-left-width': '2px',
+              'border-left-style': 'solid',
+              'border-right-width': '2px',
+              'border-right-style': 'solid',
+              'padding-right': '20px',
+              'padding-left': '60px',
+              '--easymde-portable-padding-left': '10%'
+            });
+          }
+          if (!pseudoElement && element.classList.contains('margin-host')) {
+            return declaration({
+              ...baseBackdropStyle,
+              'margin-left': '40px',
+              'margin-right': '40px',
+              'padding-right': '60px',
+              'padding-left': '60px',
+              '--easymde-portable-padding-left': '10%',
+              '--easymde-portable-padding-right': '10%'
+            });
+          }
+          if (!pseudoElement && element.classList.contains('border-host')) {
+            return declaration({
+              ...baseBackdropStyle,
+              'border-left-width': '2px',
+              'border-left-style': 'solid',
+              'border-right-width': '2px',
+              'border-right-style': 'solid',
+              'padding-right': '60px',
+              'padding-left': '60px',
+              '--easymde-portable-padding-left': '10%',
+              '--easymde-portable-padding-right': '10%'
+            });
+          }
+          if (!pseudoElement && element.classList.contains('inline-block-host')) {
+            return declaration({
+              ...baseBackdropStyle,
+              display: 'inline-block',
+              'padding-right': '60px',
+              'padding-left': '60px',
+              '--easymde-portable-padding-left': '10%',
+              '--easymde-portable-padding-right': '10%'
             });
           }
           return computedStyle(element, pseudoElement);
@@ -1273,21 +1370,26 @@ describe('createBrowserWechatClipboard', () => {
       holder.innerHTML = await blobText(htmlBlob);
       const rootSection = holder.firstElementChild;
       const outerQuotes = Array.from(rootSection?.children ?? []);
-      const bothPercentQuote = outerQuotes[0]?.querySelector(':scope > section');
-      const mixedQuote = outerQuotes[1]?.querySelector(':scope > section');
-      if (!bothPercentQuote || !mixedQuote) throw new Error('projected nested blockquotes missing');
+      const innerQuote = (index: number): Element => {
+        const quote = outerQuotes[index]?.querySelector(':scope > section');
+        if (!quote) throw new Error(`projected nested blockquote #${index} missing`);
+        return quote;
+      };
+      const quoteCarrier = (quote: Element): Element => {
+        const carrier = quote.querySelector(':scope > span[aria-hidden="true"]');
+        if (!carrier) throw new Error('backdrop carrier missing');
+        return carrier;
+      };
 
+      // 1. Pure both-side percentage (zero border/margin, block host): exact negative percentage bleed.
+      const bothPercentQuote = innerQuote(0);
       expect(declaredStyleValue(bothPercentQuote, 'padding-left')).toBe('5%');
       expect(declaredStyleValue(bothPercentQuote, 'padding-right')).toBe('5%');
-      const bothCarrier = bothPercentQuote.querySelector(':scope > span[aria-hidden="true"]');
-      if (!bothCarrier) throw new Error('both-percent carrier missing');
+      const bothCarrier = quoteCarrier(bothPercentQuote);
       const bothMarginLeft = declaredStyleValue(bothCarrier, 'margin-left');
       const bothMarginRight = declaredStyleValue(bothCarrier, 'margin-right');
-      expect(bothMarginLeft).toMatch(/^-\d+(?:\.\d+)?%$/);
-      expect(bothMarginRight).toMatch(/^-\d+(?:\.\d+)?%$/);
-      expect(bothMarginLeft).not.toBe('-30px');
-      expect(bothMarginRight).not.toBe('-30px');
-      // Verify exact padding-edge alignment in both a 600px desktop column and a 320px mobile column.
+      expect(bothMarginLeft).toBe('-5.5556%');
+      expect(bothMarginRight).toBe('-5.5556%');
       for (const columnWidth of [600, 320]) {
         const hostPadding = columnWidth * 0.05;
         const contentWidth = columnWidth - hostPadding * 2;
@@ -1297,14 +1399,86 @@ describe('createBrowserWechatClipboard', () => {
         expect(Math.abs(hostPadding + rightBleed)).toBeLessThan(0.01);
       }
 
-      expect(declaredStyleValue(mixedQuote, 'padding-left')).toBe('5%');
-      expect(declaredStyleValue(mixedQuote, 'padding-right')).toBe('16px');
-      const mixedCarrier = mixedQuote.querySelector(':scope > span[aria-hidden="true"]');
-      if (!mixedCarrier) throw new Error('mixed-padding carrier missing');
-      expect(declaredStyleValue(mixedCarrier, 'margin-left')).toMatch(/^-\d+(?:\.\d+)?%$/);
-      expect(declaredStyleValue(mixedCarrier, 'margin-right')).toBe('-16px');
+      // 2. Single-side percentage + 0px opposite side (zero border/margin, block host): exact negative percentage bleed.
+      const oneSideQuote = innerQuote(1);
+      expect(declaredStyleValue(oneSideQuote, 'padding-left')).toBe('10%');
+      const oneSideCarrier = quoteCarrier(oneSideQuote);
+      const oneSideMarginLeft = declaredStyleValue(oneSideCarrier, 'margin-left');
+      expect(oneSideMarginLeft).toBe('-11.1111%');
+      expect(declaredStyleValue(oneSideCarrier, 'margin-right')).toBe('0px');
+      for (const columnWidth of [600, 360]) {
+        const hostLeftPadding = columnWidth * 0.1;
+        const contentWidth = columnWidth - hostLeftPadding;
+        const leftBleed = contentWidth * (Number.parseFloat(oneSideMarginLeft) / 100);
+        expect(Math.abs(hostLeftPadding + leftBleed)).toBeLessThan(0.01);
+      }
 
-      // Clamping a root with one percentage side and one oversized pixel side
+      // 3. Mixed `padding-left:10%; padding-right:20px` falls back to exact resolved `-px` bleed (0px drift at 600px).
+      const mixedQuote = innerQuote(2);
+      expect(declaredStyleValue(mixedQuote, 'padding-left')).toBe('10%');
+      expect(declaredStyleValue(mixedQuote, 'padding-right')).toBe('20px');
+      const mixedCarrier = quoteCarrier(mixedQuote);
+      expect(declaredStyleValue(mixedCarrier, 'margin-left')).toBe('-60px');
+      expect(declaredStyleValue(mixedCarrier, 'margin-right')).toBe('-20px');
+
+      // 4. Combined Review #1 regression (`margin:0 40px; border:2px solid; padding-left:10%; padding-right:20px`):
+      // falls back to resolved `-60px`/`-20px` instead of drifting inward by 11.56px at 600px.
+      const reviewRegressionQuote = innerQuote(3);
+      const reviewRegressionCarrier = quoteCarrier(reviewRegressionQuote);
+      expect(declaredStyleValue(reviewRegressionCarrier, 'margin-left')).toBe('-60px');
+      expect(declaredStyleValue(reviewRegressionCarrier, 'margin-right')).toBe('-20px');
+      const reviewLeftBleedAt600 = Number.parseFloat(declaredStyleValue(reviewRegressionCarrier, 'margin-left'));
+      const reviewRightBleedAt600 = Number.parseFloat(declaredStyleValue(reviewRegressionCarrier, 'margin-right'));
+      expect(60 + reviewLeftBleedAt600).toBe(0);
+      expect(20 + reviewRightBleedAt600).toBe(0);
+
+      // 5. Non-zero horizontal margin (`margin:0 40px`) with auto width falls back to resolved `-px`.
+      const marginCarrier = quoteCarrier(innerQuote(4));
+      expect(declaredStyleValue(marginCarrier, 'margin-left')).toBe('-60px');
+      expect(declaredStyleValue(marginCarrier, 'margin-right')).toBe('-60px');
+
+      // 6. Non-zero horizontal border (`border:2px solid`) falls back to resolved `-px`.
+      const borderCarrier = quoteCarrier(innerQuote(5));
+      expect(declaredStyleValue(borderCarrier, 'margin-left')).toBe('-60px');
+      expect(declaredStyleValue(borderCarrier, 'margin-right')).toBe('-60px');
+
+      // 7. Shrink-to-fit `display:inline-block; width:auto` falls back to resolved `-px`.
+      const inlineBlockCarrier = quoteCarrier(innerQuote(6));
+      expect(declaredStyleValue(inlineBlockCarrier, 'margin-left')).toBe('-60px');
+      expect(declaredStyleValue(inlineBlockCarrier, 'margin-right')).toBe('-60px');
+
+      // 8. Explicit positive percentage width (`width:80%`) scales accurately for both content-box and border-box.
+      const dataImage = 'data:image/png;base64,iVBORw0KGgo=';
+      for (const [boxSizing, expectedMargin] of [
+        ['content-box', '-6.25%'],
+        ['border-box', '-7.1429%']
+      ] as const) {
+        const host = document.createElement('section');
+        host.setAttribute(
+          'style',
+          `width:80%;box-sizing:${boxSizing};margin:0 auto;padding-top:12px;padding-left:5%;padding-right:5%`
+        );
+        host.textContent = 'Explicit percentage width';
+        appendThemeImages(
+          host,
+          [{ layerIndex: 0, src: dataImage }],
+          declaration({
+            display: 'block',
+            'box-sizing': boxSizing,
+            height: '80px',
+            'padding-top': '12px',
+            'padding-left': '30px',
+            'padding-right': '30px',
+            'background-size': '16px 16px'
+          }),
+          false
+        );
+        const carrier = quoteCarrier(host);
+        expect(declaredStyleValue(carrier, 'margin-left')).toBe(expectedMargin);
+        expect(declaredStyleValue(carrier, 'margin-right')).toBe(expectedMargin);
+      }
+
+      // 9. Clamping a root with one percentage side and one oversized pixel side
       // updates only the clamped pixel side and leaves the responsive side intact.
       const mixedRoot = document.createElement('section');
       mixedRoot.setAttribute('style', 'padding-top:12px;padding-right:30px;padding-bottom:12px;padding-left:5%');

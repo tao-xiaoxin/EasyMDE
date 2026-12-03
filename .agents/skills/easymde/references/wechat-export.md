@@ -424,10 +424,15 @@ native-visual-only path.
 The original Safe Preview remains the source, prepared-cache key, and freshness
 owner. The Root keeps `preview`/`split` presentation separate from source mode;
 ordinary entry is `split`, and source-mode entry records the last visible width.
-If pending portable background preparation started against a visible live
-Preview that is now hidden, foreground Copy cancels that exact old producer
-and acquires the current measurement lease without waiting for obsolete shared
-resource or transition promises. The old signal still prevents late geometry
+If pending portable preparation started against a mismatched layout owner
+(either a visible live Preview that is now hidden, or a hidden measurement
+lease while the Preview is now visible), foreground Copy cancels that exact old
+producer and acquires the current owner without waiting for obsolete shared
+resource or transition promises. Raw dimension semantics always read from a
+non-layout `display:none` mirror—even when the measurement root is separate from
+the live Preview—and throw stale on structural drift during refresh. Releasing
+cached prepared state removes the cache entry without aborting an active
+foreground Copy on an unchanged Preview. The old signal still prevents late geometry
 reads and cache publication. Repeated background demands share one pending
 hidden measurement lease. An explicit Copy transfers one matching lease to its
 transaction and cleans it on success, failure, abort, stale result, timeout,
@@ -804,16 +809,20 @@ animation) and project the finalized `<hr>` clone into a portable responsive
 responsive width, height, and opacity, with no fixed desktop width override and
 no plain-text artifacts) holding inline `<svg>` tiles sized and distributed
 from `background-repeat`, `background-size`, and `background-position` on physical
-axes. Preserve SVG stroke width and dash lengths at round-trip precision.
-`contain` and `cover` size the tile by the intrinsic width and height when both
-are present, otherwise by the `viewBox` ratio. `preserveAspectRatio` controls
-the SVG artwork inside that tile. An intrinsic fit retains its letterboxed
-viewport for internal alignment and clipping. If repeat needs more than one
-letterboxed tile, keep the ordinary divider.
-Ignore floating-point noise when comparing tile dimensions, counting spaced
-tiles, or checking scaled `cover` bounds against the divider in pixels. Keep the
-ordinary divider when vertical repetition needs more than the supported single
-row or `cover` requires cropping. Unsafe, unsupported, multi-layer, invalid, or
+axes. Preserve SVG stroke width, dash lengths, and positive opacity values at
+round-trip precision, and require fillable polylines/polygons to enclose area.
+`contain`, `cover`, and single-`auto` sizes resolve the tile aspect ratio from
+intrinsic width and height when both are present, otherwise from the `viewBox`
+ratio. `preserveAspectRatio` controls the SVG artwork inside that tile; `none`
+and `slice` preserve the full slot viewport. An intrinsic fit retains its
+letterboxed viewport for internal alignment and clipping. If repeat needs more
+than one letterboxed tile, keep the ordinary divider.
+Ignore floating-point noise symmetrically when comparing tile dimensions,
+counting spaced tiles, or checking scaled `cover` bounds against the divider in
+pixels. Evaluate vertical repetition against the background positioning area
+and keep the ordinary divider when vertical repetition needs more than the
+supported single row or `cover` cannot guarantee an uncropped box across
+narrower destinations. Unsafe, unsupported, multi-layer, invalid, or
 oversized SVG data URLs remain stripped to `none`. Source `<hr>` SVG background
 inputs participate in freshness signatures so style changes invalidate prepared
 payloads.
@@ -858,10 +867,15 @@ Textual pseudo content remains unchanged. The modern and synchronous serializers
 use the same actual-appended-layer decision.
 
 Single empty-decoration theme images stay direct normal-flow `<img>` children to
-preserve intrinsic decoration footprints. Materialized overlays behind content,
-multi-layer stacks, and `cover`/`contain` layers use normal-flow `aria-hidden`
-backdrop carriers. A flow-root shell with the host's top padding as its height
-and the opposite top margin consumes zero flow space. The full-height inner
+preserve intrinsic decoration footprints. Inline phrasing hosts
+(`display:inline`) keep safe inline `data:image/*` CSS backgrounds instead of
+inserting block-level backdrop carriers that would split inline text flow.
+Materialized overlays behind content, multi-layer stacks, and `cover`/`contain`
+layers on eligible container hosts use normal-flow `aria-hidden` backdrop
+carriers. A flow-root shell with the host's top padding as its height and the
+opposite top margin consumes zero flow space, emitting responsive negative
+percentage horizontal bleed when the clone retains portable percentage
+horizontal padding. The full-height inner
 flex paint box overflows the shell and uses left-to-right axes, so sibling
 margins and content direction are preserved. It wraps a non-positioned slot
 `<span>` and static `<img>`
@@ -946,8 +960,9 @@ retains the original padding. The outer SECTION keeps quote paint and spacing;
 the float keeps the captured marker position without allocating an extra row
 when native Save removes absolute positioning. Preserve percentage padding on
 the inner carrier rather than subtracting source-column pixels from marker
-offsets. Admission rejects responsive or opposite-edge pseudo anchoring,
-unsupported owner sizing and incompatible geometry before projection. In
+offsets. Admission falls back to the ordinary pseudo-element path for RTL quotes and
+rejects responsive or opposite-edge pseudo anchoring, unsupported owner sizing
+and incompatible geometry before projection. In
 horizontal writing, physical and logical owner width caps must describe the
 same admitted axis; the neutral `none` and full-column `100%` cases are valid.
 Read and freeze every physical and logical pseudo sizing bound explicitly; an
@@ -1022,7 +1037,8 @@ validated. The asynchronous and synchronous style serializers share this owner,
 and its raw semantic participates in ordinary fidelity freshness signatures so
 equal used pixels with different source semantics are not reused.
 The generated, empty absolute `pre::before` frame decoration uses a portable
-normal-flow header in the copied tree. Its band transfers the source's reserved
+normal-flow header in the copied tree with `direction:ltr` so traffic-light
+dots keep their physical left anchor under RTL. Its band transfers the source's reserved
 top padding; offsets, margins, dimensions, borders, and paint come from the
 effective source styles. Only copied PRE top padding is transferred, and code
 padding remains intact. Neither header nor marker depends on positioning that

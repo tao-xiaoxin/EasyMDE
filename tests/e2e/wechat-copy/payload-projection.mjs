@@ -329,6 +329,40 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
         if (!Number.isFinite(value)) throw new Error(`wechat-preview-projection-${name}-invalid`);
         return value;
       };
+      const isPortablePercentageToken = (value) => /^(?:0|(?:\d+(?:\.\d*)?|\.\d+))%$/u.test(value.trim());
+      const readHorizontalPaddingUnit = (property, tokenProperty, computedAtWidth) => {
+        const inlineValue = projectedRoot.style.getPropertyValue(property).trim();
+        if (isPortablePercentageToken(inlineValue)) return '%';
+        const tokenValue = computed.getPropertyValue(tokenProperty).trim();
+        if (!isPortablePercentageToken(tokenValue) || !Number.isFinite(width) || width <= 0) {
+          return 'px';
+        }
+        const pct = Number.parseFloat(tokenValue);
+        const baselinePx = Number.parseFloat(computedAtWidth);
+        if (!Number.isFinite(pct) || !Number.isFinite(baselinePx)) return 'px';
+        if (Math.abs(baselinePx - (pct / 100) * width) > 1) return 'px';
+        const previousHostWidth = host.style.width;
+        const probeWidth = width + 200;
+        try {
+          host.style.width = `${probeWidth}px`;
+          const probedPx = Number.parseFloat(getComputedStyle(projectedRoot).getPropertyValue(property));
+          return Number.isFinite(probedPx) && Math.abs(probedPx - (pct / 100) * probeWidth) <= 1 ? '%' : 'px';
+        } finally {
+          host.style.width = previousHostWidth;
+        }
+      };
+      const padding = [
+        computed.paddingTop,
+        computed.paddingRight,
+        computed.paddingBottom,
+        computed.paddingLeft
+      ];
+      const paddingUnits = [
+        'px',
+        readHorizontalPaddingUnit('padding-right', '--easymde-portable-padding-right', padding[1]),
+        'px',
+        readHorizontalPaddingUnit('padding-left', '--easymde-portable-padding-left', padding[3])
+      ];
       return {
         backgroundColor: computed.backgroundColor,
         backgroundImage: computed.backgroundImage,
@@ -346,12 +380,8 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
           computed.marginBottom,
           computed.marginLeft
         ],
-        padding: [
-          computed.paddingTop,
-          computed.paddingRight,
-          computed.paddingBottom,
-          computed.paddingLeft
-        ],
+        padding,
+        paddingUnits,
         marker: projectedRoot.getAttribute('data-easymde-wechat-export-style-context'),
         width: finite(rect.width, 'width')
       };
@@ -386,6 +416,18 @@ export async function readPayloadBoundary(page, html, destinationWidth = null) {
         if (!Number.isFinite(value)) throw new Error(`wechat-payload-boundary-${name}-invalid`);
         return value;
       };
+      const extractPaddingUnit = (value) => {
+        const trimmed = String(value ?? '').trim();
+        if (/%$/u.test(trimmed)) return '%';
+        if (/px$/iu.test(trimmed) || /^-?0(?:\.0+)?$/u.test(trimmed)) return 'px';
+        return '';
+      };
+      const declaredPadding = [
+        root.style.getPropertyValue('padding-top').trim(),
+        root.style.getPropertyValue('padding-right').trim(),
+        root.style.getPropertyValue('padding-bottom').trim(),
+        root.style.getPropertyValue('padding-left').trim()
+      ];
       return {
         backgroundColor: computed.backgroundColor,
         backgroundImage: computed.backgroundImage,
@@ -395,6 +437,7 @@ export async function readPayloadBoundary(page, html, destinationWidth = null) {
         borderRadius: computed.borderRadius,
         boxShadow: computed.boxShadow,
         connected: root.isConnected,
+        declaredPadding,
         display: computed.display,
         height: finite(rect.height, 'height'),
         margin: [
@@ -409,6 +452,7 @@ export async function readPayloadBoundary(page, html, destinationWidth = null) {
           computed.paddingBottom,
           computed.paddingLeft
         ],
+        paddingUnits: declaredPadding.map(extractPaddingUnit),
         materializedImageCount: root.querySelectorAll('img').length,
         clientWidth: root.clientWidth,
         overflowDelta: Math.max(0, root.scrollWidth - root.clientWidth),
@@ -456,13 +500,21 @@ function clampPortableHorizontalPaddingValue(value) {
   return `${MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX}px`;
 }
 
-export function expectedPortablePayloadPadding(projectionPadding) {
+function isPercentagePaddingSpec(unitOrValue) {
+  if ('string' !== typeof unitOrValue) return false;
+  const trimmed = unitOrValue.trim();
+  return '%' === trimmed || /%$/u.test(trimmed);
+}
+
+export function expectedPortablePayloadPadding(projectionPadding, paddingUnits = null) {
   const [top, right, bottom, left] = projectionPadding;
+  const rightUnit = Array.isArray(paddingUnits) ? paddingUnits[1] : null;
+  const leftUnit = Array.isArray(paddingUnits) ? paddingUnits[3] : null;
   return [
     top,
-    clampPortableHorizontalPaddingValue(right),
+    isPercentagePaddingSpec(rightUnit) ? right : clampPortableHorizontalPaddingValue(right),
     bottom,
-    clampPortableHorizontalPaddingValue(left)
+    isPercentagePaddingSpec(leftUnit) ? left : clampPortableHorizontalPaddingValue(left)
   ];
 }
 
@@ -470,7 +522,14 @@ export function assertPayloadMatchesProjection(payload, projection, label) {
   expect(payload.connected, `${label} payload root should remain connected`).toBe(true);
   expect(payload.margin, `${label} payload margin`).toEqual(projection.margin);
   expect(payload.padding, `${label} payload padding`)
-    .toEqual(expectedPortablePayloadPadding(projection.padding));
+    .toEqual(expectedPortablePayloadPadding(projection.padding, projection.paddingUnits));
+  if (Array.isArray(projection.paddingUnits) && Array.isArray(payload.paddingUnits)) {
+    for (const [index, side] of [[1, 'right'], [3, 'left']]) {
+      const expectedUnit = isPercentagePaddingSpec(projection.paddingUnits[index]) ? '%' : 'px';
+      const actualUnit = isPercentagePaddingSpec(payload.paddingUnits[index]) ? '%' : 'px';
+      expect(actualUnit, `${label} payload padding-${side} unit`).toBe(expectedUnit);
+    }
+  }
   expect(payload.backgroundColor, `${label} payload background color`)
     .toEqual(projection.backgroundColor);
   expect(payload.backgroundPosition, `${label} payload background position`)

@@ -258,8 +258,9 @@ export function createDimensionSemanticsContext(
   runtime: BrowserWechatClipboardRuntime,
   rasterizesVisualRoots = false
 ): WechatDimensionSemanticsContext {
-  const rawMirror = layoutRoot === sourceRoot ? createRawDimensionContextMirror(sourceRoot) : null;
-  const rawRoot = rawMirror?.root ?? sourceRoot;
+  const hasLiveLayoutRoot = layoutRoot === sourceRoot;
+  const rawMirror = createRawDimensionContextMirror(sourceRoot);
+  const rawRoot = rawMirror.root;
   const contextElements = (root: HTMLElement): Element[] =>
     [root, ...Array.from(root.querySelectorAll('*'))].filter((element) => {
       const localName = element.localName.toLowerCase();
@@ -273,7 +274,6 @@ export function createDimensionSemanticsContext(
   const refresh = (): void => {
     refreshGeneration += 1;
     formattingOwnerDisplayCache = new WeakMap<Element, string>();
-    if (!rawMirror) return;
     rawMirror.pairs.forEach(({ mirror, source }) => {
       if (mirror === rawMirror.root) return;
       syncRawContextAttributes(source, mirror, true);
@@ -282,9 +282,11 @@ export function createDimensionSemanticsContext(
     const mirrorElements = contextElements(rawMirror.root);
     sourceElements.forEach((source, index) => {
       const mirror = mirrorElements[index];
-      if (mirror) syncRawContextAttributes(source, mirror, true, mirror === rawMirror.root);
+      if (mirror) {
+        syncRawContextAttributes(source, mirror, true, hasLiveLayoutRoot && mirror === rawMirror.root);
+      }
     });
-    if ('1' !== rawMirror.root.getAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE)) {
+    if (hasLiveLayoutRoot && '1' !== rawMirror.root.getAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE)) {
       rawMirror.root.setAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE, '1');
     }
   };
@@ -292,7 +294,7 @@ export function createDimensionSemanticsContext(
     const rawElement = rawElements[index];
     if (rawElement) rawElementByLayout.set(element, rawElement);
   });
-  if (rawMirror) {
+  if (hasLiveLayoutRoot) {
     rawMirror.root.setAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE, '1');
   }
   const getFormattingOwnerDisplay = (source: Element): string | null => {
@@ -313,7 +315,7 @@ export function createDimensionSemanticsContext(
   const context: WechatDimensionSemanticsContext = {
     cleanup: () => {
       refreshGeneration += 1;
-      rawMirror?.cleanup();
+      rawMirror.cleanup();
     },
     getComputedStyle: (source, pseudoElement) => {
       const rawElement = rawElementByLayout.get(source);
@@ -325,7 +327,7 @@ export function createDimensionSemanticsContext(
     rasterizesVisualRoots,
     getRootComputedStyle: (source, pseudoElement) => {
       const rawElement = rawElementByLayout.get(source);
-      if (rawMirror && rawElement) return runtime.getComputedStyle(rawElement, pseudoElement);
+      if (hasLiveLayoutRoot && rawElement) return runtime.getComputedStyle(rawElement, pseudoElement);
       const previousMarker = source.getAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE);
       source.setAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE, '1');
       try {

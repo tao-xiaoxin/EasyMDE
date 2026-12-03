@@ -34,12 +34,15 @@ export type PreparedClipboardFallback = Readonly<{
 	mathSourceAdmission: WechatMathSourceCaptureResult;
 }>;
 
+export type PreparedClipboardPayloadOwner = "background" | "copy";
+
 export type PreparedClipboardPayload = {
 	backgroundCancel: (() => void) | null;
 	cancel?: () => void;
 	contentBoxes?: MermaidContentBoxLease | null;
 	contentBoxEvidence?: PreparedMermaidContentBoxEvidence | null;
 	hasMathVectorAtlas?: boolean;
+	owner?: PreparedClipboardPayloadOwner;
 	payload: SerializedClipboardPayload | null;
 	promise: Promise<SerializedClipboardPayload>;
 	sequence: number;

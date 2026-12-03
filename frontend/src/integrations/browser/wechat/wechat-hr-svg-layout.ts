@@ -3,23 +3,27 @@ import {
 	backgroundPositionAxis,
 } from "./wechat-background-images";
 import { splitCssList } from "./wechat-css-list";
+import {
+	admitsAxisSingleTileProjection,
+	axisHasExtendedOrClippedBox,
+	axisPaintingExceedsContent,
+	FLEX_ALIGNMENTS,
+	type HrAxisBoxes,
+	hasGuaranteedFixedBox,
+	MOBILE_ARTICLE_WIDTH_PX,
+	resolveHrBoxGeometry,
+	TILE_DIMENSION_EPSILON_PX,
+} from "./wechat-hr-svg-box-model";
 import type { SafeStaticHrSvg } from "./wechat-hr-svg-sanitize";
 import { finitePixelValue } from "./wechat-style-policy-content-box";
 
+export { type HrAxisBoxes, resolveHrBoxGeometry } from "./wechat-hr-svg-box-model";
+
 export const MAX_HR_SVG_TILES = 32;
 
-const MOBILE_ARTICLE_WIDTH_PX = 288;
 const DESKTOP_FALLBACK_WIDTH_PX = 655;
-const TILE_DIMENSION_EPSILON_PX = 1e-9;
-
-const FLEX_ALIGNMENTS: ReadonlySet<string> = new Set([
-	"start",
-	"center",
-	"end",
-]);
 
 export type BackgroundRepeatAxis = "repeat" | "no-repeat" | "space" | "round";
-export type BackgroundBox = "border-box" | "padding-box" | "content-box";
 export type HrFlexAlign = "flex-start" | "center" | "flex-end";
 export type HrFlexJustify =
 	| "flex-start"
@@ -28,32 +32,13 @@ export type HrFlexJustify =
 	| "space-between"
 	| "space-around";
 
-export type HrVerticalBoxes = Readonly<{
-	contentHeight: number;
-	positioningHeight: number;
-	paintingHeight: number;
-	originTopInset: number;
-	originBottomInset: number;
-	clipTopInset: number;
-	clipBottomInset: number;
-}>;
-
-export type HrHorizontalBoxes = Readonly<{
-	contentWidth: number;
-	positioningWidth: number;
-	paintingWidth: number;
-	originLeftInset: number;
-	originRightInset: number;
-	clipLeftInset: number;
-	clipRightInset: number;
-}>;
-
 export type HrTileGeometry = Readonly<{
 	slotWidth: number;
 	slotHeight: number;
 	graphicWidth: number;
 	graphicHeight: number;
 	usesIntrinsicFit: boolean;
+	widthDependent: boolean;
 }>;
 
 export type HrHorizontalTilePlan = Readonly<{
@@ -115,310 +100,13 @@ function parseSizeLength(token: string, basis: number): number | null {
 	return null;
 }
 
-function parseBackgroundBox(
-	computed: CSSStyleDeclaration,
-	property: "background-origin" | "background-clip",
-	fallback: BackgroundBox,
-): BackgroundBox | null {
-	const raw = splitCssList(computed.getPropertyValue(property))[0]
-		?.trim()
-		.toLowerCase();
-	if (!raw) return fallback;
-	if ("border-box" === raw || "padding-box" === raw || "content-box" === raw) {
-		return raw;
-	}
-	return null;
-}
-
-function parseOptionalNonNegativePx(rawValue: string): number | null {
-	const trimmed = rawValue.trim();
-	if (!trimmed) return 0;
-	const px = finitePixelValue(trimmed);
-	return null !== px && px >= 0 ? px : null;
-}
-
-function parseOptionalBorderWidthPx(
-	computed: CSSStyleDeclaration,
-	side: "top" | "right" | "bottom" | "left",
-): number | null {
-	const style = computed
-		.getPropertyValue(`border-${side}-style`)
-		.trim()
-		.toLowerCase();
-	if ("none" === style || "hidden" === style) return 0;
-	return parseOptionalNonNegativePx(
-		computed.getPropertyValue(`border-${side}-width`),
-	);
-}
-
-function boxAxisInset(
-	box: BackgroundBox,
-	padding: number,
-	border: number,
-): number {
-	if ("content-box" === box) return 0;
-	if ("padding-box" === box) return padding;
-	return padding + border;
-}
-
-function parseHrBoxSizing(
-	computed: CSSStyleDeclaration,
-): "content-box" | "border-box" | null {
-	const rawBoxSizing = computed
-		.getPropertyValue("box-sizing")
-		.trim()
-		.toLowerCase();
-	if (
-		rawBoxSizing &&
-		"content-box" !== rawBoxSizing &&
-		"border-box" !== rawBoxSizing
-	) {
-		return null;
-	}
-	return rawBoxSizing === "border-box" ? "border-box" : "content-box";
-}
-
-type HrAxisBoxContext = Readonly<{
-	boxSizing: "content-box" | "border-box";
-	originStartInset: number;
-	originEndInset: number;
-	clipStartInset: number;
-	clipEndInset: number;
-	totalEdges: number;
-}>;
-
-function resolveHrAxisBoxContext(
-	computed: CSSStyleDeclaration,
-	startSide: "top" | "left",
-	endSide: "bottom" | "right",
-): HrAxisBoxContext | null {
-	const boxSizing = parseHrBoxSizing(computed);
-	if (!boxSizing) return null;
-	const origin = parseBackgroundBox(computed, "background-origin", "padding-box");
-	const clip = parseBackgroundBox(computed, "background-clip", "border-box");
-	if (!origin || !clip) return null;
-	const paddingStart = parseOptionalNonNegativePx(
-		computed.getPropertyValue(`padding-${startSide}`),
-	);
-	const paddingEnd = parseOptionalNonNegativePx(
-		computed.getPropertyValue(`padding-${endSide}`),
-	);
-	const borderStart = parseOptionalBorderWidthPx(computed, startSide);
-	const borderEnd = parseOptionalBorderWidthPx(computed, endSide);
-	if (
-		null === paddingStart ||
-		null === paddingEnd ||
-		null === borderStart ||
-		null === borderEnd
-	) {
-		return null;
-	}
-	return {
-		boxSizing,
-		originStartInset: boxAxisInset(origin, paddingStart, borderStart),
-		originEndInset: boxAxisInset(origin, paddingEnd, borderEnd),
-		clipStartInset: boxAxisInset(clip, paddingStart, borderStart),
-		clipEndInset: boxAxisInset(clip, paddingEnd, borderEnd),
-		totalEdges: paddingStart + paddingEnd + borderStart + borderEnd,
-	};
-}
-
-function resolveAxisBoxMetrics(context: HrAxisBoxContext, contentSize: number) {
-	const positioningSize =
-		contentSize + context.originStartInset + context.originEndInset;
-	const paintingSize =
-		contentSize + context.clipStartInset + context.clipEndInset;
-	if (
-		!Number.isFinite(positioningSize) ||
-		!Number.isFinite(paintingSize) ||
-		positioningSize <= 0 ||
-		paintingSize <= 0
-	) {
-		return null;
-	}
-	return {
-		contentSize,
-		positioningSize,
-		paintingSize,
-		originStartInset: context.originStartInset,
-		originEndInset: context.originEndInset,
-		clipStartInset: context.clipStartInset,
-		clipEndInset: context.clipEndInset,
-	};
-}
-
-export function resolveHrHorizontalBoxes(
-	computed: CSSStyleDeclaration,
-	hrRectWidth: number | null,
-	widthPercent: number | null,
-	previewBaseWidth: number,
-): HrHorizontalBoxes | null {
-	const context = resolveHrAxisBoxContext(computed, "left", "right");
-	if (!context) return null;
-
-	const computedWidthPx = finitePixelValue(computed.getPropertyValue("width"));
-	let contentWidth: number;
-	if (null !== hrRectWidth && Number.isFinite(hrRectWidth) && hrRectWidth > 0) {
-		contentWidth = Math.max(0, hrRectWidth - context.totalEdges);
-	} else if (null !== computedWidthPx && computedWidthPx > 0) {
-		contentWidth =
-			"border-box" === context.boxSizing
-				? Math.max(0, computedWidthPx - context.totalEdges)
-				: computedWidthPx;
-	} else {
-		const fallbackWidth =
-			null !== widthPercent
-				? (previewBaseWidth * widthPercent) / 100
-				: previewBaseWidth;
-		contentWidth =
-			"content-box" === context.boxSizing && null !== widthPercent
-				? fallbackWidth
-				: Math.max(0, fallbackWidth - context.totalEdges);
-	}
-
-	const axis = resolveAxisBoxMetrics(context, contentWidth);
-	if (!axis) return null;
-	return {
-		contentWidth: axis.contentSize,
-		positioningWidth: axis.positioningSize,
-		paintingWidth: axis.paintingSize,
-		originLeftInset: axis.originStartInset,
-		originRightInset: axis.originEndInset,
-		clipLeftInset: axis.clipStartInset,
-		clipRightInset: axis.clipEndInset,
-	};
-}
-
-export function resolveHrVerticalBoxes(
-	computed: CSSStyleDeclaration,
-	rectHeight: number | null,
-): HrVerticalBoxes | null {
-	const context = resolveHrAxisBoxContext(computed, "top", "bottom");
-	if (!context) return null;
-
-	const rawHeight = computed.getPropertyValue("height").trim();
-	const computedHeightPx = finitePixelValue(rawHeight);
-	if (
-		rawHeight &&
-		"auto" !== rawHeight.toLowerCase() &&
-		null === computedHeightPx
-	) {
-		return null;
-	}
-
-	let contentHeight: number;
-	if (null !== computedHeightPx && computedHeightPx >= 0) {
-		contentHeight =
-			"border-box" === context.boxSizing
-				? Math.max(0, computedHeightPx - context.totalEdges)
-				: computedHeightPx;
-	} else if (null !== rectHeight && rectHeight > 0) {
-		contentHeight = Math.max(0, rectHeight - context.totalEdges);
-	} else {
-		return null;
-	}
-
-	const axis = resolveAxisBoxMetrics(context, contentHeight);
-	if (!axis) return null;
-	return {
-		contentHeight: axis.contentSize,
-		positioningHeight: axis.positioningSize,
-		paintingHeight: axis.paintingSize,
-		originTopInset: axis.originStartInset,
-		originBottomInset: axis.originEndInset,
-		clipTopInset: axis.clipStartInset,
-		clipBottomInset: axis.clipEndInset,
-	};
-}
-
-function isSafeBound(
-	rawValue: string,
-	target: number,
-	kind: "min" | "max",
-	allowFullPercent = false,
-): boolean {
-	const normalized = rawValue.trim().toLowerCase();
-	if (!normalized) return true;
-	if ("max" === kind) {
-		if ("none" === normalized || (allowFullPercent && "100%" === normalized)) {
-			return true;
-		}
-		const px = finitePixelValue(normalized);
-		return null !== px && px + TILE_DIMENSION_EPSILON_PX >= target;
-	}
-	if ("auto" === normalized || "0" === normalized || "0px" === normalized) {
-		return true;
-	}
-	const px = finitePixelValue(normalized);
-	return null !== px && px - TILE_DIMENSION_EPSILON_PX <= target;
-}
-
-export function hasGuaranteedCoverBox(
-	computed: CSSStyleDeclaration,
-	semanticComputed: CSSStyleDeclaration | null,
-	containerWidth: number,
-	containerHeight: number,
-): boolean {
-	if (!semanticComputed || containerWidth > MOBILE_ARTICLE_WIDTH_PX) {
-		return false;
-	}
-	const horizontalEdges = [
-		parseOptionalNonNegativePx(computed.getPropertyValue("padding-left")),
-		parseOptionalNonNegativePx(computed.getPropertyValue("padding-right")),
-		parseOptionalBorderWidthPx(computed, "left"),
-		parseOptionalBorderWidthPx(computed, "right"),
-	];
-	if (horizontalEdges.some((edge) => null === edge || edge > 0)) {
-		return false;
-	}
-
-	const fixedWidth = finitePixelValue(
-		semanticComputed.getPropertyValue("width"),
-	);
-	const fixedHeight = finitePixelValue(
-		semanticComputed.getPropertyValue("height"),
-	);
-	if (
-		null === fixedWidth ||
-		null === fixedHeight ||
-		Math.abs(fixedWidth - containerWidth) > TILE_DIMENSION_EPSILON_PX ||
-		Math.abs(fixedHeight - containerHeight) > TILE_DIMENSION_EPSILON_PX
-	) {
-		return false;
-	}
-
-	return (
-		isSafeBound(
-			semanticComputed.getPropertyValue("max-width"),
-			containerWidth,
-			"max",
-			true,
-		) &&
-		isSafeBound(
-			semanticComputed.getPropertyValue("min-width"),
-			containerWidth,
-			"min",
-		) &&
-		isSafeBound(
-			semanticComputed.getPropertyValue("max-height"),
-			containerHeight,
-			"max",
-		) &&
-		isSafeBound(
-			semanticComputed.getPropertyValue("min-height"),
-			containerHeight,
-			"min",
-		)
-	);
-}
-
 export function resolveTileGeometry(
 	computed: CSSStyleDeclaration,
 	svg: SafeStaticHrSvg,
 	containerWidth: number,
 	containerHeight: number,
 	repeatX: BackgroundRepeatAxis,
-	guaranteedCoverBox: boolean,
+	checkGuaranteedCoverBox: () => boolean,
 ): HrTileGeometry | null {
 	const vbW = svg.viewBox[2];
 	const vbH = svg.viewBox[3];
@@ -441,6 +129,7 @@ export function resolveTileGeometry(
 	let slotWidth: number;
 	let slotHeight: number;
 	let usesIntrinsicFit = false;
+	let widthDependent = false;
 
 	if (
 		0 === tokens.length ||
@@ -454,6 +143,7 @@ export function resolveTileGeometry(
 			const scale = Math.min(containerWidth / vbW, containerHeight / vbH);
 			slotWidth = vbW * scale;
 			slotHeight = vbH * scale;
+			widthDependent = true;
 		} else {
 			slotHeight = containerHeight;
 			slotWidth = containerHeight * aspect;
@@ -463,6 +153,7 @@ export function resolveTileGeometry(
 		("contain" === tokens[0] || "cover" === tokens[0])
 	) {
 		usesIntrinsicFit = hasIntrinsicSize;
+		widthDependent = true;
 		const imageWidth = hasIntrinsicSize ? svg.intrinsicWidth : vbW;
 		const imageHeight = hasIntrinsicSize ? svg.intrinsicHeight : vbH;
 		const widthScale = containerWidth / imageWidth;
@@ -477,7 +168,7 @@ export function resolveTileGeometry(
 			// The row cannot reproduce a cropped cover viewport, its positioning,
 			// or a responsive divider that narrows below the copied aspect ratio.
 			if (
-				!guaranteedCoverBox ||
+				!checkGuaranteedCoverBox() ||
 				!Number.isFinite(scale) ||
 				Math.abs(slotWidth - containerWidth) > TILE_DIMENSION_EPSILON_PX ||
 				Math.abs(slotHeight - containerHeight) > TILE_DIMENSION_EPSILON_PX
@@ -491,6 +182,7 @@ export function resolveTileGeometry(
 		if (tokens.length > 2) return null;
 		const rawW = tokens[0] ?? "auto";
 		const rawH = tokens[1] ?? "auto";
+		widthDependent = rawW.endsWith("%");
 		const parsedW =
 			"auto" === rawW ? null : parseSizeLength(rawW, containerWidth);
 		const parsedH =
@@ -553,6 +245,7 @@ export function resolveTileGeometry(
 		graphicWidth,
 		graphicHeight,
 		usesIntrinsicFit,
+		widthDependent,
 	};
 }
 
@@ -588,34 +281,11 @@ export function mobileTileCap(
 	);
 }
 
-function singleTileOriginAlignsWithContentBox(
-	originStartInset: number,
-	originEndInset: number,
-	positionAxis: string,
-	hasOffset: boolean,
-): boolean {
-	if (
-		originStartInset <= TILE_DIMENSION_EPSILON_PX &&
-		originEndInset <= TILE_DIMENSION_EPSILON_PX
-	) {
-		return true;
-	}
-	if (hasOffset || !FLEX_ALIGNMENTS.has(positionAxis)) return false;
-	if ("start" === positionAxis) {
-		return originStartInset <= TILE_DIMENSION_EPSILON_PX;
-	}
-	if ("end" === positionAxis) {
-		return originEndInset <= TILE_DIMENSION_EPSILON_PX;
-	}
-	return Math.abs(originStartInset - originEndInset) <= TILE_DIMENSION_EPSILON_PX;
-}
-
 export function admitsSingleRowVerticalRepeat(
 	params: Readonly<{
 		repeatX: BackgroundRepeatAxis;
 		repeatY: BackgroundRepeatAxis;
-		containerHeight: number;
-		verticalBoxes: HrVerticalBoxes;
+		verticalBoxes: HrAxisBoxes;
 		tile: HrTileGeometry;
 		positionY: string;
 		hasYOffset: boolean;
@@ -628,7 +298,6 @@ export function admitsSingleRowVerticalRepeat(
 	const {
 		repeatX,
 		repeatY,
-		containerHeight,
 		verticalBoxes,
 		tile,
 		positionY,
@@ -639,44 +308,42 @@ export function admitsSingleRowVerticalRepeat(
 		intrinsicLetterbox,
 	} = params;
 
-	const positioningExceedsContent =
-		verticalBoxes.originTopInset > TILE_DIMENSION_EPSILON_PX ||
-		verticalBoxes.originBottomInset > TILE_DIMENSION_EPSILON_PX;
-	const paintingExceedsContent =
-		verticalBoxes.clipTopInset > TILE_DIMENSION_EPSILON_PX ||
-		verticalBoxes.clipBottomInset > TILE_DIMENSION_EPSILON_PX;
-	const fitsInContentHeight =
-		verticalBoxes.contentHeight > 0 &&
-		tile.slotHeight <= verticalBoxes.contentHeight + TILE_DIMENSION_EPSILON_PX;
-	const verticalOriginAligned = singleTileOriginAlignsWithContentBox(
-		verticalBoxes.originTopInset,
-		verticalBoxes.originBottomInset,
-		positionY,
-		hasYOffset,
-	);
-
-	if (positioningExceedsContent && (!fitsInContentHeight || !verticalOriginAligned)) {
+	if (
+		!admitsAxisSingleTileProjection(
+			verticalBoxes,
+			tile.slotHeight,
+			positionY,
+			hasYOffset,
+		)
+	) {
 		return false;
 	}
 
 	if ("no-repeat" === repeatY) return true;
 	if ("round" === repeatY) return false;
 
+	const containerHeight = verticalBoxes.positioningSize;
 	const verticalRepeatHeight = Math.max(
 		containerHeight,
-		verticalBoxes.paintingHeight,
+		verticalBoxes.paintingSize,
 	);
-	const fullHeightTile = paintingExceedsContent
-		? Math.abs(tile.slotHeight - containerHeight) <= TILE_DIMENSION_EPSILON_PX &&
-			verticalRepeatHeight - tile.slotHeight <= TILE_DIMENSION_EPSILON_PX
-		: Math.abs(tile.slotHeight - verticalBoxes.contentHeight) <=
-				TILE_DIMENSION_EPSILON_PX &&
-			verticalBoxes.paintingHeight - tile.slotHeight <=
-				TILE_DIMENSION_EPSILON_PX;
 
-	if ("space" === repeatY && !fullHeightTile) {
-		// With space, fewer than two fitting tiles use a single positioned image.
-		// Only admit it if there is no viewport padding or the projection preserves it.
+	// CSS Backgrounds §3.4: `space` counts tiles against the positioning box and
+	// ignores `background-position` whenever two or more tiles fit, so content-box
+	// clipping must never bypass the multi-row guard.
+	if ("space" === repeatY) {
+		const fullExactSingleRow =
+			Math.abs(tile.slotHeight - containerHeight) <=
+				TILE_DIMENSION_EPSILON_PX &&
+			verticalRepeatHeight - tile.slotHeight <= TILE_DIMENSION_EPSILON_PX;
+		if (fullExactSingleRow) {
+			return (
+				!hasYOffset &&
+				(FLEX_ALIGNMENTS.has(positionY) ||
+					/^[-+]?(?:\d+(?:\.\d+)?|\.\d+)%$/u.test(positionY) ||
+					0 === finitePixelValue(positionY))
+			);
+		}
 		return !(
 			verticalRepeatHeight + TILE_DIMENSION_EPSILON_PX >= 2 * tile.slotHeight ||
 			("no-repeat" !== repeatX && !singleSpacedColumn) ||
@@ -688,8 +355,17 @@ export function admitsSingleRowVerticalRepeat(
 		);
 	}
 
-	// Repeating a full-height tile at a percentage or zero-px position adds no other rows.
-	// Offset or shorter tiles need a different projection.
+	// `repeat`: admit a single row only when adjacent ±slotHeight copies fall
+	// completely outside the painted clip box.
+	const paintingExceedsContent = axisPaintingExceedsContent(verticalBoxes);
+	const fullHeightTile = paintingExceedsContent
+		? Math.abs(tile.slotHeight - containerHeight) <=
+				TILE_DIMENSION_EPSILON_PX &&
+			verticalRepeatHeight - tile.slotHeight <= TILE_DIMENSION_EPSILON_PX
+		: Math.abs(tile.slotHeight - verticalBoxes.contentSize) <=
+				TILE_DIMENSION_EPSILON_PX &&
+			verticalBoxes.paintingSize - tile.slotHeight <= TILE_DIMENSION_EPSILON_PX;
+
 	return (
 		fullHeightTile &&
 		!hasYOffset &&
@@ -827,42 +503,61 @@ export function planWechatHrSvgLayout(
 			? previewRectWidth
 			: DESKTOP_FALLBACK_WIDTH_PX;
 
-	const horizontalBoxes = resolveHrHorizontalBoxes(
+	const boxes = resolveHrBoxGeometry(
 		computed,
 		hrRectWidth,
+		hrRectHeight,
 		widthPercent,
 		previewBaseWidth,
 	);
-	if (!horizontalBoxes) return null;
-	const containerWidth = horizontalBoxes.positioningWidth;
-
-	const verticalBoxes = resolveHrVerticalBoxes(computed, hrRectHeight);
-	if (!verticalBoxes) return null;
-	const containerHeight = verticalBoxes.positioningHeight;
+	if (!boxes) return null;
+	const { boxSizing, horizontal, vertical } = boxes;
+	const containerWidth = horizontal.positioningSize;
+	const containerHeight = vertical.positioningSize;
 
 	const repeat = parseBackgroundRepeat(computed);
 	if (!repeat) return null;
 	const [repeatX, repeatY] = repeat;
 
-	const guaranteedCoverBox = hasGuaranteedCoverBox(
-		computed,
-		semanticComputed,
-		containerWidth,
-		containerHeight,
-	);
 	const tile = resolveTileGeometry(
 		computed,
 		svg,
 		containerWidth,
 		containerHeight,
 		repeatX,
-		guaranteedCoverBox,
+		() =>
+			hasGuaranteedFixedBox(
+				semanticComputed,
+				horizontal,
+				containerWidth,
+				containerHeight,
+				true,
+			),
 	);
 	if (!tile) return null;
+
+	const horizontalExtendedOrClipped = axisHasExtendedOrClippedBox(horizontal);
+	const verticalExtendedOrClipped = axisHasExtendedOrClippedBox(vertical);
+	const estimatedMobileWidth =
+		null !== widthPercent
+			? (MOBILE_ARTICLE_WIDTH_PX * widthPercent) / 100
+			: null !== semanticWidthPx && semanticWidthPx > 0
+				? Math.min(MOBILE_ARTICLE_WIDTH_PX, semanticWidthPx)
+				: MOBILE_ARTICLE_WIDTH_PX;
+
+	// A padded/bordered divider whose tile width depends on the host width (e.g.
+	// `background-size: 25% 18px` or `contain`) would bake a desktop pixel width
+	// that draws wrong at narrower destination columns unless host width is fixed.
 	if (
-		tile.slotHeight > verticalBoxes.contentHeight + TILE_DIMENSION_EPSILON_PX &&
-		verticalBoxes.paintingHeight >
-			verticalBoxes.contentHeight + TILE_DIMENSION_EPSILON_PX
+		(horizontalExtendedOrClipped || verticalExtendedOrClipped) &&
+		tile.widthDependent &&
+		!hasGuaranteedFixedBox(
+			semanticComputed,
+			horizontal,
+			containerWidth,
+			containerHeight,
+			false,
+		)
 	) {
 		return null;
 	}
@@ -870,12 +565,6 @@ export function planWechatHrSvgLayout(
 	const position = backgroundImagePosition(computed, 0);
 	const positionX = backgroundPositionAxis(position.x, "x");
 	const positionY = backgroundPositionAxis(position.y, "y");
-	const horizontalPositioningExceedsContent =
-		horizontalBoxes.originLeftInset > TILE_DIMENSION_EPSILON_PX ||
-		horizontalBoxes.originRightInset > TILE_DIMENSION_EPSILON_PX;
-	const horizontalPaintingExceedsContent =
-		horizontalBoxes.clipLeftInset > TILE_DIMENSION_EPSILON_PX ||
-		horizontalBoxes.clipRightInset > TILE_DIMENSION_EPSILON_PX;
 	const horizontalPadding =
 		Math.abs(tile.slotWidth - tile.graphicWidth) > TILE_DIMENSION_EPSILON_PX;
 	const verticalPadding =
@@ -893,14 +582,25 @@ export function planWechatHrSvgLayout(
 			: 0;
 	const singleSpacedColumn = 1 === spacedColumnCount;
 	const singleTileOnX = "no-repeat" === repeatX || singleSpacedColumn;
-	if (horizontalPositioningExceedsContent || horizontalPaintingExceedsContent) {
+
+	if (horizontalExtendedOrClipped) {
+		const horizontalEdges =
+			horizontal.paddingStart +
+			horizontal.paddingEnd +
+			horizontal.borderStart +
+			horizontal.borderEnd;
+		const estimatedMobileContentWidth =
+			"content-box" === boxSizing &&
+			(null !== widthPercent ||
+				(null !== semanticWidthPx && semanticWidthPx > 0))
+				? estimatedMobileWidth
+				: Math.max(0, estimatedMobileWidth - horizontalEdges);
 		if (
 			!singleTileOnX ||
-			horizontalBoxes.contentWidth <= 0 ||
-			tile.slotWidth > horizontalBoxes.contentWidth + TILE_DIMENSION_EPSILON_PX ||
-			!singleTileOriginAlignsWithContentBox(
-				horizontalBoxes.originLeftInset,
-				horizontalBoxes.originRightInset,
+			tile.slotWidth > estimatedMobileContentWidth + TILE_DIMENSION_EPSILON_PX ||
+			!admitsAxisSingleTileProjection(
+				horizontal,
+				tile.slotWidth,
 				positionX,
 				Boolean(position.xOffset),
 			)
@@ -908,6 +608,7 @@ export function planWechatHrSvgLayout(
 			return null;
 		}
 	}
+
 	const exactSingleColumn =
 		tile.slotWidth - containerWidth <= TILE_DIMENSION_EPSILON_PX &&
 		(!horizontalPadding || intrinsicLetterbox) &&
@@ -919,8 +620,7 @@ export function planWechatHrSvgLayout(
 		!admitsSingleRowVerticalRepeat({
 			repeatX,
 			repeatY,
-			containerHeight,
-			verticalBoxes,
+			verticalBoxes: vertical,
 			tile,
 			positionY,
 			hasYOffset: Boolean(position.yOffset),
@@ -933,12 +633,6 @@ export function planWechatHrSvgLayout(
 		return null;
 	}
 
-	const estimatedMobileWidth =
-		null !== widthPercent
-			? (MOBILE_ARTICLE_WIDTH_PX * widthPercent) / 100
-			: null !== semanticWidthPx && semanticWidthPx > 0
-				? Math.min(MOBILE_ARTICLE_WIDTH_PX, semanticWidthPx)
-				: MOBILE_ARTICLE_WIDTH_PX;
 	const alignItems = mapPositionAxisToFlex(position.y, "y", "center");
 	const positionalJustify = mapPositionAxisToFlex(
 		position.x,

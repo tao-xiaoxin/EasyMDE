@@ -32,6 +32,11 @@ const RELATIVE_FONT_WEIGHT_KEYWORDS: ReadonlySet<string> = new Set([
 	"lighter",
 ]);
 
+const FONT_SHORTHAND_PROPERTIES: ReadonlySet<string> = new Set([
+	"font-weight",
+	"font-style",
+]);
+
 const BORDER_BOTTOM_PROPERTIES: ReadonlySet<string> = new Set([
 	"border-bottom",
 	"border-bottom-width",
@@ -190,6 +195,9 @@ function childDeclaresConflictingProperty(
 	property: string,
 ): boolean {
 	if (existingProperties.has(property)) return true;
+	if (FONT_SHORTHAND_PROPERTIES.has(property)) {
+		return existingProperties.has("font");
+	}
 	if (BORDER_BOTTOM_PROPERTIES.has(property)) {
 		return BORDER_BOTTOM_OVERRIDES.some((override) =>
 			existingProperties.has(override),
@@ -203,13 +211,11 @@ function childDeclaresConflictingProperty(
 
 function applyDeclarationsToTextLeaf(
 	wrapper: Element,
+	existing: readonly CssDeclaration[],
+	existingProperties: ReadonlySet<string>,
 	declarations: readonly CssDeclaration[],
-): ReadonlySet<string> {
-	const existingText = wrapper.getAttribute("style") ?? "";
-	const existing = splitCssDeclarations(existingText);
-	const existingProperties = new Set(existing.map(({ property }) => property));
+): void {
 	const added: CssDeclaration[] = [];
-	const appliedProperties = new Set<string>();
 	for (const declaration of declarations) {
 		if (
 			childDeclaresConflictingProperty(existingProperties, declaration.property)
@@ -217,14 +223,12 @@ function applyDeclarationsToTextLeaf(
 			continue;
 		}
 		added.push(declaration);
-		appliedProperties.add(declaration.property);
 	}
-	if (!added.length) return appliedProperties;
+	if (!added.length) return;
 	const serialized = [...existing, ...added]
 		.map(formatCssDeclaration)
 		.join(";");
 	wrapper.setAttribute("style", serialized);
-	return appliedProperties;
 }
 
 function removePropertiesFromElement(
@@ -291,7 +295,8 @@ export function preserveAnchorTextLeafStyles(
 
 		const declarations = splitCssDeclarations(styleText);
 		const effective = effectiveDeclarations(declarations);
-		const declarationsToCarry: CssDeclaration[] = [];
+		const textDeclarationsToCopy: CssDeclaration[] = [];
+		const boxDeclarationsToMove: CssDeclaration[] = [];
 		const candidatePropertiesToMove = new Set<string>();
 		let movedBackgroundColor = false;
 
@@ -305,7 +310,7 @@ export function preserveAnchorTextLeafStyles(
 			) {
 				continue;
 			}
-			declarationsToCarry.push(declaration);
+			textDeclarationsToCopy.push(declaration);
 		}
 
 		const canTransferBoxDecorations =
@@ -322,14 +327,14 @@ export function preserveAnchorTextLeafStyles(
 			);
 			if (!otherBorders && hasActiveBorderBottom(orderedBorderBottom)) {
 				for (const declaration of orderedBorderBottom) {
-					declarationsToCarry.push(declaration);
+					boxDeclarationsToMove.push(declaration);
 					candidatePropertiesToMove.add(declaration.property);
 				}
 			}
 
 			const paddingBottom = effective.get("padding-bottom");
 			if (paddingBottom && !isZeroCssLength(paddingBottom.value)) {
-				declarationsToCarry.push(paddingBottom);
+				boxDeclarationsToMove.push(paddingBottom);
 				candidatePropertiesToMove.add("padding-bottom");
 			}
 
@@ -339,7 +344,7 @@ export function preserveAnchorTextLeafStyles(
 				0 !== parseCssColorAlpha(backgroundColor.value) &&
 				!paintedBackgroundImage
 			) {
-				declarationsToCarry.push(backgroundColor);
+				boxDeclarationsToMove.push(backgroundColor);
 				candidatePropertiesToMove.add("background-color");
 				movedBackgroundColor = true;
 			}
@@ -351,29 +356,59 @@ export function preserveAnchorTextLeafStyles(
 				!otherBorders &&
 				!paintedBackgroundImage
 			) {
-				declarationsToCarry.push(borderRadius);
+				boxDeclarationsToMove.push(borderRadius);
 				candidatePropertiesToMove.add("border-radius");
 			}
 		}
 
+		const wrapperExistingDeclarations = textLeafWrappers.map((wrapper) => {
+			const existing = splitCssDeclarations(
+				wrapper.getAttribute("style") ?? "",
+			);
+			return {
+				existing,
+				existingProperties: new Set(existing.map(({ property }) => property)),
+				wrapper,
+			};
+		});
+
+		const canMoveBoxDecorations =
+			boxDeclarationsToMove.length > 0 &&
+			wrapperExistingDeclarations.every(({ existingProperties }) =>
+				boxDeclarationsToMove.every(
+					(declaration) =>
+						!childDeclaresConflictingProperty(
+							existingProperties,
+							declaration.property,
+						),
+				),
+			);
+
+		const declarationsToCarry = canMoveBoxDecorations
+			? [...textDeclarationsToCopy, ...boxDeclarationsToMove]
+			: textDeclarationsToCopy;
+
 		if (!declarationsToCarry.length) continue;
 
-		const appliedAcrossAllWrappers = new Set<string>(candidatePropertiesToMove);
-		for (const wrapper of textLeafWrappers) {
-			const applied = applyDeclarationsToTextLeaf(wrapper, declarationsToCarry);
-			for (const property of candidatePropertiesToMove) {
-				if (!applied.has(property)) appliedAcrossAllWrappers.delete(property);
+		for (const {
+			existing,
+			existingProperties,
+			wrapper,
+		} of wrapperExistingDeclarations) {
+			applyDeclarationsToTextLeaf(
+				wrapper,
+				existing,
+				existingProperties,
+				declarationsToCarry,
+			);
+		}
+
+		if (canMoveBoxDecorations) {
+			const propertiesToRemove = new Set<string>(candidatePropertiesToMove);
+			if (movedBackgroundColor && effective.has("background")) {
+				propertiesToRemove.add("background");
 			}
+			removePropertiesFromElement(anchor, propertiesToRemove);
 		}
-
-		if (
-			movedBackgroundColor &&
-			appliedAcrossAllWrappers.has("background-color") &&
-			effective.has("background")
-		) {
-			appliedAcrossAllWrappers.add("background");
-		}
-
-		removePropertiesFromElement(anchor, appliedAcrossAllWrappers);
 	}
 }

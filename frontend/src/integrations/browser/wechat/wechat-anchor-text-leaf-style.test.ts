@@ -853,4 +853,65 @@ describe("WeChat portable anchor text-leaf style preservation", () => {
 		expect(result.querySelector("a")?.hasAttribute("style")).toBe(false);
 		expect(result.querySelector("a > span[leaf]")?.getAttribute("style")).toBe(style);
 	});
+
+	it("treats font shorthand on a leaf as an explicit override for font-weight and font-style while copying them to non-overriding leaves", () => {
+		const root = document.createElement("section");
+		root.innerHTML =
+			'<p><a href="https://example.test/font" style="color:rgb(10, 20, 30);font-weight:700;font-style:italic;text-decoration:underline"><span leaf="" style="font:400 16px serif">Custom</span><span leaf="">Plain</span></a></p>';
+		const finalized = finalizeMarkup(root, new Set());
+		const leaves = Array.from(finalized.querySelectorAll("a > span[leaf]"));
+		expect(leaves).toHaveLength(2);
+
+		const customStyle = leaves[0]?.getAttribute("style") ?? "";
+		expect(customStyle).toContain("font:400 16px serif");
+		expect(customStyle).toContain("color:rgb(10, 20, 30)");
+		expect(customStyle).toContain("text-decoration:underline");
+		expect(customStyle).not.toContain("font-weight:");
+		expect(customStyle).not.toContain("font-style:");
+
+		const plainStyle = leaves[1]?.getAttribute("style") ?? "";
+		expect(plainStyle).toContain("color:rgb(10, 20, 30)");
+		expect(plainStyle).toContain("font-weight:700");
+		expect(plainStyle).toContain("font-style:italic");
+		expect(plainStyle).toContain("text-decoration:underline");
+	});
+
+	it("does not partially copy box declarations onto earlier leaves when any later leaf overrides a box property, and still transfers cleanly when no leaf conflicts", () => {
+		const root = document.createElement("section");
+		root.innerHTML = [
+			'<p><a id="conflict" href="https://example.test/conflict" style="color:rgb(10, 20, 30);border-bottom:1px solid blue;padding-bottom:2px;background-color:rgb(240, 248, 255);border-radius:4px"><span leaf="">First</span><span leaf="" style="border-bottom-color:red">Second</span></a></p>',
+			'<p><a id="clean" href="https://example.test/clean" style="color:rgb(10, 20, 30);border-bottom:1px solid blue;padding-bottom:2px;background-color:rgb(240, 248, 255);border-radius:4px"><span leaf="">First</span><span leaf="">Second</span></a></p>',
+		].join("");
+		const finalized = finalizeMarkup(root, new Set());
+		const anchors = Array.from(finalized.querySelectorAll("p a"));
+		expect(anchors).toHaveLength(2);
+
+		// Conflict on the second leaf keeps the entire box-decoration group on `<a>`
+		// without copying any box decoration onto the first leaf.
+		const conflictAnchorStyle = anchors[0]?.getAttribute("style") ?? "";
+		expect(conflictAnchorStyle).toContain("border-bottom:1px solid blue");
+		expect(conflictAnchorStyle).toContain("padding-bottom:2px");
+		expect(conflictAnchorStyle).toContain("background-color:rgb(240, 248, 255)");
+		expect(conflictAnchorStyle).toContain("border-radius:4px");
+		const conflictLeaves = Array.from(anchors[0]?.querySelectorAll("span[leaf]") ?? []);
+		expect(conflictLeaves).toHaveLength(2);
+		const firstConflictStyle = conflictLeaves[0]?.getAttribute("style") ?? "";
+		expect(firstConflictStyle).toBe("color:rgb(10, 20, 30)");
+		const secondConflictStyle = conflictLeaves[1]?.getAttribute("style") ?? "";
+		expect(secondConflictStyle).toBe("border-bottom-color:red;color:rgb(10, 20, 30)");
+
+		// Without any leaf conflict, the box-decoration group still moves onto every leaf.
+		const cleanAnchorStyle = anchors[1]?.getAttribute("style") ?? "";
+		expect(cleanAnchorStyle).toBe("color:rgb(10, 20, 30)");
+		const cleanLeaves = Array.from(anchors[1]?.querySelectorAll("span[leaf]") ?? []);
+		expect(cleanLeaves).toHaveLength(2);
+		for (const leaf of cleanLeaves) {
+			const leafStyle = leaf.getAttribute("style") ?? "";
+			expect(leafStyle).toContain("color:rgb(10, 20, 30)");
+			expect(leafStyle).toContain("border-bottom:1px solid blue");
+			expect(leafStyle).toContain("padding-bottom:2px");
+			expect(leafStyle).toContain("background-color:rgb(240, 248, 255)");
+			expect(leafStyle).toContain("border-radius:4px");
+		}
+	});
 });

@@ -265,8 +265,8 @@ export async function executeModernCopyTransaction(
 			return { error };
 		},
 	);
-	transaction.start();
 	try {
+		transaction.start();
 		const writeFailure = writeResult.then(({ error }) => {
 			if (null !== error) throw error;
 			return new Promise<never>(() => undefined);

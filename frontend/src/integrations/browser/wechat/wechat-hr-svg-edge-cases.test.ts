@@ -4,12 +4,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	computedStyle,
 	declaration,
+	declaredStyleDeclarations,
+	declaredStyleValue,
 	installClipboardTestEnvironment,
 	mockStyleRuntime,
 } from "./wechat-clipboard-test-fixtures";
 import { createDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import { collectPreparedSignatures } from "./wechat-fidelity-signature";
 import { parseSafeStaticHrSvg } from "./wechat-hr-svg-background";
+import { admitsSingleRowVerticalRepeat } from "./wechat-hr-svg-layout";
 import {
 	serializeClipboardPayload,
 	serializeClipboardPayloadSynchronously,
@@ -214,6 +217,102 @@ describe("wechat-hr-svg edge cases and regressions", () => {
 					document,
 				),
 			).not.toBeNull();
+		});
+
+		it("admits zero-length coincident polylines/polygons with round or square stroke-linecap (own or inherited) and rejects butt or fill-only", async () => {
+			// ① Coincident two-point polyline with own stroke-linecap="round"
+			const ownRoundSvg =
+				'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><polyline points="8,8 8,8" fill="none" stroke="#900" stroke-width="6" stroke-linecap="round"/></svg>';
+			expect(parseSafeStaticHrSvg(svgBgUrl(ownRoundSvg), document)).not.toBeNull();
+
+			// ① Coincident two-point polyline inheriting stroke-linecap="round" from <g> and <svg>
+			const inheritedGroupRoundSvg =
+				'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><g stroke-linecap="round"><polyline points="8,8 8,8" fill="none" stroke="#900" stroke-width="6"/></g></svg>';
+			expect(
+				parseSafeStaticHrSvg(svgBgUrl(inheritedGroupRoundSvg), document),
+			).not.toBeNull();
+			const inheritedRootRoundSvg =
+				'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" stroke-linecap="round"><polyline points="8,8 8,8" fill="none" stroke="#900" stroke-width="6"/></svg>';
+			expect(
+				parseSafeStaticHrSvg(svgBgUrl(inheritedRootRoundSvg), document),
+			).not.toBeNull();
+
+			// Verify full serialization exports SVG for both own and <g>-inherited round linecap
+			for (const markup of [ownRoundSvg, inheritedGroupRoundSvg]) {
+				const { preview, resolver } = buildPreviewWithHr(
+					{
+						width: "120px",
+						height: "16px",
+						"background-image": svgBgUrl(markup),
+						"background-size": "16px 16px",
+						"background-repeat": "no-repeat",
+						"background-position": "center",
+					},
+					{ hrRectWidth: 120, hrRectHeight: 16 },
+				);
+				const runtime = mockStyleRuntime(resolver);
+				const payload = await serializeClipboardPayload(
+					preview,
+					runtime,
+					new Map(),
+				);
+				expect(
+					serializeClipboardPayloadSynchronously(preview, runtime)?.html,
+				).toBe(payload.html);
+				const holder = document.createElement("div");
+				holder.innerHTML = payload.html;
+				expect(holder.querySelector("hr")).toBeNull();
+				expect(holder.querySelectorAll("svg")).toHaveLength(1);
+				expect(holder.querySelector("polyline")?.getAttribute("points")).toBe(
+					"8 8 8 8",
+				);
+			}
+
+			// ② Coincident two-point polyline and three-point polygon with stroke-linecap="square" / "round"
+			expect(
+				parseSafeStaticHrSvg(
+					svgBgUrl(
+						'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><polyline points="8,8 8,8" fill="none" stroke="#900" stroke-width="6" stroke-linecap="square"/></svg>',
+					),
+					document,
+				),
+			).not.toBeNull();
+			expect(
+				parseSafeStaticHrSvg(
+					svgBgUrl(
+						'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><g stroke-linecap="square"><polygon points="8,8 8,8 8,8" fill="none" stroke="#900" stroke-width="6"/></g></svg>',
+					),
+					document,
+				),
+			).not.toBeNull();
+
+			// ③ Coincident two-point polyline with default butt (no stroke-linecap) or explicit butt override -> rejected
+			expect(
+				parseSafeStaticHrSvg(
+					svgBgUrl(
+						'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><polyline points="8,8 8,8" fill="none" stroke="#900" stroke-width="6"/></svg>',
+					),
+					document,
+				),
+			).toBeNull();
+			expect(
+				parseSafeStaticHrSvg(
+					svgBgUrl(
+						'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><g stroke-linecap="round"><polyline points="8,8 8,8" fill="none" stroke="#900" stroke-width="6" stroke-linecap="butt"/></g></svg>',
+					),
+					document,
+				),
+			).toBeNull();
+
+			// ④ Fill-only two-point polyline (even with stroke-linecap="round") -> remains rejected
+			expect(
+				parseSafeStaticHrSvg(
+					svgBgUrl(
+						'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><polyline points="0,8 16,8" fill="#900" stroke-linecap="round"/></svg>',
+					),
+					document,
+				),
+			).toBeNull();
 		});
 	});
 
@@ -484,6 +583,122 @@ describe("wechat-hr-svg edge cases and regressions", () => {
 			unpaddedHolder.innerHTML = unpaddedPayload.html;
 			expect(unpaddedHolder.querySelector("hr")).toBeNull();
 			expect(unpaddedHolder.querySelectorAll("svg")).toHaveLength(1);
+		});
+
+		it("preserves content-box on padded percentage-width <hr> so height:18px does not collapse to 0px under border-box", async () => {
+			const { preview, resolver } = buildPreviewWithHr(
+				{
+					display: "block",
+					position: "static",
+					float: "none",
+					width: "70%",
+					"min-width": "auto",
+					"max-width": "none",
+					height: "18px",
+					"min-height": "auto",
+					"max-height": "none",
+					"padding-top": "9px",
+					"padding-right": "10px",
+					"padding-bottom": "9px",
+					"padding-left": "10px",
+					"box-sizing": "content-box",
+					"background-origin": "content-box",
+					"background-clip": "content-box",
+					"background-image": squareSvg,
+					"background-size": "18px 18px",
+					"background-repeat": "no-repeat repeat",
+					"background-position": "center",
+				},
+				{ hrRectWidth: 478.5, hrRectHeight: 36, previewRectWidth: 655 },
+			);
+			const runtime = mockStyleRuntime(resolver);
+			const asyncPayload = await serializeClipboardPayload(
+				preview,
+				runtime,
+				new Map(),
+			);
+			const syncPayload = serializeClipboardPayloadSynchronously(
+				preview,
+				runtime,
+			);
+			expect(syncPayload).toEqual(asyncPayload);
+
+			const holder = document.createElement("div");
+			holder.innerHTML = asyncPayload.html;
+			expect(holder.querySelector("hr")).toBeNull();
+			const divider = holder.querySelector("section > section");
+			expect(divider).not.toBeNull();
+			expect(divider?.querySelectorAll("svg")).toHaveLength(1);
+
+			const dividerEl = divider as Element;
+			const boxSizingDecls = declaredStyleDeclarations(dividerEl, "box-sizing");
+			expect(boxSizingDecls).toHaveLength(1);
+			expect(boxSizingDecls[0]?.value).toBe("content-box");
+			expect(boxSizingDecls[0]?.important).toBe(true);
+			expect(dividerEl.getAttribute("style")).not.toContain(
+				"box-sizing:border-box",
+			);
+			expect(declaredStyleValue(dividerEl, "height")).toBe("18px");
+			expect(declaredStyleValue(dividerEl, "padding-top")).toBe("9px");
+			expect(declaredStyleValue(dividerEl, "padding-bottom")).toBe("9px");
+			expect(declaredStyleValue(dividerEl, "padding-left")).toBe("10px");
+			expect(declaredStyleValue(dividerEl, "padding-right")).toBe("10px");
+			expect(declaredStyleValue(dividerEl, "width")).toBe("70%");
+			expect(declaredStyleValue(dividerEl, "max-width")).toBe("100%");
+			expect(declaredStyleValue(dividerEl, "overflow")).toBe("hidden");
+		});
+
+		it("applies symmetric epsilon tolerance for vertical space height checks and rejects vertical round repeat", () => {
+			const baseParams = {
+				repeatX: "no-repeat" as const,
+				repeatY: "space" as const,
+				containerHeight: 18,
+				verticalBoxes: {
+					contentHeight: 18,
+					positioningHeight: 18,
+					paintingHeight: 19,
+				},
+				tile: {
+					slotWidth: 18,
+					slotHeight: 18 + 1e-12,
+					graphicWidth: 18,
+					graphicHeight: 18 + 1e-12,
+					usesIntrinsicFit: false,
+				},
+				positionY: "center",
+				hasYOffset: false,
+				singleSpacedColumn: false,
+				exactSingleColumn: true,
+				verticalPadding: false,
+				intrinsicLetterbox: false,
+			};
+			expect(admitsSingleRowVerticalRepeat(baseParams)).toBe(true);
+			expect(
+				admitsSingleRowVerticalRepeat({
+					...baseParams,
+					tile: {
+						...baseParams.tile,
+						slotHeight: 18 + 1e-6,
+						graphicHeight: 18 + 1e-6,
+					},
+				}),
+			).toBe(false);
+			expect(
+				admitsSingleRowVerticalRepeat({
+					...baseParams,
+					repeatY: "round",
+					verticalBoxes: {
+						contentHeight: 18,
+						positioningHeight: 18,
+						paintingHeight: 18,
+					},
+					tile: {
+						...baseParams.tile,
+						slotHeight: 18,
+						graphicHeight: 18,
+					},
+				}),
+			).toBe(false);
 		});
 
 		it("skips projection when vertical padding cannot be resolved to pixels and invalidates freshness on padding change", async () => {

@@ -805,6 +805,11 @@ responsive width, height, and opacity, with no fixed desktop width override and
 no plain-text artifacts) holding inline `<svg>` tiles sized and distributed
 from `background-repeat`, `background-size`, and `background-position` on physical
 axes. Preserve SVG stroke width and dash lengths at round-trip precision.
+`contain` and `cover` size the tile by the intrinsic width and height when both
+are present, otherwise by the `viewBox` ratio. `preserveAspectRatio` controls
+the SVG artwork inside that tile. An intrinsic fit retains its letterboxed
+viewport for internal alignment and clipping. If repeat needs more than one
+letterboxed tile, keep the ordinary divider.
 Ignore floating-point noise when comparing tile dimensions, counting spaced
 tiles, or checking scaled `cover` bounds against the divider in pixels. Keep the
 ordinary divider when vertical repetition needs more than the supported single

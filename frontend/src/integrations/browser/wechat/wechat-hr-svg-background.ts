@@ -148,6 +148,7 @@ function resolveTileGeometry(
 	slotHeight: number;
 	graphicWidth: number;
 	graphicHeight: number;
+	usesIntrinsicFit: boolean;
 }> | null {
 	const vbW = svg.viewBox[2];
 	const vbH = svg.viewBox[3];
@@ -162,6 +163,7 @@ function resolveTileGeometry(
 
 	let slotWidth: number;
 	let slotHeight: number;
+	let usesIntrinsicFit = false;
 
 	if (
 		0 === tokens.length ||
@@ -178,20 +180,27 @@ function resolveTileGeometry(
 			slotHeight = containerHeight;
 			slotWidth = containerHeight * aspect;
 		}
-	} else if ("contain" === tokens[0]) {
-		const scale = Math.min(containerWidth / vbW, containerHeight / vbH);
-		slotWidth = vbW * scale;
-		slotHeight = vbH * scale;
-	} else if ("cover" === tokens[0]) {
-		// The row cannot reproduce a cropped cover viewport or its positioning.
-		const scale = Math.max(containerWidth / vbW, containerHeight / vbH);
-		if (
-			!Number.isFinite(scale) ||
-			Math.abs(vbW * scale - containerWidth) > TILE_DIMENSION_EPSILON_PX ||
-			Math.abs(vbH * scale - containerHeight) > TILE_DIMENSION_EPSILON_PX
-		) return null;
-		slotWidth = containerWidth;
-		slotHeight = containerHeight;
+	} else if ("contain" === tokens[0] || "cover" === tokens[0]) {
+		const hasIntrinsicSize = null !== svg.intrinsicWidth && null !== svg.intrinsicHeight;
+		usesIntrinsicFit = hasIntrinsicSize;
+		const imageWidth = hasIntrinsicSize ? svg.intrinsicWidth : vbW;
+		const imageHeight = hasIntrinsicSize ? svg.intrinsicHeight : vbH;
+		const widthScale = containerWidth / imageWidth;
+		const heightScale = containerHeight / imageHeight;
+		const cover = "cover" === tokens[0];
+		const scale = cover ? Math.max(widthScale, heightScale) : Math.min(widthScale, heightScale);
+		slotWidth = imageWidth * scale;
+		slotHeight = imageHeight * scale;
+		if (cover) {
+			// The row cannot reproduce a cropped cover viewport or its positioning.
+			if (
+				!Number.isFinite(scale) ||
+				Math.abs(slotWidth - containerWidth) > TILE_DIMENSION_EPSILON_PX ||
+				Math.abs(slotHeight - containerHeight) > TILE_DIMENSION_EPSILON_PX
+			) return null;
+			slotWidth = containerWidth;
+			slotHeight = containerHeight;
+		}
 	} else {
 		const rawW = tokens[0] ?? "auto";
 		const rawH = tokens[1] ?? "auto";
@@ -245,7 +254,7 @@ function resolveTileGeometry(
 		return null;
 	}
 
-	return { slotWidth, slotHeight, graphicWidth, graphicHeight };
+	return { slotWidth, slotHeight, graphicWidth, graphicHeight, usesIntrinsicFit };
 }
 
 function mapPositionAxisToFlex(
@@ -407,17 +416,20 @@ export function captureWechatHrSvgBackground(
 	const x = backgroundPositionAxis(position.x, "x");
 	const y = backgroundPositionAxis(position.y, "y");
 	const flexAlignments = ["start", "center", "end"];
+	const slotGap = Math.max(0, tile.slotWidth - tile.graphicWidth);
+	const horizontalPadding = slotGap > TILE_DIMENSION_EPSILON_PX;
+	const verticalPadding = tile.slotHeight - tile.graphicHeight > TILE_DIMENSION_EPSILON_PX;
+	const intrinsicLetterbox = tile.usesIntrinsicFit && (horizontalPadding || verticalPadding);
 	const spacedColumnCount = "space" === repeatX
 		? Math.max(1, Math.floor((containerWidth + TILE_DIMENSION_EPSILON_PX) / tile.slotWidth))
 		: 0;
 	const singleSpacedColumn = 1 === spacedColumnCount;
 	const exactSingleColumn = tile.slotWidth - containerWidth <= TILE_DIMENSION_EPSILON_PX &&
-		Math.abs(tile.graphicWidth - tile.slotWidth) <= TILE_DIMENSION_EPSILON_PX &&
+		(!horizontalPadding || intrinsicLetterbox) &&
 		!position.xOffset && flexAlignments.includes(x);
 	if (singleSpacedColumn && !exactSingleColumn) return null;
 	// With space, fewer than two fitting tiles use a single positioned image.
-	// Only admit it when collapsing the SVG viewport to its graphic size
-	// cannot discard alignment space within that viewport.
+	// Only admit it if there is no viewport padding or the projection preserves it.
 	const fullHeightTile = Math.abs(tile.slotHeight - containerHeight) <= TILE_DIMENSION_EPSILON_PX;
 	if ("space" === repeatY && !fullHeightTile) {
 		if (
@@ -425,7 +437,7 @@ export function captureWechatHrSvgBackground(
 			("no-repeat" !== repeatX && !singleSpacedColumn) ||
 			tile.slotHeight > containerHeight ||
 			!exactSingleColumn ||
-			Math.abs(tile.graphicHeight - tile.slotHeight) > TILE_DIMENSION_EPSILON_PX ||
+			(verticalPadding && !intrinsicLetterbox) ||
 			position.yOffset ||
 			!flexAlignments.includes(y)
 		) {
@@ -454,7 +466,6 @@ export function captureWechatHrSvgBackground(
 				? Math.min(MOBILE_ARTICLE_WIDTH_PX, semanticWidthPx)
 				: MOBILE_ARTICLE_WIDTH_PX;
 
-	const slotGap = Math.max(0, tile.slotWidth - tile.graphicWidth);
 	const isSpacedTile = slotGap > tile.graphicWidth * 0.05;
 
 	const alignItems = mapPositionAxisToFlex(position.y, "y", "center");
@@ -463,12 +474,19 @@ export function captureWechatHrSvgBackground(
 		"x",
 		"flex-start",
 	);
+	const intrinsicRepeat = intrinsicLetterbox && ("no-repeat" !== repeatX || "no-repeat" !== repeatY);
+	if (intrinsicRepeat && (
+		("no-repeat" !== repeatX && !singleSpacedColumn && (
+			Math.abs(tile.slotWidth - containerWidth) > TILE_DIMENSION_EPSILON_PX || position.xOffset || !flexAlignments.includes(x)
+		)) ||
+		("no-repeat" !== repeatY && "space" !== repeatY && !fullHeightTile)
+	)) return null;
 
 	let tileCount: number;
 	let justifyContent: WechatHrSvgBackgroundCapture["justifyContent"];
 	let continuousTile = false;
 
-	if ("no-repeat" === repeatX || singleSpacedColumn) {
+	if ("no-repeat" === repeatX || singleSpacedColumn || intrinsicRepeat) {
 		tileCount = 1;
 		justifyContent = positionalJustify;
 	} else if ("space" === repeatX) {
@@ -503,12 +521,14 @@ export function captureWechatHrSvgBackground(
 		continuousTile = true;
 	}
 
+	// Keep the letterbox so the SVG owns alignment and clips at the original
+	// viewport edge, not at the viewBox edge (which can cut off strokes).
 	return Object.freeze({
 		source,
 		svg,
 		tileCount,
-		graphicWidth: tile.graphicWidth,
-		graphicHeight: tile.graphicHeight,
+		graphicWidth: intrinsicLetterbox ? tile.slotWidth : tile.graphicWidth,
+		graphicHeight: intrinsicLetterbox ? tile.slotHeight : tile.graphicHeight,
 		alignItems,
 		justifyContent,
 		continuousTile,

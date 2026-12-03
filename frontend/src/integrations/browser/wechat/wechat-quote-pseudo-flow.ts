@@ -288,8 +288,9 @@ function ownerPaintSignature(owner: Element): string {
     .join(';');
 }
 
-function captureSnapshot(input: QuotePseudoFlowPlanningBaseInput): QuotePseudoFlowSnapshot {
+function captureSnapshot(input: QuotePseudoFlowPlanningBaseInput): QuotePseudoFlowSnapshot | null {
   const ownerComputed = input.getComputedStyle(input.source);
+  if ('ltr' !== sourceDirection(input.source, ownerComputed)) return null;
   const rawOwnerComputed = input.dimensionSemantics?.getComputedStyle(input.source) ?? null;
   const owner = Object.fromEntries(
     OWNER_GEOMETRY_PROPERTIES.map((property) => {
@@ -591,8 +592,9 @@ const quoteFlowSources = new WeakMap<QuotePseudoFlowPlan, Element>();
 
 export function captureQuotePseudoFlowSnapshot(
   input: QuotePseudoFlowPlanningBaseInput
-): QuotePseudoFlowPlanningSnapshot {
+): QuotePseudoFlowPlanningSnapshot | null {
   const snapshot = captureSnapshot(input);
+  if (!snapshot) return null;
   validateAdmission(input, snapshot);
   const markerIndependentPlan = createPlanWithoutMarker(input, snapshot);
   return Object.freeze({
@@ -610,6 +612,7 @@ export function captureQuotePseudoFlowSnapshot(
 
 export function planQuotePseudoFlow(input: QuotePseudoFlowPlanningInput): QuotePseudoFlowPlan | null {
   const snapshot = captureSnapshot(input);
+  if (!snapshot) return null;
   const plan = createPlan(input, snapshot);
   quoteFlowSources.set(plan, input.source);
   return plan;

@@ -99,6 +99,7 @@ export function normalizeCodeFrames(root: HTMLElement): void {
       header,
       [
         'display:block',
+        'direction:ltr',
         'width:100%',
         `height:${reservedHeight}px`,
         'box-sizing:border-box',

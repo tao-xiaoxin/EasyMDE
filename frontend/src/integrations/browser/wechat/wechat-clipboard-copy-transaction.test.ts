@@ -202,6 +202,71 @@ describe("executeModernCopyTransaction", () => {
 		await Promise.resolve();
 		expect(assertBlobCurrent).not.toHaveBeenCalled();
 	});
+
+	it("handles a synchronous throw from transaction.start() explicitly with blob rejection, cleanup, and abort detachment", async () => {
+		const controller = new AbortController();
+		const removeEventListener = vi.spyOn(
+			controller.signal,
+			"removeEventListener",
+		);
+		const payloadDeferred = deferred<SerializedClipboardPayload>();
+		const cleanup = vi.fn();
+		const startError = new Error("wechat-transaction-start-failed");
+		const onFailure = vi.fn(() => ({
+			code: "wechat-copy-failed" as const,
+			status: "failed" as const,
+		}));
+		let htmlBlobPromise: Promise<Blob> | null = null;
+		let textBlobPromise: Promise<Blob> | null = null;
+
+		const runtime = createModernRuntime(async (items) => {
+			const item = items[0] as unknown as {
+				payload: Record<string, Promise<Blob>>;
+			};
+			htmlBlobPromise = item.payload["text/html"] ?? null;
+			textBlobPromise = item.payload["text/plain"] ?? null;
+			await Promise.all([htmlBlobPromise, textBlobPromise]);
+		});
+
+		const transaction: ModernCopyTransaction = {
+			assertBlobCurrent: vi.fn(),
+			cleanup,
+			defaultTimeoutMs: 5_000,
+			finalize: vi.fn(),
+			finishTotal: vi.fn(),
+			onFailure,
+			onSynchronousModernFailure: vi.fn(() => ({
+				code: "wechat-copy-failed" as const,
+				status: "failed" as const,
+			})),
+			payload: payloadDeferred.promise,
+			preparationTimeoutCode: "wechat-clipboard-preparation-timeout",
+			start: () => {
+				throw startError;
+			},
+		};
+
+		const result = await executeModernCopyTransaction(
+			runtime,
+			{ signal: controller.signal },
+			() => false,
+			transaction,
+		);
+
+		expect(result).toEqual({ code: "wechat-copy-failed", status: "failed" });
+		expect(onFailure).toHaveBeenCalledWith(startError);
+		expect(cleanup).toHaveBeenCalled();
+		expect(removeEventListener).toHaveBeenCalledWith(
+			"abort",
+			expect.any(Function),
+		);
+		await expect(htmlBlobPromise).rejects.toThrow(
+			"wechat-transaction-start-failed",
+		);
+		await expect(textBlobPromise).rejects.toThrow(
+			"wechat-transaction-start-failed",
+		);
+	});
 });
 
 describe("nativeVisualStyleProperties", () => {

@@ -327,6 +327,33 @@ export function hasRepeatingBackground(computed: CSSStyleDeclaration): boolean {
   );
 }
 
+const NORMAL_FLOW_THEME_IMAGE_HOST_DISPLAYS = new Set([
+  'block',
+  'flow-root',
+  'list-item',
+  'inline-block',
+  'flex',
+  'inline-flex',
+  'grid',
+  'inline-grid',
+  'table-cell',
+  'table-caption'
+]);
+
+/**
+ * Only block-level and atomic inline-level containers can host a normal-flow
+ * `display:flow-root` backdrop carrier or `display:block` materialized image
+ * without splitting a surrounding inline line box.
+ */
+export function supportsNormalFlowThemeBackgroundHost(computed: CSSStyleDeclaration): boolean {
+  const display = computed.getPropertyValue('display').trim().toLowerCase();
+  return NORMAL_FLOW_THEME_IMAGE_HOST_DISPLAYS.has(display);
+}
+
+export function shouldPreserveThemeBackgroundAsCss(computed: CSSStyleDeclaration): boolean {
+  return hasRepeatingBackground(computed) || !supportsNormalFlowThemeBackgroundHost(computed);
+}
+
 export function backgroundLength(value: string): string | null {
   return /^(?:0|(?:\d+(?:\.\d+)?)(?:px|em|rem|%|vw|vh))$/.test(value) ? value : null;
 }
@@ -421,6 +448,7 @@ export function backgroundImagePosition(computed: CSSStyleDeclaration, index: nu
 }
 
 const ZERO_CSS_LENGTH = /^-?0(?:\.0+)?(?:px|em|rem|%|vw|vh)?$/i;
+const FINITE_CSS_PERCENTAGE = /^(?:0|(?:\d+(?:\.\d*)?|\.\d+))%$/;
 const FLEX_CONTAINER_STYLE_PROPERTIES = new Set([
   'flex-direction',
   'flex-wrap',
@@ -455,10 +483,32 @@ function formatOverlayPx(value: number): string {
   return `${Object.is(rounded, -0) ? 0 : rounded}px`;
 }
 
+function formatOverlayPercent(value: number): string {
+  const rounded = Math.round(value * 10_000) / 10_000;
+  return `${Object.is(rounded, -0) ? 0 : rounded}%`;
+}
+
 function negateCssLength(value: string): string {
   const trimmed = value.trim();
   if (!trimmed || ZERO_CSS_LENGTH.test(trimmed)) return '0px';
   return trimmed.startsWith('-') ? trimmed.slice(1) : `-${trimmed}`;
+}
+
+function effectiveInlineDeclarationValue(clone: Element, property: string): string | null {
+  let effectiveInline: CssDeclaration | null = null;
+  for (const declaration of splitCssDeclarations(clone.getAttribute('style') ?? '')) {
+    if (declaration.property !== property) continue;
+    if (effectiveInline?.important && !declaration.important) continue;
+    effectiveInline = declaration;
+  }
+  return effectiveInline ? effectiveInline.value.trim() : null;
+}
+
+function finiteCssPercentageValue(value: string): number | null {
+  const trimmed = value.trim();
+  if (!FINITE_CSS_PERCENTAGE.test(trimmed)) return null;
+  const parsed = Number.parseFloat(trimmed.slice(0, -1));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function resolveEffectiveHostPadding(
@@ -466,19 +516,85 @@ function resolveEffectiveHostPadding(
   computed: CSSStyleDeclaration,
   property: 'padding-top' | 'padding-right' | 'padding-left'
 ): number {
-  let effectiveInline: CssDeclaration | null = null;
-  for (const declaration of splitCssDeclarations(clone.getAttribute('style') ?? '')) {
-    if (declaration.property !== property) continue;
-    if (effectiveInline?.important && !declaration.important) continue;
-    effectiveInline = declaration;
-  }
-  if (effectiveInline) {
-    const trimmed = effectiveInline.value.trim();
-    if (ZERO_CSS_LENGTH.test(trimmed)) return 0;
-    const inlinePx = finiteCssPixelValue(trimmed);
+  const inlineValue = effectiveInlineDeclarationValue(clone, property);
+  if (null !== inlineValue) {
+    if (ZERO_CSS_LENGTH.test(inlineValue)) return 0;
+    const inlinePx = finiteCssPixelValue(inlineValue);
     if (null !== inlinePx) return Math.max(0, inlinePx);
   }
   return Math.max(0, finiteCssPixelValue(computed.getPropertyValue(property)) ?? 0);
+}
+
+type HorizontalPaddingSpec =
+  | Readonly<{ kind: 'px'; value: number }>
+  | Readonly<{ kind: 'percent'; value: number }>;
+
+function resolveHorizontalHostPaddingSpec(
+  clone: Element,
+  computed: CSSStyleDeclaration,
+  property: 'padding-left' | 'padding-right'
+): HorizontalPaddingSpec {
+  const inlineValue = effectiveInlineDeclarationValue(clone, property);
+  if (null !== inlineValue) {
+    if (ZERO_CSS_LENGTH.test(inlineValue)) return { kind: 'px', value: 0 };
+    const inlinePercent = finiteCssPercentageValue(inlineValue);
+    if (null !== inlinePercent) return { kind: 'percent', value: inlinePercent };
+    const inlinePx = finiteCssPixelValue(inlineValue);
+    if (null !== inlinePx) return { kind: 'px', value: Math.max(0, inlinePx) };
+  }
+  return { kind: 'px', value: Math.max(0, finiteCssPixelValue(computed.getPropertyValue(property)) ?? 0) };
+}
+
+function resolveHorizontalBackdropBleed(
+  clone: Element,
+  computed: CSSStyleDeclaration
+): Readonly<{ marginLeft: string; marginRight: string }> {
+  const left = resolveHorizontalHostPaddingSpec(clone, computed, 'padding-left');
+  const right = resolveHorizontalHostPaddingSpec(clone, computed, 'padding-right');
+  const leftPct = 'percent' === left.kind ? left.value : 0;
+  const rightPct = 'percent' === right.kind ? right.value : 0;
+
+  // Host percentage horizontal padding resolves against the host's containing
+  // block width W, while a child carrier's percentage margin resolves against
+  // the host's content-box width. Scaling by 1 / contentFraction keeps the
+  // carrier aligned to the host's padding edges across destination column
+  // widths without emitting calc().
+  let percentageContentFraction: number | null = null;
+  if (leftPct > 0 || rightPct > 0) {
+    const inlineWidth = effectiveInlineDeclarationValue(clone, 'width');
+    const widthLower = inlineWidth?.toLowerCase() ?? '';
+    const isAutoWidth = !widthLower || 'auto' === widthLower;
+    const explicitWidthPct = !isAutoWidth && inlineWidth ? finiteCssPercentageValue(inlineWidth) : null;
+    if (isAutoWidth || (null !== explicitWidthPct && explicitWidthPct > 0)) {
+      const boxSizing = (
+        effectiveInlineDeclarationValue(clone, 'box-sizing') ??
+        computed.getPropertyValue('box-sizing')
+      )
+        .trim()
+        .toLowerCase();
+      const baseFraction = (explicitWidthPct ?? 100) / 100;
+      const fraction =
+        'content-box' === boxSizing && null !== explicitWidthPct
+          ? baseFraction
+          : baseFraction - (leftPct + rightPct) / 100;
+      if (fraction > 0) percentageContentFraction = fraction;
+    }
+  }
+
+  const formatSide = (spec: HorizontalPaddingSpec, property: 'padding-left' | 'padding-right'): string => {
+    if ('percent' === spec.kind) {
+      if (null !== percentageContentFraction) {
+        return formatOverlayPercent(-(spec.value / percentageContentFraction));
+      }
+      return formatOverlayPx(-Math.max(0, finiteCssPixelValue(computed.getPropertyValue(property)) ?? 0));
+    }
+    return formatOverlayPx(-spec.value);
+  };
+
+  return {
+    marginLeft: formatSide(left, 'padding-left'),
+    marginRight: formatSide(right, 'padding-right')
+  };
 }
 
 function resolvePaddingBoxHeight(computed: CSSStyleDeclaration, source?: Element): number | null {
@@ -678,8 +794,7 @@ function createNormalFlowBackdropCarrier(
   source?: Element
 ): HTMLSpanElement {
   const paddingTop = resolveEffectiveHostPadding(clone, computed, 'padding-top');
-  const paddingRight = resolveEffectiveHostPadding(clone, computed, 'padding-right');
-  const paddingLeft = resolveEffectiveHostPadding(clone, computed, 'padding-left');
+  const { marginLeft, marginRight } = resolveHorizontalBackdropBleed(clone, computed);
   const paddingBoxHeight = resolvePaddingBoxHeight(computed, source);
   const carrierHeight = Math.max(paddingBoxHeight ?? 0, paddingTop);
 
@@ -691,8 +806,8 @@ function createNormalFlowBackdropCarrier(
     'display:flow-root',
     `height:${formatOverlayPx(paddingTop)}`,
     `margin-top:${formatOverlayPx(-paddingTop)}`,
-    `margin-right:${formatOverlayPx(-paddingRight)}`,
-    `margin-left:${formatOverlayPx(-paddingLeft)}`,
+    `margin-right:${marginRight}`,
+    `margin-left:${marginLeft}`,
     'margin-bottom:0px',
     'min-height:0px',
     'padding:0px',
@@ -781,7 +896,7 @@ export function appendThemeImages(
   emptyDecoration: boolean,
   source?: Element
 ): void {
-  if (!imageLayers.length) return;
+  if (!imageLayers.length || !supportsNormalFlowThemeBackgroundHost(computed)) return;
   const document = clone.ownerDocument;
   const overlay = !emptyDecoration && Boolean(clone.textContent?.trim() || clone.children.length);
   const hasPositionedLayer =

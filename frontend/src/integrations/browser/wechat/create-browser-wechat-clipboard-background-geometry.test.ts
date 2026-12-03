@@ -192,12 +192,17 @@ describe('createBrowserWechatClipboard', () => {
     const carrier = holder.querySelector('h4 > span[aria-hidden="true"]');
     const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
     const slotStyle = carrier?.firstElementChild?.firstElementChild?.getAttribute('style') ?? '';
-    const imageStyle = carrier?.querySelector('img')?.getAttribute('style') ?? '';
+    const image = carrier?.querySelector('img');
+    expect(image).not.toBeNull();
+    expect(image?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    const imageStyle = image?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('justify-content:center');
     expect(carrierStyle).toContain('align-items:flex-start');
     expect(carrierStyle).toContain('height:40px');
     expect(carrier?.getAttribute('style')).toContain('margin-bottom:0px');
     expect(slotStyle).not.toContain('transform:');
+    expect(imageStyle).toContain('width:30px');
+    expect(imageStyle).toContain('height:30px');
     expect(imageStyle).not.toContain('position:absolute');
     expect(fetch).toHaveBeenCalledOnce();
   });
@@ -326,7 +331,10 @@ describe('createBrowserWechatClipboard', () => {
     const carrier = holder.querySelector('h5 > span[aria-hidden="true"]');
     const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
     const slotStyle = carrier?.firstElementChild?.firstElementChild?.getAttribute('style') ?? '';
-    const imageStyle = carrier?.querySelector('img')?.getAttribute('style') ?? '';
+    const image = carrier?.querySelector('img');
+    expect(image).not.toBeNull();
+    expect(image?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    const imageStyle = image?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('justify-content:flex-start');
     expect(carrierStyle).toContain('align-items:flex-start');
     expect(carrierStyle).toContain('height:40px');
@@ -334,6 +342,8 @@ describe('createBrowserWechatClipboard', () => {
     expect(slotStyle).toContain('margin-left:25%');
     expect(slotStyle).toContain('transform:translateX(-25%)');
     expect(slotStyle).toContain('margin-top:7.5px');
+    expect(imageStyle).toContain('width:30px');
+    expect(imageStyle).toContain('height:30px');
     expect(imageStyle).not.toContain('position:absolute');
     expect(imageStyle).not.toContain('transform:');
     expect(fetch).toHaveBeenCalledOnce();
@@ -558,7 +568,10 @@ describe('createBrowserWechatClipboard', () => {
     const carrier = holder.querySelector('h3 > span[aria-hidden="true"]');
     const carrierStyle = carrier?.firstElementChild?.getAttribute('style') ?? '';
     const slotStyle = carrier?.firstElementChild?.firstElementChild?.getAttribute('style') ?? '';
-    const imageStyle = carrier?.querySelector('img')?.getAttribute('style') ?? '';
+    const image = carrier?.querySelector('img');
+    expect(image).not.toBeNull();
+    expect(image?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    const imageStyle = image?.getAttribute('style') ?? '';
     expect(carrierStyle).toContain('justify-content:flex-end');
     expect(carrierStyle).toContain('align-items:flex-end');
     expect(carrierStyle).toContain('height:40px');
@@ -567,6 +580,8 @@ describe('createBrowserWechatClipboard', () => {
     expect(slotStyle).toContain('margin-bottom:6px');
     expect(slotStyle).not.toContain('margin-top:12px');
     expect(slotStyle).not.toContain('margin-left:12px');
+    expect(imageStyle).toContain('width:20px');
+    expect(imageStyle).toContain('height:20px');
     expect(imageStyle).not.toContain('position:absolute');
   });
 
@@ -856,13 +871,19 @@ describe('createBrowserWechatClipboard', () => {
 
     const paddedCarrier = holder.querySelector('h2 > span[aria-hidden="true"]');
     const paddedCarrierStyle = paddedCarrier?.getAttribute('style') ?? '';
+    const paddedImage = paddedCarrier?.querySelector('img');
+    expect(paddedImage).not.toBeNull();
+    expect(paddedImage?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    const paddedImageStyle = paddedImage?.getAttribute('style') ?? '';
     expect(paddedCarrier?.firstElementChild?.getAttribute('style')).toContain('height:96px');
     expect(paddedCarrierStyle).toContain('height:12px');
     expect(paddedCarrierStyle).toContain('margin-top:-12px');
     expect(paddedCarrierStyle).toContain('margin-right:-20px');
     expect(paddedCarrierStyle).toContain('margin-bottom:0px');
     expect(paddedCarrierStyle).toContain('margin-left:-16px');
-    expect(paddedCarrier?.querySelector('img')?.getAttribute('style')).not.toContain('position:absolute');
+    expect(paddedImageStyle).toContain('width:30px');
+    expect(paddedImageStyle).toContain('height:30px');
+    expect(paddedImageStyle).not.toContain('position:absolute');
 
     // Empty-host materialized images (`h2 .prefix` and `h4 .content::before`)
     // stay direct normal-flow `<img>` children without backdrop carriers.

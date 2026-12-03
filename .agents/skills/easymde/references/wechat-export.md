@@ -825,10 +825,12 @@ letterboxed viewport for internal alignment and clipping. If repeat needs more
 than one letterboxed tile, keep the ordinary divider.
 Ignore floating-point noise symmetrically when comparing tile dimensions,
 counting spaced tiles, or checking scaled `cover` bounds against the divider in
-pixels. Evaluate vertical repetition against the background positioning area
-and keep the ordinary divider when vertical repetition needs more than the
-supported single row or `cover` cannot guarantee an uncropped box across
-narrower destinations. Unsafe, unsupported, multi-layer, invalid, or
+pixels. Evaluate tile placement, clipping, and vertical repetition against the
+background positioning and painting areas: admit a padded or bordered divider
+when its single positioned tile fits inside and aligns identically with the
+projected content box, and keep the ordinary divider when vertical or horizontal
+repetition, asymmetric insets, or clipping cannot be reproduced faithfully or
+when `cover` cannot guarantee an uncropped box across narrower destinations. Unsafe, unsupported, multi-layer, invalid, or
 oversized SVG data URLs remain stripped to `none`. Source `<hr>` SVG background
 inputs participate in freshness signatures so style changes invalidate prepared
 payloads.

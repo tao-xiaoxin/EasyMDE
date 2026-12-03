@@ -1,8 +1,16 @@
 import { splitCssList } from "./wechat-css-list";
+import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import { finitePixelValue } from "./wechat-style-policy-content-box";
 
 export const TILE_DIMENSION_EPSILON_PX = 1e-9;
 export const MOBILE_ARTICLE_WIDTH_PX = 288;
+const PORTABLE_ROOT_MAX_HORIZONTAL_PADDING_PX = 16;
+
+const PROVABLE_CONTAINING_BLOCK_DISPLAYS: ReadonlySet<string> = new Set([
+	"block",
+	"flow-root",
+	"list-item",
+]);
 
 export const FLEX_ALIGNMENTS: ReadonlySet<string> = new Set([
 	"start",
@@ -58,7 +66,7 @@ function parseHrBoxSizing(
 
 function parseOptionalNonNegativePx(rawValue: string): number | null {
 	const trimmed = rawValue.trim();
-	if (!trimmed) return 0;
+	if (!trimmed || "0" === trimmed) return 0;
 	const px = finitePixelValue(trimmed);
 	return null !== px && px >= 0 ? px : null;
 }
@@ -389,92 +397,317 @@ export function resolveAxisSingleTileFlexAlign(
 	return null;
 }
 
-function parseMobileWidthBound(
-	rawValue: string,
-	allowKeyword: "auto" | "none",
-): Readonly<{ px: number; isPercent: boolean; isKeyword: boolean }> | null {
+function parseMobileLengthPx(rawValue: string, basisPx: number): number | null {
 	const normalized = rawValue.trim().toLowerCase();
-	if (!normalized || allowKeyword === normalized) {
-		return {
-			px:
-				"auto" === allowKeyword
-					? MOBILE_ARTICLE_WIDTH_PX
-					: Number.POSITIVE_INFINITY,
-			isPercent: false,
-			isKeyword: true,
-		};
-	}
+	if ("0" === normalized) return 0;
 	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(normalized);
 	if (pctMatch?.[1]) {
 		const pct = Number(pctMatch[1]);
-		if (Number.isFinite(pct) && pct >= 0) {
-			return {
-				px: (MOBILE_ARTICLE_WIDTH_PX * pct) / 100,
-				isPercent: true,
-				isKeyword: false,
-			};
-		}
-		return null;
+		return Number.isFinite(pct) && pct >= 0 ? (basisPx * pct) / 100 : null;
 	}
 	const px = finitePixelValue(normalized);
-	return null !== px && px >= 0
-		? { px, isPercent: false, isKeyword: false }
-		: null;
+	return null !== px && px >= 0 ? px : null;
+}
+
+function parseAutoHorizontalMarginPx(
+	rawValue: string,
+	containingBlockWidth: number,
+): number | null {
+	const normalized = rawValue.trim().toLowerCase();
+	if (!normalized || "auto" === normalized) {
+		return 0;
+	}
+	return parseMobileLengthPx(normalized, containingBlockWidth);
+}
+
+function estimateMobileBoxContentWidth(
+	params: Readonly<{
+		containingBlockWidth: number;
+		boxSizing: "content-box" | "border-box";
+		rawWidth: string;
+		rawMaxWidth: string;
+		readMargins: () => readonly [string, string];
+		horizontalEdges: number;
+	}>,
+): number | null {
+	const {
+		containingBlockWidth,
+		boxSizing,
+		rawWidth,
+		rawMaxWidth,
+		readMargins,
+		horizontalEdges,
+	} = params;
+	if (!Number.isFinite(containingBlockWidth) || containingBlockWidth <= 0) {
+		return null;
+	}
+	const normalizedWidth = rawWidth.trim().toLowerCase();
+	const widthAuto = !normalizedWidth || "auto" === normalizedWidth;
+	const widthPx = widthAuto
+		? null
+		: parseMobileLengthPx(normalizedWidth, containingBlockWidth);
+	if (!widthAuto && null === widthPx) return null;
+
+	const normalizedMaxWidth = rawMaxWidth.trim().toLowerCase();
+	const maxWidthNone = !normalizedMaxWidth || "none" === normalizedMaxWidth;
+	const maxWidthPx = maxWidthNone
+		? Number.POSITIVE_INFINITY
+		: parseMobileLengthPx(normalizedMaxWidth, containingBlockWidth);
+	if (null === maxWidthPx) return null;
+
+	if (widthAuto) {
+		const [rawMarginLeft, rawMarginRight] = readMargins();
+		const marginLeft = parseAutoHorizontalMarginPx(
+			rawMarginLeft,
+			containingBlockWidth,
+		);
+		const marginRight = parseAutoHorizontalMarginPx(
+			rawMarginRight,
+			containingBlockWidth,
+		);
+		if (null === marginLeft || null === marginRight) return null;
+		const autoBorderBox = Math.max(
+			0,
+			containingBlockWidth - marginLeft - marginRight,
+		);
+		if ("border-box" === boxSizing) {
+			const borderBox = Math.min(autoBorderBox, maxWidthPx);
+			return Math.max(0, borderBox - horizontalEdges);
+		}
+		const autoContent = Math.max(0, autoBorderBox - horizontalEdges);
+		return Math.max(
+			0,
+			Math.min(
+				autoContent,
+				maxWidthPx,
+				containingBlockWidth - horizontalEdges,
+			),
+		);
+	}
+
+	if ("border-box" === boxSizing) {
+		const borderBox = Math.min(
+			containingBlockWidth,
+			widthPx as number,
+			maxWidthPx,
+		);
+		return Math.max(0, borderBox - horizontalEdges);
+	}
+
+	// Under `content-box`, both `width` and `max-width` apply to the content box
+	// symmetrically (whether serialized as `content-box!important` for `%` or
+	// converted to `border-box` with `max-width: 100%` for fixed px).
+	return Math.max(
+		0,
+		Math.min(
+			widthPx as number,
+			maxWidthPx,
+			containingBlockWidth - horizontalEdges,
+		),
+	);
 }
 
 /**
  * Computes a conservative lower bound on the projected `<section>`'s horizontal
- * content-box width inside a `MOBILE_ARTICLE_WIDTH_PX` (288px) destination
- * column, accounting for `width`, `max-width`, `box-sizing`, and horizontal
- * padding/border. Returns `null` if either width constraint cannot be proven
- * (e.g. `calc()`, `vw`, or intrinsic sizing keywords).
+ * content-box width inside `containingBlockWidth` (default 288px), accounting
+ * for `width`, `max-width`, `box-sizing`, horizontal padding/border, and
+ * horizontal margins when `width: auto`. Fails closed (`null`) if
+ * `semanticComputed` is absent or any width/margin constraint is unprovable.
  */
 export function estimateMobileContentWidth(
-	computed: CSSStyleDeclaration,
-	semanticComputed: CSSStyleDeclaration | null,
-	boxes: HrBoxGeometry,
+	params: Readonly<{
+		semanticComputed: CSSStyleDeclaration | null;
+		rawSemanticWidth: string;
+		boxes: HrBoxGeometry;
+		containingBlockWidth: number;
+	}>,
 ): number | null {
+	const { semanticComputed, rawSemanticWidth, boxes, containingBlockWidth } =
+		params;
+	if (!semanticComputed) return null;
 	const { boxSizing, horizontal } = boxes;
 	const horizontalEdges =
 		horizontal.paddingStart +
 		horizontal.paddingEnd +
 		horizontal.borderStart +
 		horizontal.borderEnd;
-	const rawWidth =
-		semanticComputed?.getPropertyValue("width").trim() ||
-		computed.getPropertyValue("width").trim();
-	const rawMaxWidth =
-		semanticComputed?.getPropertyValue("max-width").trim() ||
-		computed.getPropertyValue("max-width").trim();
-	const widthBound = parseMobileWidthBound(rawWidth, "auto");
-	const maxWidthBound = parseMobileWidthBound(rawMaxWidth, "none");
-	if (!widthBound || !maxWidthBound) return null;
+	return estimateMobileBoxContentWidth({
+		containingBlockWidth,
+		boxSizing,
+		rawWidth: rawSemanticWidth,
+		rawMaxWidth: semanticComputed.getPropertyValue("max-width"),
+		readMargins: () => [
+			semanticComputed.getPropertyValue("margin-left"),
+			semanticComputed.getPropertyValue("margin-right"),
+		],
+		horizontalEdges,
+	});
+}
 
-	if ("border-box" === boxSizing) {
-		const borderBox = Math.min(
-			MOBILE_ARTICLE_WIDTH_PX,
-			widthBound.px,
-			maxWidthBound.px,
-		);
-		return Math.max(0, borderBox - horizontalEdges);
-	}
-
-	const maxContentFromWidth = widthBound.isKeyword
-		? MOBILE_ARTICLE_WIDTH_PX - horizontalEdges
-		: widthBound.px;
-	const maxContentFromMaxWidth = maxWidthBound.isKeyword
-		? MOBILE_ARTICLE_WIDTH_PX - horizontalEdges
-		: maxWidthBound.isPercent
-			? maxWidthBound.px - horizontalEdges
-			: maxWidthBound.px;
-	return Math.max(
-		0,
-		Math.min(
-			maxContentFromWidth,
-			maxContentFromMaxWidth,
-			MOBILE_ARTICLE_WIDTH_PX - horizontalEdges,
-		),
+function parseRootPortableHorizontalPaddingPx(
+	computed: CSSStyleDeclaration,
+	property: "padding-left" | "padding-right",
+	tokenProperty:
+		| "--easymde-portable-padding-left"
+		| "--easymde-portable-padding-right",
+): number | null {
+	const computedPx = parseOptionalNonNegativePx(
+		computed.getPropertyValue(property),
 	);
+	if (null === computedPx) return null;
+	if (0 === computedPx) return 0;
+	const clampedPx = Math.min(
+		PORTABLE_ROOT_MAX_HORIZONTAL_PADDING_PX,
+		computedPx,
+	);
+	const rawToken = computed.getPropertyValue(tokenProperty).trim();
+	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(rawToken);
+	if (pctMatch?.[1]) {
+		const pct = Number(pctMatch[1]);
+		if (Number.isFinite(pct) && pct >= 0) {
+			return Math.max((MOBILE_ARTICLE_WIDTH_PX * pct) / 100, clampedPx);
+		}
+	}
+	return clampedPx;
+}
+
+function parseAncestorHorizontalPaddingPx(
+	computed: CSSStyleDeclaration,
+	semanticComputed: CSSStyleDeclaration,
+	property: "padding-left" | "padding-right",
+	containingBlockWidth: number,
+): number | null {
+	const computedPx = parseOptionalNonNegativePx(
+		computed.getPropertyValue(property),
+	);
+	if (null === computedPx) return null;
+	const rawSemantic = semanticComputed
+		.getPropertyValue(property)
+		.trim()
+		.toLowerCase();
+	if (!rawSemantic) return computedPx;
+	const semanticPx = parseMobileLengthPx(rawSemantic, containingBlockWidth);
+	if (null === semanticPx) return null;
+	return Math.max(computedPx, semanticPx);
+}
+
+/**
+ * Resolves a provable lower bound on `<hr>`'s horizontal containing-block width
+ * at a `MOBILE_ARTICLE_WIDTH_PX` (288px) destination viewport by walking from
+ * `previewRoot` down through every intermediate ancestor. Returns `null` when
+ * an intermediate ancestor uses unprovable layout (e.g. `flex`, `grid`,
+ * `table-cell`, `float`, `absolute`, `calc()`, or missing raw mirror styles).
+ */
+export function resolveHrMobileContainingBlockWidth(
+	source: Element,
+	previewRoot: HTMLElement,
+	getComputedStyle: (element: Element) => CSSStyleDeclaration,
+	dimensionSemantics: WechatDimensionSemanticsContext | null,
+): number | null {
+	const ancestors: Element[] = [];
+	let cursor: Element | null = source.parentElement;
+	while (cursor && cursor !== previewRoot) {
+		ancestors.push(cursor);
+		cursor = cursor.parentElement;
+	}
+	if (cursor !== previewRoot) return null;
+	ancestors.reverse();
+
+	const rootComputed = getComputedStyle(previewRoot);
+	const rootPadLeft = parseRootPortableHorizontalPaddingPx(
+		rootComputed,
+		"padding-left",
+		"--easymde-portable-padding-left",
+	);
+	const rootPadRight = parseRootPortableHorizontalPaddingPx(
+		rootComputed,
+		"padding-right",
+		"--easymde-portable-padding-right",
+	);
+	const rootBorderLeft = parseOptionalBorderWidthPx(rootComputed, "left");
+	const rootBorderRight = parseOptionalBorderWidthPx(rootComputed, "right");
+	if (
+		null === rootPadLeft ||
+		null === rootPadRight ||
+		null === rootBorderLeft ||
+		null === rootBorderRight
+	) {
+		return null;
+	}
+	let currentWidth = Math.max(
+		0,
+		MOBILE_ARTICLE_WIDTH_PX -
+			rootPadLeft -
+			rootPadRight -
+			rootBorderLeft -
+			rootBorderRight,
+	);
+	if (currentWidth <= 0) return null;
+
+	for (const ancestor of ancestors) {
+		const elComputed = getComputedStyle(ancestor);
+		const elSemantic = dimensionSemantics?.getComputedStyle(ancestor) ?? null;
+		if (!elSemantic) return null;
+		const display = elComputed.getPropertyValue("display").trim().toLowerCase();
+		const position = elComputed
+			.getPropertyValue("position")
+			.trim()
+			.toLowerCase();
+		const floatValue = elComputed
+			.getPropertyValue("float")
+			.trim()
+			.toLowerCase();
+		const writingMode = elComputed
+			.getPropertyValue("writing-mode")
+			.trim()
+			.toLowerCase();
+		if (
+			!PROVABLE_CONTAINING_BLOCK_DISPLAYS.has(display) ||
+			(position && "static" !== position && "relative" !== position) ||
+			(floatValue && "none" !== floatValue) ||
+			(writingMode && "horizontal-tb" !== writingMode)
+		) {
+			return null;
+		}
+		const boxSizing = parseHrBoxSizing(elComputed);
+		if (!boxSizing) return null;
+		const padLeft = parseAncestorHorizontalPaddingPx(
+			elComputed,
+			elSemantic,
+			"padding-left",
+			currentWidth,
+		);
+		const padRight = parseAncestorHorizontalPaddingPx(
+			elComputed,
+			elSemantic,
+			"padding-right",
+			currentWidth,
+		);
+		const borderLeft = parseOptionalBorderWidthPx(elComputed, "left");
+		const borderRight = parseOptionalBorderWidthPx(elComputed, "right");
+		if (
+			null === padLeft ||
+			null === padRight ||
+			null === borderLeft ||
+			null === borderRight
+		) {
+			return null;
+		}
+		const nextWidth = estimateMobileBoxContentWidth({
+			containingBlockWidth: currentWidth,
+			boxSizing,
+			rawWidth: elSemantic.getPropertyValue("width"),
+			rawMaxWidth: elSemantic.getPropertyValue("max-width"),
+			readMargins: () => [
+				elSemantic.getPropertyValue("margin-left"),
+				elSemantic.getPropertyValue("margin-right"),
+			],
+			horizontalEdges: padLeft + padRight + borderLeft + borderRight,
+		});
+		if (null === nextWidth || nextWidth <= 0) return null;
+		currentWidth = nextWidth;
+	}
+	return currentWidth;
 }
 
 function isSafeBound(
@@ -503,6 +736,8 @@ export function hasGuaranteedFixedBox(
 	semanticComputed: CSSStyleDeclaration | null,
 	boxes: HrBoxGeometry,
 	requireZeroHorizontalEdges: boolean,
+	mobileContainingBlockWidth: number = MOBILE_ARTICLE_WIDTH_PX,
+	rawSemanticWidth?: string,
 ): boolean {
 	const { boxSizing, horizontal, vertical } = boxes;
 	const borderBoxWidth =
@@ -519,8 +754,10 @@ export function hasGuaranteedFixedBox(
 		vertical.borderEnd;
 	if (
 		!semanticComputed ||
-		horizontal.positioningSize > MOBILE_ARTICLE_WIDTH_PX ||
-		borderBoxWidth > MOBILE_ARTICLE_WIDTH_PX
+		!Number.isFinite(mobileContainingBlockWidth) ||
+		mobileContainingBlockWidth <= 0 ||
+		horizontal.positioningSize > mobileContainingBlockWidth ||
+		borderBoxWidth > mobileContainingBlockWidth
 	) {
 		return false;
 	}
@@ -534,7 +771,7 @@ export function hasGuaranteedFixedBox(
 		return false;
 	}
 	const fixedWidth = finitePixelValue(
-		semanticComputed.getPropertyValue("width"),
+		rawSemanticWidth ?? semanticComputed.getPropertyValue("width"),
 	);
 	const fixedHeight = finitePixelValue(
 		semanticComputed.getPropertyValue("height"),

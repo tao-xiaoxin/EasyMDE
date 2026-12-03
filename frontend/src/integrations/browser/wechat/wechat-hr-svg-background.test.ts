@@ -585,6 +585,69 @@ describe("wechat-hr-svg-background", () => {
 			expect(payload.html).not.toContain("data:image/svg+xml");
 		});
 
+		it.each([
+			["cover", 200, "center", 200, 20, "center"],
+			["contain", 200, "center", 200, 20, "center"],
+			["contain", 100, "center", 100, 10, "center"],
+			["cover", 200, "left center", 200, 20, "flex-start"],
+			["contain", 100, "left center", 100, 10, "flex-start"],
+			["cover", 200, "left center", 200, 20, "flex-start", "repeat-x", "xMinYMid meet"],
+			["contain", 200, "center", 200, 20, "center", "space no-repeat"],
+			["contain", 150, "center", 150, 15, "center", "no-repeat space"],
+			["contain", 400, "left center", 0, 0, "", "repeat-x", "xMinYMid meet"],
+		] as const)("sizes a %s tile for a %dpx divider at %s by intrinsic aspect ratio", async (size, width, position, svgWidth, svgHeight, justify, repeat: string = "no-repeat", alignment: string = "xMidYMid meet") => {
+			const { preview, resolver } = buildPreviewWithHr({
+				width: `${width}px`,
+				height: "20px",
+				"background-image": svgBgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="20" viewBox="0 0 20 20" preserveAspectRatio="${alignment}"><rect width="20" height="20"/></svg>`),
+				"background-position": position,
+				"background-repeat": repeat,
+				"background-size": size,
+			}, { hrRectWidth: width, hrRectHeight: 20 });
+			const runtime = mockStyleRuntime(resolver);
+			const payload = await serializeClipboardPayload(preview, runtime, new Map());
+			expect(serializeClipboardPayloadSynchronously(preview, runtime)?.html).toBe(payload.html);
+			const holder = document.createElement("div");
+			holder.innerHTML = payload.html;
+			if (0 === svgWidth) {
+				expect(holder.querySelector("hr")).not.toBeNull();
+				expect(holder.querySelector("svg")).toBeNull();
+				return;
+			}
+			expect(holder.querySelector("hr")).toBeNull();
+			expect(holder.querySelectorAll("svg")).toHaveLength(1);
+			const svg = holder.querySelector("svg");
+			expect(svg?.getAttribute("viewBox")).toBe("0 0 20 20");
+			expect(svg?.getAttribute("preserveAspectRatio")).toBe(alignment);
+			expect(svg?.getAttribute("width")).toBe(String(svgWidth));
+			expect(svg?.getAttribute("height")).toBe(String(svgHeight));
+			expect(svg?.querySelector("rect")?.getAttribute("width")).toBe("20");
+			expect(svg?.querySelector("rect")?.getAttribute("height")).toBe("20");
+			expect(svg?.parentElement?.style.justifyContent).toBe(justify);
+			expect(svg?.parentElement?.style.alignItems).toBe("center");
+		});
+
+		it("keeps the viewport around an intrinsic cover tile with a viewBox-edge stroke", async () => {
+			const { preview, resolver } = buildPreviewWithHr({
+				width: "200px",
+				height: "20px",
+				"background-image": svgBgUrl('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="20" viewBox="0 0 20 20"><line x1="0" x2="0" y1="2" y2="18" stroke="red" stroke-width="4"/></svg>'),
+				"background-position": "center",
+				"background-repeat": "no-repeat",
+				"background-size": "cover",
+			}, { hrRectWidth: 200, hrRectHeight: 20 });
+			const runtime = mockStyleRuntime(resolver);
+			const payload = await serializeClipboardPayload(preview, runtime, new Map());
+			expect(serializeClipboardPayloadSynchronously(preview, runtime)?.html).toBe(payload.html);
+			const holder = document.createElement("div");
+			holder.innerHTML = payload.html;
+			const svg = holder.querySelector("svg");
+			expect(svg?.getAttribute("width")).toBe("200");
+			expect(svg?.getAttribute("height")).toBe("20");
+			expect(svg?.getAttribute("viewBox")).toBe("0 0 20 20");
+			expect(svg?.querySelector("line")?.getAttribute("stroke-width")).toBe("4");
+		});
+
 		it("emits sub-centesimal SVG viewBox and primitive geometry at full precision", async () => {
 			const { preview, resolver } = buildPreviewWithHr({
 				height: "18px",

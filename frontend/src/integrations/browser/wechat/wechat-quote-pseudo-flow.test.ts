@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { installClipboardTestEnvironment } from './wechat-clipboard-test-fixtures';
 import type { BrowserWechatClipboardRuntime } from './wechat-clipboard-runtime';
 import { WECHAT_STRUCTURE_REPLACEMENTS } from './wechat-clone-metadata';
+import { createDimensionSemanticsContext } from './wechat-dimension-semantics';
 import { collectPreparedSignatures, preparedDimensionGeometrySignature } from './wechat-fidelity-signature';
 import {
   createMarkup,
@@ -1060,6 +1061,177 @@ describe('wechat quote pseudo flow', () => {
       expect(preview.innerHTML).toBe(source);
     } finally {
       preview.remove();
+    }
+  });
+
+  it('reads quote raw anchors from the non-laid-out raw mirror when layoutRoot and sourceRoot diverge', () => {
+    const wrap = document.createElement('div');
+    const sourceRoot = quotePreview(
+      '<blockquote class="outer-quote"><p>Example.</p><blockquote class="nested-quote"><p>Nested example.</p></blockquote></blockquote>'
+    );
+    const layoutRoot = sourceRoot.cloneNode(true) as HTMLElement;
+    const measureHost = document.createElement('div');
+    measureHost.className = 'easymde-wechat-preview-measurement';
+    measureHost.append(layoutRoot);
+    wrap.append(sourceRoot);
+    document.body.append(wrap, measureHost);
+
+    const rawBeforeReads: Array<{ inRawMirror: boolean; inSource: boolean; right: string }> = [];
+    const runtime: BrowserWechatClipboardRuntime = {
+      ...runtimeFor(),
+      getComputedStyle: (element, pseudoElement) => {
+        if ('BLOCKQUOTE' === element.tagName && '::before' === pseudoElement) {
+          const inRawMirror = Boolean(element.closest('.easymde-wechat-raw-dimension-context'));
+          const inSource = sourceRoot.contains(element);
+          const nested = element.classList.contains('nested-quote');
+          // Simulate Chromium resolving `right:auto` to layout pixels on any
+          // laid-out tree (both measurement host and a newly visible live source),
+          // while the `display:none` raw mirror keeps authored `right:auto`.
+          const right = inRawMirror ? 'auto' : nested ? '636.891px' : '704.891px';
+          const bottom = inRawMirror ? 'auto' : nested ? '33.5938px' : '145.188px';
+          if (inRawMirror || inSource) rawBeforeReads.push({ inRawMirror, inSource, right });
+          return style({ ...PSEUDO_DEFAULTS, bottom, right });
+        }
+        return runtimeFor().getComputedStyle(element, pseudoElement);
+      }
+    };
+
+    const dimensionSemantics = createDimensionSemanticsContext(layoutRoot, sourceRoot, runtime);
+    try {
+      const layoutQuotes = Array.from(layoutRoot.querySelectorAll('blockquote'));
+      expect(layoutQuotes).toHaveLength(2);
+      layoutQuotes.forEach((quote) => {
+        const clone = quote.cloneNode(true) as Element;
+        const marker = document.createElement('span');
+        marker.textContent = '✨';
+        const result = planQuotePseudoFlow({
+          clone,
+          dimensionSemantics,
+          getComputedStyle: runtime.getComputedStyle,
+          marker,
+          pseudo: '::before',
+          pseudoComputed: runtime.getComputedStyle(quote, '::before'),
+          source: quote
+        });
+        expect(result).toMatchObject({ height: 20, marginLeft: 16, marginTop: 18, width: 21.1016 });
+      });
+      expect(rawBeforeReads.length).toBeGreaterThanOrEqual(2);
+      expect(rawBeforeReads.every((read) => read.inRawMirror && !read.inSource && 'auto' === read.right)).toBe(true);
+    } finally {
+      dimensionSemantics.cleanup();
+      wrap.remove();
+      measureHost.remove();
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+    }
+  });
+
+  it('still rejects an explicit authored right:11px anchor through the raw mirror when layoutRoot diverges', () => {
+    const wrap = document.createElement('div');
+    const sourceRoot = quotePreview('<blockquote><p>Explicit right anchor.</p></blockquote>');
+    const layoutRoot = sourceRoot.cloneNode(true) as HTMLElement;
+    const measureHost = document.createElement('div');
+    measureHost.className = 'easymde-wechat-preview-measurement';
+    measureHost.append(layoutRoot);
+    wrap.append(sourceRoot);
+    document.body.append(wrap, measureHost);
+
+    const runtime: BrowserWechatClipboardRuntime = {
+      ...runtimeFor(),
+      getComputedStyle: (element, pseudoElement) => {
+        if ('BLOCKQUOTE' === element.tagName && '::before' === pseudoElement) {
+          const inRawMirror = Boolean(element.closest('.easymde-wechat-raw-dimension-context'));
+          return style({
+            ...PSEUDO_DEFAULTS,
+            bottom: inRawMirror ? 'auto' : '145.188px',
+            right: '11px'
+          });
+        }
+        return runtimeFor().getComputedStyle(element, pseudoElement);
+      }
+    };
+
+    const dimensionSemantics = createDimensionSemanticsContext(layoutRoot, sourceRoot, runtime);
+    try {
+      const quote = layoutRoot.querySelector('blockquote');
+      if (!(quote instanceof Element)) throw new Error('explicit right quote missing');
+      const marker = document.createElement('span');
+      marker.textContent = '✨';
+      expect(() =>
+        planQuotePseudoFlow({
+          clone: quote.cloneNode(true) as Element,
+          dimensionSemantics,
+          getComputedStyle: runtime.getComputedStyle,
+          marker,
+          pseudo: '::before',
+          pseudoComputed: runtime.getComputedStyle(quote, '::before'),
+          source: quote
+        })
+      ).toThrow('wechat-quote-pseudo-right-anchoring-unsupported');
+    } finally {
+      dimensionSemantics.cleanup();
+      wrap.remove();
+      measureHost.remove();
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+    }
+  });
+
+  it('preserves ancestor RTL direction in the raw mirror without misreporting right anchoring', () => {
+    const wrap = document.createElement('div');
+    wrap.dir = 'rtl';
+    const sourceRoot = quotePreview('<blockquote><p>RTL quote.</p></blockquote>');
+    const layoutRoot = sourceRoot.cloneNode(true) as HTMLElement;
+    const measureHost = document.createElement('div');
+    measureHost.className = 'easymde-wechat-preview-measurement';
+    measureHost.dir = 'rtl';
+    measureHost.append(layoutRoot);
+    wrap.append(sourceRoot);
+    document.body.append(wrap, measureHost);
+
+    let sawRtlInRawMirror = false;
+    const runtime: BrowserWechatClipboardRuntime = {
+      ...runtimeFor(),
+      getComputedStyle: (element, pseudoElement) => {
+        const direction = element.closest('[dir="rtl"]') ? 'rtl' : 'ltr';
+        if ('BLOCKQUOTE' === element.tagName && '::before' === pseudoElement) {
+          const inRawMirror = Boolean(element.closest('.easymde-wechat-raw-dimension-context'));
+          if (inRawMirror && 'rtl' === direction) sawRtlInRawMirror = true;
+          return style({
+            ...PSEUDO_DEFAULTS,
+            bottom: inRawMirror ? 'auto' : '145.188px',
+            direction,
+            right: inRawMirror ? 'auto' : '704.891px'
+          });
+        }
+        if ('BLOCKQUOTE' === element.tagName && !pseudoElement) {
+          return style({ ...OWNER_DEFAULTS, direction });
+        }
+        return runtimeFor().getComputedStyle(element, pseudoElement);
+      }
+    };
+
+    const dimensionSemantics = createDimensionSemanticsContext(layoutRoot, sourceRoot, runtime);
+    try {
+      const quote = layoutRoot.querySelector('blockquote');
+      if (!(quote instanceof Element)) throw new Error('RTL quote missing');
+      const marker = document.createElement('span');
+      marker.textContent = '✨';
+      expect(() =>
+        planQuotePseudoFlow({
+          clone: quote.cloneNode(true) as Element,
+          dimensionSemantics,
+          getComputedStyle: runtime.getComputedStyle,
+          marker,
+          pseudo: '::before',
+          pseudoComputed: runtime.getComputedStyle(quote, '::before'),
+          source: quote
+        })
+      ).toThrow('wechat-quote-pseudo-direction-unsupported');
+      expect(sawRtlInRawMirror).toBe(true);
+    } finally {
+      dimensionSemantics.cleanup();
+      wrap.remove();
+      measureHost.remove();
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
     }
   });
 });

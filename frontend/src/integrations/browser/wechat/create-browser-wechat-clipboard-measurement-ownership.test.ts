@@ -715,4 +715,437 @@ describe('createBrowserWechatClipboard', () => {
       workspace.remove();
     }
   });
+
+  it('copies quotes cleanly when Source switches to Split while hidden background preparation is still in flight', async () => {
+    const pendingImage = deferred<Response>();
+    const imageUrl = new URL('/assets/images/quote-reveal-race.png', document.baseURI).href;
+    const writes: Array<{ html: string; text: string }> = [];
+    const preview = readyPreview();
+    preview.innerHTML =
+      '<blockquote class="outer-quote"><p>Example.</p><blockquote class="nested-quote"><p>Nested example.</p></blockquote></blockquote><p class="delay-image">Delay</p>';
+    Object.defineProperty(preview, 'innerText', {
+      configurable: true,
+      value: 'Example.\nNested example.\nDelay'
+    });
+    const workspace = document.createElement('div');
+    workspace.className = 'workspace-shell';
+    workspace.append(preview);
+    document.body.append(workspace);
+
+    let hidden = false;
+    const quoteOwnerDefaults: Record<string, string> = {
+      'block-size': 'auto',
+      'border-bottom-style': 'none',
+      'border-bottom-width': '0px',
+      'border-left-style': 'none',
+      'border-left-width': '0px',
+      'border-right-style': 'none',
+      'border-right-width': '0px',
+      'border-top-style': 'none',
+      'border-top-width': '0px',
+      direction: 'ltr',
+      display: 'block',
+      float: 'none',
+      height: 'auto',
+      'inline-size': 'auto',
+      'margin-bottom': '20px',
+      'margin-left': '0px',
+      'margin-right': '0px',
+      'margin-top': '20px',
+      'max-block-size': 'none',
+      'max-height': 'none',
+      'max-inline-size': 'none',
+      'max-width': 'none',
+      'min-block-size': 'auto',
+      'min-height': '0px',
+      'min-inline-size': 'auto',
+      'min-width': 'auto',
+      'padding-bottom': '18px',
+      'padding-left': '48px',
+      'padding-right': '20px',
+      'padding-top': '18px',
+      position: 'relative',
+      transform: 'none',
+      visibility: 'visible',
+      width: 'auto',
+      'writing-mode': 'horizontal-tb'
+    };
+    const quoteBeforeDefaults: Record<string, string> = {
+      bottom: 'auto',
+      'border-bottom-style': 'none',
+      'border-bottom-width': '0px',
+      'border-left-style': 'none',
+      'border-left-width': '0px',
+      'border-right-style': 'none',
+      'border-right-width': '0px',
+      'border-top-style': 'none',
+      'border-top-width': '0px',
+      'box-sizing': 'content-box',
+      content: '"✨"',
+      'counter-increment': 'none',
+      'counter-reset': 'none',
+      'counter-set': 'none',
+      display: 'block',
+      filter: 'none',
+      float: 'none',
+      height: '20px',
+      left: '16px',
+      'margin-bottom': '0px',
+      'margin-left': '0px',
+      'margin-right': '0px',
+      'margin-top': '0px',
+      mask: 'none',
+      'mask-image': 'none',
+      'max-block-size': 'none',
+      'max-height': 'none',
+      'max-inline-size': 'none',
+      'max-width': 'none',
+      'min-block-size': 'auto',
+      'min-height': '0px',
+      'min-inline-size': 'auto',
+      'min-width': '0px',
+      opacity: '1',
+      'padding-bottom': '0px',
+      'padding-left': '0px',
+      'padding-right': '0px',
+      'padding-top': '0px',
+      position: 'absolute',
+      right: 'auto',
+      top: '18px',
+      transform: 'none',
+      visibility: 'visible',
+      width: '21.1016px',
+      'writing-mode': 'horizontal-tb'
+    };
+    const originalRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect');
+    const rect = (width: number, height = 200) => ({
+      bottom: height,
+      height,
+      left: 0,
+      right: width,
+      top: 0,
+      width,
+      x: 0,
+      y: 0
+    });
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: function (this: HTMLElement) {
+        if (this.closest('.easymde-wechat-preview-measurement')) return rect(720);
+        if (this === workspace || this === preview) return rect(hidden ? 0 : 720);
+        return originalRect?.value?.call(this) ?? rect(0, 0);
+      }
+    });
+    const fetch = vi.fn(() => pendingImage.promise);
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      fetch,
+      getComputedStyle: (element, pseudoElement) => {
+        const inRawMirror = Boolean(element.closest('.easymde-wechat-raw-dimension-context'));
+        const inMeasurement = Boolean(element.closest('.easymde-wechat-preview-measurement'));
+        if ('BLOCKQUOTE' === element.tagName && '::before' === pseudoElement) {
+          const laidOut = !inRawMirror && (inMeasurement || !hidden);
+          const nested = element.classList.contains('nested-quote');
+          return declaration({
+            ...quoteBeforeDefaults,
+            bottom: laidOut ? (nested ? '33.5938px' : '145.188px') : 'auto',
+            right: laidOut ? (nested ? '636.891px' : '704.891px') : 'auto'
+          });
+        }
+        if ('BLOCKQUOTE' === element.tagName && '::after' === pseudoElement) {
+          return declaration({ content: 'none', display: 'none', visibility: 'visible' });
+        }
+        if ('BLOCKQUOTE' === element.tagName && !pseudoElement) {
+          const laidOut = !inRawMirror && (inMeasurement || !hidden);
+          const nested = element.classList.contains('nested-quote');
+          return declaration({
+            ...quoteOwnerDefaults,
+            'max-inline-size': nested ? '100%' : 'none',
+            'max-width': nested ? '100%' : 'none',
+            width: laidOut ? (nested ? '652px' : '720px') : 'auto'
+          });
+        }
+        if ('P' === element.tagName && element.classList.contains('delay-image') && !pseudoElement) {
+          return declaration({
+            background: `url("${imageUrl}")`,
+            'background-image': `url("${imageUrl}")`,
+            display: 'block'
+          });
+        }
+        if (pseudoElement) return computedStyle(element, pseudoElement);
+        if (element === workspace) return declaration({ display: hidden ? 'none' : 'block', width: '720px' });
+        return declaration({ display: 'block' });
+      },
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        const item = items[0] as ClipboardItemStub;
+        const html = await blobText(item.payload['text/html'] as Blob | PromiseLike<Blob>);
+        const text = await blobText(item.payload['text/plain'] as Blob | PromiseLike<Blob>);
+        writes.push({ html, text });
+      }
+    });
+
+    try {
+      clipboard.rememberPreviewWidth?.(preview);
+      hidden = true;
+      const background = prepareClipboard(clipboard, preview, { background: true });
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll('.easymde-wechat-preview-measurement')).toHaveLength(1);
+        expect(fetch).toHaveBeenCalledOnce();
+      });
+
+      // Switch Source -> Split before the hidden background preparation settles,
+      // then invoke Copy immediately while live CSSOM now exposes resolved right pixels.
+      hidden = false;
+      const copy = clipboard.copy(preview);
+      pendingImage.resolve({
+        blob: async () => new Blob(['quote race image'], { type: 'image/png' }),
+        ok: true,
+        url: imageUrl
+      } as unknown as Response);
+
+      await expect(background).rejects.toThrow('wechat-background-preparation-cancelled');
+      await expect(copy).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.html).toContain('float:left!important');
+      expect(writes[0]?.text).toContain('Nested example.');
+      expect(document.querySelectorAll('.easymde-wechat-preview-measurement')).toHaveLength(0);
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+    } finally {
+      pendingImage.resolve({
+        blob: async () => new Blob(['quote race image'], { type: 'image/png' }),
+        ok: true,
+        url: imageUrl
+      } as unknown as Response);
+      if (originalRect) {
+        Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', originalRect);
+      } else {
+        delete (HTMLElement.prototype as unknown as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      }
+      workspace.remove();
+    }
+  });
+
+  it('keeps hidden background quote preparation valid via raw mirror when preview becomes visible before serialization completes', async () => {
+    const fontsReady = deferred<void>();
+    const writes: Array<{ html: string; text: string }> = [];
+    const preview = readyPreview();
+    preview.innerHTML =
+      '<blockquote class="outer-quote"><p>Example.</p><blockquote class="nested-quote"><p>Nested example.</p></blockquote></blockquote>';
+    Object.defineProperty(preview, 'innerText', {
+      configurable: true,
+      value: 'Example.\nNested example.'
+    });
+    const workspace = document.createElement('div');
+    workspace.className = 'workspace-shell';
+    workspace.append(preview);
+    document.body.append(workspace);
+
+    let hidden = false;
+    let fontStatus: 'loading' | 'loaded' = 'loading';
+    const originalFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: {
+        ready: fontsReady.promise,
+        get status() {
+          return fontStatus;
+        }
+      }
+    });
+    const originalRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect');
+    const rect = (width: number, height = 200) => ({
+      bottom: height,
+      height,
+      left: 0,
+      right: width,
+      top: 0,
+      width,
+      x: 0,
+      y: 0
+    });
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: function (this: HTMLElement) {
+        if (this.closest('.easymde-wechat-preview-measurement')) return rect(720);
+        if (this === workspace || this === preview) return rect(hidden ? 0 : 720);
+        return originalRect?.value?.call(this) ?? rect(0, 0);
+      }
+    });
+
+    const quoteOwnerDefaults: Record<string, string> = {
+      'block-size': 'auto',
+      'border-bottom-style': 'none',
+      'border-bottom-width': '0px',
+      'border-left-style': 'none',
+      'border-left-width': '0px',
+      'border-right-style': 'none',
+      'border-right-width': '0px',
+      'border-top-style': 'none',
+      'border-top-width': '0px',
+      direction: 'ltr',
+      display: 'block',
+      float: 'none',
+      height: 'auto',
+      'inline-size': 'auto',
+      'margin-bottom': '20px',
+      'margin-left': '0px',
+      'margin-right': '0px',
+      'margin-top': '20px',
+      'max-block-size': 'none',
+      'max-height': 'none',
+      'max-inline-size': 'none',
+      'max-width': 'none',
+      'min-block-size': 'auto',
+      'min-height': '0px',
+      'min-inline-size': 'auto',
+      'min-width': 'auto',
+      'padding-bottom': '18px',
+      'padding-left': '48px',
+      'padding-right': '20px',
+      'padding-top': '18px',
+      position: 'relative',
+      transform: 'none',
+      visibility: 'visible',
+      width: 'auto',
+      'writing-mode': 'horizontal-tb'
+    };
+    const quoteBeforeDefaults: Record<string, string> = {
+      bottom: 'auto',
+      'border-bottom-style': 'none',
+      'border-bottom-width': '0px',
+      'border-left-style': 'none',
+      'border-left-width': '0px',
+      'border-right-style': 'none',
+      'border-right-width': '0px',
+      'border-top-style': 'none',
+      'border-top-width': '0px',
+      'box-sizing': 'content-box',
+      content: '"✨"',
+      'counter-increment': 'none',
+      'counter-reset': 'none',
+      'counter-set': 'none',
+      display: 'block',
+      filter: 'none',
+      float: 'none',
+      height: '20px',
+      left: '16px',
+      'margin-bottom': '0px',
+      'margin-left': '0px',
+      'margin-right': '0px',
+      'margin-top': '0px',
+      mask: 'none',
+      'mask-image': 'none',
+      'max-block-size': 'none',
+      'max-height': 'none',
+      'max-inline-size': 'none',
+      'max-width': 'none',
+      'min-block-size': 'auto',
+      'min-height': '0px',
+      'min-inline-size': 'auto',
+      'min-width': '0px',
+      opacity: '1',
+      'padding-bottom': '0px',
+      'padding-left': '0px',
+      'padding-right': '0px',
+      'padding-top': '0px',
+      position: 'absolute',
+      right: 'auto',
+      top: '18px',
+      transform: 'none',
+      visibility: 'visible',
+      width: '21.1016px',
+      'writing-mode': 'horizontal-tb'
+    };
+    let explicitRight: string | null = null;
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      getComputedStyle: (element, pseudoElement) => {
+        const inRawMirror = Boolean(element.closest('.easymde-wechat-raw-dimension-context'));
+        const inMeasurement = Boolean(element.closest('.easymde-wechat-preview-measurement'));
+        if ('BLOCKQUOTE' === element.tagName && '::before' === pseudoElement) {
+          const laidOut = !inRawMirror && (inMeasurement || !hidden);
+          const nested = element.classList.contains('nested-quote');
+          return declaration({
+            ...quoteBeforeDefaults,
+            bottom: laidOut ? (nested ? '33.5938px' : '145.188px') : 'auto',
+            right: explicitRight ?? (laidOut ? (nested ? '636.891px' : '704.891px') : 'auto')
+          });
+        }
+        if ('BLOCKQUOTE' === element.tagName && '::after' === pseudoElement) {
+          return declaration({ content: 'none', display: 'none', visibility: 'visible' });
+        }
+        if ('BLOCKQUOTE' === element.tagName && !pseudoElement) {
+          const laidOut = !inRawMirror && (inMeasurement || !hidden);
+          const nested = element.classList.contains('nested-quote');
+          return declaration({
+            ...quoteOwnerDefaults,
+            'max-inline-size': nested ? '100%' : 'none',
+            'max-width': nested ? '100%' : 'none',
+            width: laidOut ? (nested ? '652px' : '720px') : 'auto'
+          });
+        }
+        if (pseudoElement) return computedStyle(element, pseudoElement);
+        if (element === workspace) return declaration({ display: hidden ? 'none' : 'block', width: '720px' });
+        return declaration({ display: 'block' });
+      },
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        const item = items[0] as ClipboardItemStub;
+        const html = await blobText(item.payload['text/html'] as Blob | PromiseLike<Blob>);
+        const text = await blobText(item.payload['text/plain'] as Blob | PromiseLike<Blob>);
+        writes.push({ html, text });
+      }
+    });
+
+    try {
+      clipboard.rememberPreviewWidth?.(preview);
+      hidden = true;
+      const background = prepareClipboard(clipboard, preview, { background: true });
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll('.easymde-wechat-preview-measurement')).toHaveLength(1);
+      });
+
+      // Reveal live preview before measurement readiness resolves; background
+      // preparation still reads raw quote anchors from the display:none raw mirror.
+      hidden = false;
+      fontStatus = 'loaded';
+      fontsReady.resolve();
+      await expect(background).resolves.toBeUndefined();
+      await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.html).toContain('float:left!important');
+
+      // Explicit right:11px authored on quote::before must still be rejected.
+      explicitRight = '11px';
+      await expect(clipboard.copy(preview)).resolves.toEqual({ code: 'wechat-copy-failed', status: 'failed' });
+      expect(document.querySelectorAll('.easymde-wechat-preview-measurement')).toHaveLength(0);
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+    } finally {
+      fontStatus = 'loaded';
+      fontsReady.resolve();
+      if (originalFonts) Object.defineProperty(document, 'fonts', originalFonts);
+      else delete (document as unknown as { fonts?: unknown }).fonts;
+      if (originalRect) {
+        Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', originalRect);
+      } else {
+        delete (HTMLElement.prototype as unknown as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      }
+      workspace.remove();
+    }
+  });
 });

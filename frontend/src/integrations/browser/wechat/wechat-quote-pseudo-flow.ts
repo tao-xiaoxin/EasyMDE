@@ -422,15 +422,6 @@ function validateAdmission(input: QuotePseudoFlowPlanningBaseInput, snapshot: Qu
   });
   constantOrPx('visibility', owner.visibility, { visibility: 'visible' });
   constantOrPx('transform', owner.transform, { transform: 'none' });
-  if (
-    'ltr' !==
-    sourceDirection(
-      input.source,
-      { getPropertyValue: (property: string) => owner[property as keyof typeof owner] ?? '' } as unknown as CSSStyleDeclaration
-    )
-  ) {
-    throw new Error('wechat-quote-pseudo-direction-unsupported');
-  }
   REQUIRED_OWNER_MAX_NONE.forEach((property) => {
     constantOrPx(property, owner[property], { [property]: 'none' });
   });

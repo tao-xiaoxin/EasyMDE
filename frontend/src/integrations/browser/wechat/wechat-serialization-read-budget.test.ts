@@ -239,7 +239,7 @@ describe("WeChat serialization yield and read budgets", () => {
 			'<marker id="m"><path id="marker-path" d="M0 0L4 2"></path></marker>',
 			"</defs>",
 			"<title>Diagram</title>",
-			'<g id="group"><rect id="box" width="20" height="10"></rect><circle r="1em"/><path id="edge" d="M0 0H10"></path></g>',
+			'<g id="group"><rect id="box" width="20" height="10"></rect><circle r="1ch"/><path id="edge" d="M0 0H10"></path></g>',
 			'<text id="label"><tspan id="span">Hi</tspan></text>',
 			'<foreignObject width="40" height="20"><div id="fo-html">Label</div></foreignObject>',
 			"</svg>",
@@ -285,6 +285,8 @@ describe("WeChat serialization yield and read budgets", () => {
 			expect(sigProps).toContain("direction");
 			for (const retained of [
 				"display",
+				"font-family",
+				"font-size",
 				"opacity",
 				"color",
 				"fill",
@@ -340,12 +342,16 @@ describe("WeChat serialization yield and read budgets", () => {
 		let rectFill = "rgb(40, 50, 60)";
 		let rectWidth = "32px";
 		let fontSize = "24px";
+		let circleFontFamily = "monospace";
 		const runtime = mockRuntime((element, pseudoElement) => {
 			if (pseudoElement) {
 				const list = pseudoCalls.get(element) ?? [];
 				list.push(pseudoElement);
 				pseudoCalls.set(element, list);
 				return declaration({ content: "none" });
+			}
+			if (element === svg) {
+				return declaration({ display: "inline", "font-family": "serif" });
 			}
 			if (element === path) {
 				const base = declaration({
@@ -375,8 +381,11 @@ describe("WeChat serialization yield and read budgets", () => {
 					visibility: "visible",
 				});
 			}
-			if (element === group || "circle" === element.localName) {
-				return declaration({ display: "inline", "font-size": fontSize });
+			if (element === group) {
+				return declaration({ display: "inline", "font-family": "serif", "font-size": fontSize });
+			}
+			if ("circle" === element.localName) {
+				return declaration({ display: "inline", "font-family": circleFontFamily, "font-size": fontSize });
 			}
 			return declaration({ display: "block" });
 		});
@@ -413,7 +422,11 @@ describe("WeChat serialization yield and read budgets", () => {
 		const afterWidth = collectPreparedSignatures({ preview, runtime }).layout;
 		expect(afterWidth).not.toBe(afterPaint);
 		fontSize = "28px";
-		expect(collectPreparedSignatures({ preview, runtime }).layout).not.toBe(afterWidth);
+		const afterFontSize = collectPreparedSignatures({ preview, runtime }).layout;
+		expect(afterFontSize).not.toBe(afterWidth);
+		circleFontFamily = "sans-serif";
+		expect(collectPreparedSignatures({ preview, runtime }).layout).not.toBe(afterFontSize);
+		circleFontFamily = "monospace";
 
 		// inlineStyles & inlineStylesSynchronously also skip SVG pseudo queries and keep <foreignObject> HTML pseudos.
 		pseudoCalls.clear();
@@ -455,10 +468,13 @@ describe("WeChat serialization yield and read budgets", () => {
 			expect(box?.getAttribute("width")).toBe("20");
 			expect(box?.getAttribute("style")).toContain("width:36px");
 			expect(box?.getAttribute("style")).toContain("height:12px");
+			expect(clone.querySelector("svg")?.getAttribute("style")).toContain("font-family:serif");
 			expect(clone.querySelector("#group")?.getAttribute("style")).toContain("font-size:28px");
+			expect(clone.querySelector("#group")?.getAttribute("style")).toContain("font-family:serif");
 			const circle = clone.querySelector("circle");
-			expect(circle?.getAttribute("r")).toBe("1em");
+			expect(circle?.getAttribute("r")).toBe("1ch");
 			expect(circle?.getAttribute("style")).toContain("font-size:28px");
+			expect(circle?.getAttribute("style")).toContain("font-family:monospace");
 		}
 	});
 
@@ -491,13 +507,14 @@ describe("WeChat serialization yield and read budgets", () => {
 		const preview = document.createElement("article");
 		preview.setAttribute("data-easymde-preview-html-sink", "1");
 		preview.innerHTML = [
-			"<ul><li id=\"item-1\">One</li></ul>",
+			'<ul><li id="item-1">One</li><li id="item-2">Two</li></ul>',
 			"<table><thead><tr><th>Head</th></tr></thead></table>",
 			'<div class="easymde-math-inline"><span class="katex"><span class="katex-html"><span class="mord" id="math-leaf">x</span></span></span></div>',
 		].join("");
 		document.body.append(preview);
 		const list = preview.querySelector("ul") as HTMLElement;
 		const item = preview.querySelector("#item-1") as HTMLElement;
+		const item2 = preview.querySelector("#item-2") as HTMLElement;
 		const mathLeaf = preview.querySelector("#math-leaf") as HTMLElement;
 		list.getBoundingClientRect = () =>
 			({ width: 300, height: 24, top: 0, left: 0, right: 300, bottom: 24, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
@@ -537,6 +554,20 @@ describe("WeChat serialization yield and read budgets", () => {
 				});
 			}
 			if (element === item) {
+				return declaration({
+					display: "list-item",
+					direction: "ltr",
+					"list-style-position": "outside",
+					"list-style-type": "disc",
+					"list-style-image": "none",
+					"counter-reset": "none",
+					"counter-increment": "none",
+					"counter-set": "none",
+					"writing-mode": "horizontal-tb",
+					color: itemColor,
+				});
+			}
+			if (element === item2) {
 				return declaration({
 					display: "list-item",
 					direction: "ltr",
@@ -617,20 +648,23 @@ describe("WeChat serialization yield and read budgets", () => {
 			expect(countFor(item)).toBe(1);
 			expect(countFor(item, "::before")).toBe(1);
 
-			// Mid-yield mutation during inlineStyles clears cache so #item-1 picks up updated color.
+			// Mid-yield mutation during inlineStyles clears cache so #item-2 (pre-read during <ul>'s
+			// applyNodeFidelity gutter scan) is re-read after yielding and picks up the updated color.
 			itemColor = "rgb(10, 10, 10)";
 			callCounts.clear();
-			let inlineYieldChecks = 0;
+			let yieldedAfterListCache = false;
 			const inlineMutatingYield = Object.assign(
 				vi.fn(async () => {
+					expect(countFor(item2)).toBe(1);
 					itemColor = "rgb(55, 66, 77)";
 				}),
 				{
 					shouldYield: () => {
-						inlineYieldChecks += 1;
-						// Yield after <ul>'s styleDeclarations/applyNodeFidelity (which pre-read #item-1)
-						// and before visiting #item-1.
-						return 2 === inlineYieldChecks;
+						if (!yieldedAfterListCache && countFor(item2) >= 1) {
+							yieldedAfterListCache = true;
+							return true;
+						}
+						return false;
 					},
 				},
 			) as SerializationYield;
@@ -647,8 +681,9 @@ describe("WeChat serialization yield and read budgets", () => {
 				yieldToBrowser: inlineMutatingYield,
 			});
 			expect(inlineMutatingYield).toHaveBeenCalledTimes(1);
+			expect(countFor(item2)).toBe(2);
 			expect(
-				cloneWithYield.querySelector("#item-1")?.getAttribute("style"),
+				cloneWithYield.querySelector("#item-2")?.getAttribute("style"),
 			).toContain("color:rgb(55, 66, 77)");
 		} finally {
 			dimensionSemantics.cleanup();
@@ -660,7 +695,13 @@ describe("WeChat serialization yield and read budgets", () => {
 		// 1. Cached BackgroundAssetCache await (no runtime.fetch call):
 		const imageUrl = new URL("/assets/images/cached-bg.png", document.baseURI).href;
 		const pendingAsset = deferred<string>();
+		const assetLookupReached = deferred<void>();
 		const bgCache = new Map<string, Promise<string>>([[imageUrl, pendingAsset.promise]]);
+		const originalBgCacheGet = bgCache.get.bind(bgCache);
+		bgCache.get = (key: string) => {
+			if (key === imageUrl) assetLookupReached.resolve();
+			return originalBgCacheGet(key);
+		};
 		const preview = document.createElement("article");
 		preview.setAttribute("data-easymde-preview-html-sink", "1");
 		preview.innerHTML = '<ul><li id="first">One</li><li id="second">Two</li></ul>';
@@ -671,6 +712,7 @@ describe("WeChat serialization yield and read budgets", () => {
 		ul.getBoundingClientRect = () =>
 			({ width: 300, height: 48, top: 0, left: 0, right: 300, bottom: 48, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
 		let secondColor = "rgb(10, 20, 30)";
+		let secondStyleReads = 0;
 		const fetchSpy = vi.fn();
 		const bgRuntime = {
 			...mockRuntime((element, pseudo) => {
@@ -696,7 +738,7 @@ describe("WeChat serialization yield and read budgets", () => {
 						display: "list-item",
 						direction: "ltr",
 						"list-style-position": "outside",
-						"list-style-type": "circle",
+						"list-style-type": "disc",
 						"list-style-image": "none",
 						"counter-reset": "none",
 						"counter-increment": "none",
@@ -708,6 +750,7 @@ describe("WeChat serialization yield and read budgets", () => {
 					});
 				}
 				if (element === second) {
+					secondStyleReads += 1;
 					return declaration({
 						display: "list-item",
 						direction: "ltr",
@@ -736,12 +779,15 @@ describe("WeChat serialization yield and read budgets", () => {
 				source: preview,
 				sourceRoot: preview,
 			});
-			// UL pre-read #second into the slice cache before #first suspended on the cached asset promise.
-			await Promise.resolve();
+			// UL's gutter scan pre-reads both #first (disc) and #second (circle, terminating the scan
+			// without probing) before #first suspends on the cached asset lookup.
+			await assetLookupReached.promise;
+			expect(secondStyleReads).toBe(1);
 			secondColor = "rgb(220, 40, 50)";
 			pendingAsset.resolve("data:image/png;base64,iVBORw0KGgo=");
 			await run;
 			expect(fetchSpy).not.toHaveBeenCalled();
+			expect(secondStyleReads).toBe(2);
 			expect(clone.querySelector("#second")?.getAttribute("style")).toContain("color:rgb(220, 40, 50)");
 		} finally {
 			preview.remove();

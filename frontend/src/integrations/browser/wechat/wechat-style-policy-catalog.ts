@@ -272,6 +272,8 @@ export function uniqueStyleProperties(
 	return [...new Set(groups.flat())];
 }
 
+export const MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX = 16;
+
 export const ROOT_EXPORT_STYLE_PROPERTIES = new Set(
 	uniqueStyleProperties(
 		COPY_STYLE_PROPERTIES,
@@ -281,6 +283,11 @@ export const ROOT_EXPORT_STYLE_PROPERTIES = new Set(
 		[
 			"content",
 			"direction",
+			"writing-mode",
+			"column-count",
+			"column-width",
+			"--easymde-portable-padding-left",
+			"--easymde-portable-padding-right",
 			"box-sizing",
 			"visibility",
 			"content-visibility",

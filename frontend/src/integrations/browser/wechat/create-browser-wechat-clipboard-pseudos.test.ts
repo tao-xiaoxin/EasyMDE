@@ -579,7 +579,16 @@ describe('createBrowserWechatClipboard', () => {
 
   it.each([
     ['none', 'flat', 'none', false],
+    ['0deg', 'flat', 'none', false],
+    ['x 0turn', 'flat', 'none', false],
+    ['30deg', 'flat', 'none', false],
+    ['z 45deg', 'flat', 'none', false],
+    ['45deg z', 'flat', 'none', false],
+    ['0 0 1 45deg', 'flat', 'none', false],
     ['y -90deg', 'flat', 'none', true],
+    ['x 90deg', 'flat', 'none', true],
+    ['1 1 0 45deg', 'flat', 'none', true],
+    ['x calc(45deg)', 'flat', 'none', true],
     ['none', 'preserve-3d', 'none', false],
     ['none', 'flat', '500px', false],
   ])('handles an edge-on pseudo with rotate=%s, transform-style=%s, perspective=%s', async (rotate, transformStyle, perspective, preserved) => {
@@ -605,7 +614,7 @@ describe('createBrowserWechatClipboard', () => {
     expect(heading?.getAttribute('style')).not.toMatch(/(?:transform-style|perspective):/u);
     const marker = heading?.querySelector(':scope > span[aria-hidden="true"]');
     expect(Boolean(marker)).toBe(preserved);
-    if (rotate !== 'none') expect(marker?.getAttribute('style')).toContain('rotate:y -90deg');
+    if (preserved) expect(marker?.getAttribute('style')).toContain('rotate:' + rotate);
   });
 
   it.each([

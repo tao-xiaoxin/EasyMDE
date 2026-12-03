@@ -554,15 +554,17 @@ describe("wechat-hr-svg-background", () => {
 			["repeat", "18px 18px", 100, true, "center"],
 			["no-repeat", "cover", 100, false, "center"],
 			["no-repeat", "cover", 18, true, "center"],
-		] as const)("handles repeat=%s and size=%s at width=%d (project=%s, position=%s)", async (repeat, size, width, projected, position, viewBox?: string) => {
+			["no-repeat", "cover", 90, true, "center", "0 0 0.09 0.018"],
+			["no-repeat", "cover", 10, true, "center", "0 0 .07 .21", 30],
+		] as const)("handles repeat=%s and size=%s at width=%d (project=%s, position=%s)", async (repeat, size, width, projected, position, viewBox?: string, height: number = 18) => {
 			const { preview, resolver } = buildPreviewWithHr({
-				height: "18px",
+				height: `${height}px`,
 				width: `${width}px`,
 				"background-image": svgBgUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox ?? "0 0 1 1"}" preserveAspectRatio="xMidYMin meet"><rect width="1" height="1" fill="red"/></svg>`),
 				"background-repeat": repeat,
 				"background-size": size,
 				"background-position": position,
-			}, { hrRectWidth: width, hrRectHeight: 18 });
+			}, { hrRectWidth: width, hrRectHeight: height });
 			const runtime = mockStyleRuntime(resolver);
 			const payload = await serializeClipboardPayload(preview, runtime, new Map());
 			expect(serializeClipboardPayloadSynchronously(preview, runtime)?.html).toBe(payload.html);

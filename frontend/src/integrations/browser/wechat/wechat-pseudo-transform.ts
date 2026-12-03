@@ -28,6 +28,32 @@ function strictTransformNumber(token: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function strictRotateAngle(token: string): number | null {
+  const unit = /(?:deg|grad|rad|turn)$/u.exec(token);
+  return unit ? strictTransformNumber(token.slice(0, unit.index)) : null;
+}
+
+function independentRotateIsPlanar(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized || 'none' === normalized) return true;
+
+  const tokens = normalized.split(/[ \t\n\f\r]+/u);
+  // CSS allows the angle before or after the axis.
+  const leadingAngle = strictRotateAngle(tokens[0] ?? '');
+  const angle = leadingAngle ?? strictRotateAngle(tokens[tokens.length - 1] ?? '');
+  if (null === angle) return false;
+  const axis = null === leadingAngle ? tokens.slice(0, -1) : tokens.slice(1);
+  if (0 === axis.length) return true;
+  const [axisName] = axis;
+  if (1 === axis.length) {
+    return 'z' === axisName || (0 === angle && ('x' === axisName || 'y' === axisName));
+  }
+  if (3 !== axis.length) return false;
+  const [x, y, z] = axis.map(strictTransformNumber);
+  if (null === x || null === y || null === z) return false;
+  return 0 === angle || (0 === x && 0 === y);
+}
+
 function strictScaleFactor(token: string): number | null {
   const trimmed = token.trim();
   if (!trimmed) return null;
@@ -197,7 +223,6 @@ export function isZeroAreaOutOfFlowEmptyPseudo(
   if ('absolute' !== position && 'fixed' !== position) return false;
   return pseudoTransformCollapsesArea(computed.getPropertyValue('transform'), () => {
     // The pasted host is flat because its transform-style and perspective are not exported.
-    const rotate = computed.getPropertyValue('rotate').trim().toLowerCase();
-    return !rotate || 'none' === rotate;
+    return independentRotateIsPlanar(computed.getPropertyValue('rotate'));
   });
 }

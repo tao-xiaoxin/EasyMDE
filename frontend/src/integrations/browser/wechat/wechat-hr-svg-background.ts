@@ -184,7 +184,12 @@ function resolveTileGeometry(
 		slotHeight = vbH * scale;
 	} else if ("cover" === tokens[0]) {
 		// The row cannot reproduce a cropped cover viewport or its positioning.
-		if (containerWidth / vbW !== containerHeight / vbH) return null;
+		const scale = Math.max(containerWidth / vbW, containerHeight / vbH);
+		if (
+			!Number.isFinite(scale) ||
+			Math.abs(vbW * scale - containerWidth) > TILE_DIMENSION_EPSILON_PX ||
+			Math.abs(vbH * scale - containerHeight) > TILE_DIMENSION_EPSILON_PX
+		) return null;
 		slotWidth = containerWidth;
 		slotHeight = containerHeight;
 	} else {

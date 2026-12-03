@@ -805,7 +805,8 @@ responsive width, height, and opacity, with no fixed desktop width override and
 no plain-text artifacts) holding inline `<svg>` tiles sized and distributed
 from `background-repeat`, `background-size`, and `background-position` on physical
 axes. Preserve SVG stroke width and dash lengths at round-trip precision.
-Ignore floating-point noise when comparing tile dimensions or counting spaced tiles. Keep the
+Ignore floating-point noise when comparing tile dimensions, counting spaced
+tiles, or checking scaled `cover` bounds against the divider in pixels. Keep the
 ordinary divider when vertical repetition needs more than the supported single
 row or `cover` requires cropping. Unsafe, unsupported, multi-layer, invalid, or
 oversized SVG data URLs remain stripped to `none`. Source `<hr>` SVG background
@@ -829,10 +830,11 @@ strips positioning on Save+Refresh and
 turns zero-area overlays into phantom normal-flow blocks. Preserve non-singular
 transforms, authored textual pseudos, and normal-flow (`static`/`relative`)
 pseudos whose layout box participates in Preview spacing. Host `transform-style`
-and `perspective` are absent from the exported context. An independent pseudo
-`rotate` is retained and prevents assuming a flat projection. Pseudo transform,
-rotation, and the zero-area decision participate in freshness across root and
-non-root elements.
+and `perspective` are absent from the exported context. Zero-angle and pure Z-axis
+pseudo rotations retain the flat projection. Preserve a candidate conservatively
+when its independent `rotate` cannot be parsed or may tilt it out of plane.
+Pseudo transform, rotation, and the zero-area decision participate in freshness
+across root and non-root elements.
 
 Eligible static inline pseudo paint is captured once while the existing
 asynchronous or synchronous XHTML style walk already owns the computed owner

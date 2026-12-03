@@ -60,6 +60,7 @@ export {
 	type PreparedClipboardFallback,
 	type PreparedClipboardPayload,
 	type PreparedClipboardPayloadCache,
+	type PreparedClipboardPayloadOwner,
 	type PreparedClipboardSerializationOwnerCleanupRegistration,
 	type PreparedClipboardSerializationReady,
 	type PreparedMermaidContentBoxEvidence,
@@ -354,6 +355,7 @@ export async function preparedClipboardPayloadAfterWrite(
 			contentBoxes,
 			onContentBoxesAdopted,
 		);
+		prepared.owner = "copy";
 		contentBoxesTransferred = true;
 		if (!activeOwnerCleanupAccepted) dimensionSemantics = null;
 		transition = null;

@@ -3,15 +3,22 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WechatClipboardPreparationOptions } from '../../../contracts/ports/wechat-clipboard-port';
 
 import { createBrowserWechatClipboard } from './create-browser-wechat-clipboard';
+import { createPortableCopyTransaction } from './wechat-clipboard-copy-portable';
+import {
+  executeModernCopyTransaction,
+  resolveReadyPreview
+} from './wechat-clipboard-copy-transaction';
+import type { PreparedClipboardPayloadCache } from './wechat-prepared-payload-state';
 
 import {
   blobText,
   computedStyle,
   declaration,
   deferred,
+  dispatchSuccessfulLegacyCopy,
   installClipboardTestEnvironment,
-  prepareClipboard,
-  dispatchSuccessfulLegacyCopy
+  pngOptions,
+  prepareClipboard
 } from './wechat-clipboard-test-fixtures';
 
 describe('createBrowserWechatClipboard', () => {
@@ -889,6 +896,206 @@ describe('createBrowserWechatClipboard', () => {
       url: idleUrl
     } as unknown as Response);
     await expect(idlePrep).rejects.toThrow();
+  });
+
+  it('cancels owned foreground portable preparation and cleans up resources when write rejects after releasePrepared without aborting signal', async () => {
+    const pendingImage = deferred<Response>();
+    const fetchStarted = deferred<void>();
+    let rejectWrite!: (error: unknown) => void;
+    const writePromise = new Promise<void>((_resolve, reject) => {
+      rejectWrite = reject;
+    });
+    const imageUrl = new URL('/assets/images/release-then-write-reject.png', document.baseURI).href;
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<h1>Write rejected after releasePrepared</h1>';
+    Object.defineProperty(preview, 'innerText', {
+      configurable: true,
+      value: 'Write rejected after releasePrepared'
+    });
+    document.body.append(preview);
+    try {
+      const preparedPayloads: PreparedClipboardPayloadCache = new WeakMap();
+      const runtime = {
+        blob: Blob,
+        clipboardItem: ClipboardItemStub,
+        document,
+        fetch: vi.fn(() => {
+          fetchStarted.resolve();
+          return pendingImage.promise;
+        }),
+        getComputedStyle: (element: Element, pseudoElement?: string) => {
+          if ('H1' === element.tagName && '::before' === pseudoElement) {
+            return declaration({
+              'background-image': `url("${imageUrl}")`,
+              background: `transparent url("${imageUrl}") 0 0 / 100% 100% no-repeat`,
+              content: '""',
+              display: 'block',
+              height: '20px',
+              width: '20px'
+            });
+          }
+          return computedStyle(element, pseudoElement);
+        },
+        getSelection: window.getSelection.bind(window),
+        pageOffset: () => ({ x: 0, y: 0 }),
+        scrollTo: vi.fn(),
+        write: () => writePromise
+      };
+      const controller = new AbortController();
+      let sequence = 0;
+      const transaction = createPortableCopyTransaction({
+        copyGuard: { signal: controller.signal },
+        copyWasCancelled: () => controller.signal.aborted,
+        preview,
+        readyPreview: resolveReadyPreview(preview, {}, false),
+        requiresPreviewResolution: false,
+        shared: {
+          backgroundAssetCache: new Map(),
+          geometryMeasurements: new WeakMap(),
+          mathVectorAtlasLoader: undefined,
+          nextPreparationSequence: () => {
+            sequence += 1;
+            return sequence;
+          },
+          preparedPayloads,
+          runtime
+        }
+      });
+
+      const copy = executeModernCopyTransaction(
+        runtime,
+        { signal: controller.signal },
+        () => controller.signal.aborted,
+        transaction
+      );
+
+      await fetchStarted.promise;
+      const owned = preparedPayloads.get(preview);
+      if (!owned?.cancel) throw new Error('expected active copy-owned prepared entry');
+      expect(owned.owner).toBe('copy');
+      const cancelSpy = vi.spyOn(owned, 'cancel');
+
+      // Simulate releasePrepared removing the cache entry while copy stays active.
+      preparedPayloads.delete(preview);
+      expect(cancelSpy).not.toHaveBeenCalled();
+
+      // Reject write() asynchronously without aborting the copy signal.
+      rejectWrite(new Error('clipboard-write-denied'));
+      await expect(copy).resolves.toEqual({ code: 'wechat-copy-failed', status: 'failed' });
+      expect(controller.signal.aborted).toBe(false);
+      expect(cancelSpy).toHaveBeenCalledOnce();
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+
+      pendingImage.resolve({
+        blob: async () => new Blob(['late image'], { type: 'image/png' }),
+        ok: true,
+        url: imageUrl
+      } as unknown as Response);
+      await expect(owned.promise).rejects.toThrow('wechat-copy-cancelled');
+      expect(preparedPayloads.has(preview)).toBe(false);
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+    } finally {
+      preview.remove();
+    }
+  });
+
+  it('immediately cancels a pending non-background prepare when releasePrepared runs during an active PNG copy', async () => {
+    const pendingImage = deferred<Response>();
+    const fetchStarted = deferred<void>();
+    const pendingRasterize = deferred<{
+      file: File;
+      height: number;
+      pixelCount: number;
+      width: number;
+    }>();
+    const rasterizeStarted = deferred<void>();
+    const imageUrl = new URL('/assets/images/release-during-png-copy.png', document.baseURI).href;
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML =
+      '<h1>PNG copy active</h1>' +
+      '<div class="easymde-mermaid"><svg width="120" height="40"><path d="M0 0h120v40H0z"></path></svg></div>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'PNG copy active' });
+    document.body.append(preview);
+    try {
+      const fetch = vi.fn(() => {
+        fetchStarted.resolve();
+        return pendingImage.promise;
+      });
+      const rasterize = vi.fn(() => {
+        rasterizeStarted.resolve();
+        return pendingRasterize.promise;
+      });
+      const upload = vi.fn(async () => ({
+        alt: '',
+        status: 'uploaded' as const,
+        title: 'diagram.png',
+        url: 'https://example.test/diagram.png'
+      }));
+      const write = vi.fn(async (items: unknown[]) => {
+        const item = items[0] as ClipboardItemStub;
+        const html = item?.payload['text/html'];
+        if (!html) throw new Error('clipboard html missing');
+        await blobText(html);
+      });
+      const clipboard = createBrowserWechatClipboard({
+        blob: Blob,
+        clipboardItem: ClipboardItemStub,
+        document,
+        fetch,
+        getComputedStyle: (element, pseudoElement) => {
+          if ('H1' === element.tagName && '::before' === pseudoElement) {
+            return declaration({
+              'background-image': `url("${imageUrl}")`,
+              background: `transparent url("${imageUrl}") 0 0 / 100% 100% no-repeat`,
+              content: '""',
+              display: 'block',
+              height: '20px',
+              width: '20px'
+            });
+          }
+          return computedStyle(element, pseudoElement);
+        },
+        getSelection: window.getSelection.bind(window),
+        pageOffset: () => ({ x: 0, y: 0 }),
+        scrollTo: vi.fn(),
+        write
+      });
+
+      const nonBackgroundPrepare = prepareClipboard(clipboard, preview, { background: false });
+      await fetchStarted.promise;
+
+      const pngCopy = clipboard.copy(preview, pngOptions({ rasterize }, { upload } as never));
+      expect(write).toHaveBeenCalledOnce();
+
+      // PNG copy is actively in-flight; it must not shield non-background prepare() from releasePrepared cancellation.
+      clipboard.releasePrepared?.(preview);
+
+      pendingImage.resolve({
+        blob: async () => new Blob(['theme image'], { type: 'image/png' }),
+        ok: true,
+        url: imageUrl
+      } as unknown as Response);
+      await expect(nonBackgroundPrepare).rejects.toThrow('wechat-copy-cancelled');
+
+      await rasterizeStarted.promise;
+      pendingRasterize.resolve({
+        file: new File(['png-bytes'], 'diagram.png', { type: 'image/png' }),
+        height: 40,
+        pixelCount: 4800,
+        width: 120
+      });
+      await expect(pngCopy).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    } finally {
+      preview.remove();
+    }
   });
 
 });

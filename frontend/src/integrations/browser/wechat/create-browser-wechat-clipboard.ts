@@ -29,7 +29,6 @@ import {
 import {
 	type BackgroundPreparationCache,
 	coalescedBackgroundPreparation,
-	type PreparedClipboardPayload,
 	type PreparedClipboardPayloadCache,
 	preparedClipboardPayload,
 } from "./wechat-prepared-payload";
@@ -70,61 +69,11 @@ export {
 	WECHAT_PNG_TRANSACTION_TIMEOUT_MS,
 } from "./wechat-png-conversion-policy";
 
-type PreparedPayloadOwner = "background" | "copy";
-
-class OwnedPreparedPayloadCache extends WeakMap<
-	HTMLElement,
-	PreparedClipboardPayload
-> {
-	constructor(
-		private readonly backing: PreparedClipboardPayloadCache,
-		private readonly owners: WeakMap<
-			PreparedClipboardPayload,
-			PreparedPayloadOwner
-		>,
-		private readonly owner: PreparedPayloadOwner,
-	) {
-		super();
-	}
-
-	override delete(key: HTMLElement): boolean {
-		return this.backing.delete(key);
-	}
-
-	override get(key: HTMLElement): PreparedClipboardPayload | undefined {
-		return this.backing.get(key);
-	}
-
-	override has(key: HTMLElement): boolean {
-		return this.backing.has(key);
-	}
-
-	override set(key: HTMLElement, value: PreparedClipboardPayload): this {
-		this.owners.set(value, this.owner);
-		this.backing.set(key, value);
-		return this;
-	}
-}
-
 export function createBrowserWechatClipboard(
 	runtime: BrowserWechatClipboardRuntime,
 ): BrowserWechatClipboardPort {
 	const backgroundAssetCache: BackgroundAssetCache = new Map();
 	const preparedPayloads: PreparedClipboardPayloadCache = new WeakMap();
-	const preparedPayloadOwners = new WeakMap<
-		PreparedClipboardPayload,
-		PreparedPayloadOwner
-	>();
-	const copyPreparedPayloads = new OwnedPreparedPayloadCache(
-		preparedPayloads,
-		preparedPayloadOwners,
-		"copy",
-	);
-	const backgroundPreparedPayloads = new OwnedPreparedPayloadCache(
-		preparedPayloads,
-		preparedPayloadOwners,
-		"background",
-	);
 	const activeForegroundCopies = new WeakMap<HTMLElement, number>();
 	const backgroundPreparations: BackgroundPreparationCache = new WeakMap();
 	const geometryMeasurements: PreviewGeometryMeasurementCache = new WeakMap();
@@ -144,12 +93,8 @@ export function createBrowserWechatClipboard(
 		geometryMeasurements,
 		mathVectorAtlasLoader,
 		nextPreparationSequence,
-		preparedPayloads: copyPreparedPayloads,
+		preparedPayloads,
 		runtime,
-	};
-	const legacyShared: WechatClipboardCopySharedState = {
-		...shared,
-		preparedPayloads: backgroundPreparedPayloads,
 	};
 	const trackForegroundPreview = (target: HTMLElement): void => {
 		activeForegroundCopies.set(
@@ -237,8 +182,11 @@ export function createBrowserWechatClipboard(
 		if (isModernClipboardRuntime(runtime)) {
 			let readyPreview: ReadyPreviewResolution | null = null;
 			let copySettled = false;
-			const trackedPreviews: HTMLElement[] = [preview];
-			trackForegroundPreview(preview);
+			const trackedPreviews: HTMLElement[] = [];
+			if (!pngConversionEnabled) {
+				trackedPreviews.push(preview);
+				trackForegroundPreview(preview);
+			}
 			try {
 				// Claim a matching hidden geometry lease synchronously with the user
 				// activation. Theme/mode layout work may make the Preview visible
@@ -256,7 +204,7 @@ export function createBrowserWechatClipboard(
 					options,
 					requiresPreviewResolution,
 				);
-				if (requiresPreviewResolution) {
+				if (!pngConversionEnabled && requiresPreviewResolution) {
 					void readyPreview.promise.then(
 						(resolved) => {
 							if (!copySettled && resolved !== preview) {
@@ -326,7 +274,7 @@ export function createBrowserWechatClipboard(
 			return { code: "wechat-copy-failed", status: "failed" };
 		}
 
-		return executeLegacyWechatCopy(preview, legacyShared);
+		return executeLegacyWechatCopy(preview, shared);
 	};
 
 	return {
@@ -335,8 +283,7 @@ export function createBrowserWechatClipboard(
 			if (!prepared) return;
 			preparedPayloads.delete(preview);
 			const hasActiveCopy = (activeForegroundCopies.get(preview) ?? 0) > 0;
-			const isCopyOwned =
-				"copy" === preparedPayloadOwners.get(prepared) && hasActiveCopy;
+			const isCopyOwned = "copy" === prepared.owner && hasActiveCopy;
 			const deferContentBoxesCleanup = (): void => {
 				const cleanupContentBoxes = (): void => {
 					if (preparedPayloads.get(preview) !== prepared) {
@@ -385,7 +332,7 @@ export function createBrowserWechatClipboard(
 					preview,
 					runtime,
 					backgroundAssetCache,
-					backgroundPreparedPayloads,
+					preparedPayloads,
 					backgroundPreparations,
 					nextPreparationSequence,
 					options.signal,
@@ -397,7 +344,7 @@ export function createBrowserWechatClipboard(
 				preview,
 				runtime,
 				backgroundAssetCache,
-				backgroundPreparedPayloads,
+				preparedPayloads,
 				nextPreparationSequence,
 				true,
 				false,

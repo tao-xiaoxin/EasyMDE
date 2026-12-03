@@ -92,14 +92,14 @@ export function createPortableCopyTransaction(
 	const disposePortablePreparation = (): void => {
 		const owned = portablePreparation;
 		portablePreparation = null;
-		if (!owned) return;
+		if (!owned || owned.prepared.payload) return;
 		const current = preparedPayloads.get(owned.preview);
-		if (current !== owned.prepared || owned.prepared.payload) return;
 		const recovery = owned.prepared.fallback;
 		owned.prepared.cancel?.();
 		if (owned.prepared.contentBoxes !== recovery?.contentBoxes) {
 			owned.prepared.contentBoxes?.cleanup();
 		}
+		if (current !== owned.prepared) return;
 		if (recovery) {
 			preparedPayloads.set(owned.preview, {
 				backgroundCancel: owned.prepared.backgroundCancel,
@@ -110,6 +110,7 @@ export function createPortableCopyTransaction(
 				hasMathVectorAtlas: Boolean(recovery.hasMathVectorAtlas),
 				layoutOwner: owned.prepared.layoutOwner,
 				layoutSignature: recovery.layoutSignature,
+				owner: "background",
 				payload: recovery.payload,
 				promise: Promise.resolve(recovery.payload),
 				sequence: owned.prepared.sequence,

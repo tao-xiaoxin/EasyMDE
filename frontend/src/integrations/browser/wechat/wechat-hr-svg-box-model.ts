@@ -11,6 +11,7 @@ export const FLEX_ALIGNMENTS: ReadonlySet<string> = new Set([
 ]);
 
 export type BackgroundBox = "border-box" | "padding-box" | "content-box";
+export type HrAxisFlexAlign = "flex-start" | "center" | "flex-end";
 
 export type HrAxisBoxes = Readonly<{
 	contentSize: number;
@@ -275,36 +276,114 @@ export function axisHasExtendedOrClippedBox(axis: HrAxisBoxes): boolean {
 	);
 }
 
+function matchPixelStartToFlexAlign(
+	tileStart: number,
+	startPos: number,
+	centerPos: number,
+	endPos: number,
+	allowStart: boolean,
+	allowCenter: boolean,
+	allowEnd: boolean,
+): HrAxisFlexAlign | null {
+	if (
+		allowCenter &&
+		Math.abs(tileStart - centerPos) <= TILE_DIMENSION_EPSILON_PX
+	) {
+		return "center";
+	}
+	if (
+		allowStart &&
+		Math.abs(tileStart - startPos) <= TILE_DIMENSION_EPSILON_PX
+	) {
+		return "flex-start";
+	}
+	if (allowEnd && Math.abs(tileStart - endPos) <= TILE_DIMENSION_EPSILON_PX) {
+		return "flex-end";
+	}
+	return null;
+}
+
 /**
- * Verifies that a single tile positioned along `axis` fits inside the projected
- * flex content box without clipping or leaking into padding, and aligns
- * identically between the CSS background positioning area and the content box.
+ * Resolves the exact flex alignment that reproduces a single tile's CSS
+ * `background-position` along `axis` inside the projected content box without
+ * clipping, leaking into padding/border, or drifting across narrower replay
+ * columns. Returns `null` when no flex alignment is replay-equivalent.
  */
-export function admitsAxisSingleTileProjection(
+export function resolveAxisSingleTileFlexAlign(
 	axis: HrAxisBoxes,
 	tileSlotSize: number,
 	positionAxis: string,
-	hasOffset: boolean,
-): boolean {
-	if (!axisHasExtendedOrClippedBox(axis)) return true;
+	positionOffset: string | null,
+	isResponsiveAxis: boolean,
+): HrAxisFlexAlign | null {
 	if (
 		axis.contentSize <= 0 ||
 		tileSlotSize > axis.contentSize + TILE_DIMENSION_EPSILON_PX
 	) {
-		return false;
+		return null;
 	}
-	if (hasOffset || !FLEX_ALIGNMENTS.has(positionAxis)) return false;
-	if (!axisPositioningExceedsContent(axis)) return true;
+
+	const startPos = axis.originStartInset;
+	const endPos = axis.originStartInset + (axis.contentSize - tileSlotSize);
+	const centerPos =
+		axis.originStartInset + (axis.contentSize - tileSlotSize) / 2;
+
+	if (!positionOffset) {
+		if ("start" === positionAxis) {
+			return axis.originStartInset <= TILE_DIMENSION_EPSILON_PX
+				? "flex-start"
+				: null;
+		}
+		if ("end" === positionAxis) {
+			return axis.originEndInset <= TILE_DIMENSION_EPSILON_PX
+				? "flex-end"
+				: null;
+		}
+		if ("center" === positionAxis) {
+			return Math.abs(axis.originStartInset - axis.originEndInset) <=
+				TILE_DIMENSION_EPSILON_PX
+				? "center"
+				: null;
+		}
+		const pxFromStart = finitePixelValue(positionAxis);
+		if (null === pxFromStart) return null;
+		return matchPixelStartToFlexAlign(
+			pxFromStart,
+			startPos,
+			centerPos,
+			endPos,
+			true,
+			!isResponsiveAxis,
+			!isResponsiveAxis,
+		);
+	}
+
+	const offsetPx = finitePixelValue(positionOffset);
+	if (null === offsetPx) return null;
 	if ("start" === positionAxis) {
-		return axis.originStartInset <= TILE_DIMENSION_EPSILON_PX;
+		return matchPixelStartToFlexAlign(
+			offsetPx,
+			startPos,
+			centerPos,
+			endPos,
+			true,
+			!isResponsiveAxis,
+			!isResponsiveAxis,
+		);
 	}
 	if ("end" === positionAxis) {
-		return axis.originEndInset <= TILE_DIMENSION_EPSILON_PX;
+		const tileStart = axis.positioningSize - offsetPx - tileSlotSize;
+		return matchPixelStartToFlexAlign(
+			tileStart,
+			startPos,
+			centerPos,
+			endPos,
+			!isResponsiveAxis,
+			!isResponsiveAxis,
+			true,
+		);
 	}
-	return (
-		Math.abs(axis.originStartInset - axis.originEndInset) <=
-		TILE_DIMENSION_EPSILON_PX
-	);
+	return null;
 }
 
 function isSafeBound(
@@ -331,20 +410,25 @@ function isSafeBound(
 
 export function hasGuaranteedFixedBox(
 	semanticComputed: CSSStyleDeclaration | null,
-	horizontal: HrAxisBoxes,
-	containerWidth: number,
-	containerHeight: number,
+	boxes: HrBoxGeometry,
 	requireZeroHorizontalEdges: boolean,
 ): boolean {
+	const { boxSizing, horizontal, vertical } = boxes;
 	const borderBoxWidth =
 		horizontal.contentSize +
 		horizontal.paddingStart +
 		horizontal.paddingEnd +
 		horizontal.borderStart +
 		horizontal.borderEnd;
+	const borderBoxHeight =
+		vertical.contentSize +
+		vertical.paddingStart +
+		vertical.paddingEnd +
+		vertical.borderStart +
+		vertical.borderEnd;
 	if (
 		!semanticComputed ||
-		containerWidth > MOBILE_ARTICLE_WIDTH_PX ||
+		horizontal.positioningSize > MOBILE_ARTICLE_WIDTH_PX ||
 		borderBoxWidth > MOBILE_ARTICLE_WIDTH_PX
 	) {
 		return false;
@@ -364,18 +448,30 @@ export function hasGuaranteedFixedBox(
 	const fixedHeight = finitePixelValue(
 		semanticComputed.getPropertyValue("height"),
 	);
-	if (null === fixedWidth || null === fixedHeight) {
+	if (
+		null === fixedWidth ||
+		null === fixedHeight ||
+		fixedWidth <= 0 ||
+		fixedHeight <= 0
+	) {
 		return false;
 	}
-	const widthMatches = requireZeroHorizontalEdges
-		? Math.abs(fixedWidth - containerWidth) <= TILE_DIMENSION_EPSILON_PX
-		: Math.abs(fixedWidth - horizontal.contentSize) <=
-				TILE_DIMENSION_EPSILON_PX ||
-			Math.abs(fixedWidth - borderBoxWidth) <= TILE_DIMENSION_EPSILON_PX;
-	if (!widthMatches) return false;
+	const expectedWidth =
+		"border-box" === boxSizing ? borderBoxWidth : horizontal.contentSize;
+	const expectedHeight =
+		"border-box" === boxSizing ? borderBoxHeight : vertical.contentSize;
+	if (
+		Math.abs(fixedWidth - expectedWidth) > TILE_DIMENSION_EPSILON_PX ||
+		Math.abs(fixedHeight - expectedHeight) > TILE_DIMENSION_EPSILON_PX
+	) {
+		return false;
+	}
 	if (
 		requireZeroHorizontalEdges &&
-		Math.abs(fixedHeight - containerHeight) > TILE_DIMENSION_EPSILON_PX
+		(Math.abs(fixedWidth - horizontal.positioningSize) >
+			TILE_DIMENSION_EPSILON_PX ||
+			Math.abs(fixedHeight - vertical.positioningSize) >
+				TILE_DIMENSION_EPSILON_PX)
 	) {
 		return false;
 	}

@@ -4,13 +4,14 @@ import {
 } from "./wechat-background-images";
 import { splitCssList } from "./wechat-css-list";
 import {
-	admitsAxisSingleTileProjection,
 	axisHasExtendedOrClippedBox,
 	axisPaintingExceedsContent,
 	FLEX_ALIGNMENTS,
 	type HrAxisBoxes,
+	type HrAxisFlexAlign,
 	hasGuaranteedFixedBox,
 	MOBILE_ARTICLE_WIDTH_PX,
+	resolveAxisSingleTileFlexAlign,
 	resolveHrBoxGeometry,
 	TILE_DIMENSION_EPSILON_PX,
 } from "./wechat-hr-svg-box-model";
@@ -201,9 +202,7 @@ export function resolveTileGeometry(
 			slotWidth = parsedH * tileAspect;
 			usesIntrinsicFit = hasIntrinsicSize;
 		} else {
-			slotHeight = containerHeight;
-			slotWidth = containerHeight * tileAspect;
-			usesIntrinsicFit = hasIntrinsicSize;
+			return null;
 		}
 	}
 
@@ -281,6 +280,18 @@ export function mobileTileCap(
 	);
 }
 
+function isFullRowZeroShiftPosition(
+	positionY: string,
+	hasYOffset: boolean,
+): boolean {
+	return (
+		!hasYOffset &&
+		(FLEX_ALIGNMENTS.has(positionY) ||
+			/^[-+]?(?:\d+(?:\.\d+)?|\.\d+)%$/u.test(positionY) ||
+			0 === finitePixelValue(positionY))
+	);
+}
+
 export function admitsSingleRowVerticalRepeat(
 	params: Readonly<{
 		repeatX: BackgroundRepeatAxis;
@@ -289,6 +300,8 @@ export function admitsSingleRowVerticalRepeat(
 		tile: HrTileGeometry;
 		positionY: string;
 		hasYOffset: boolean;
+		positionYOffset?: string | null;
+		verticalSingleTileAlign?: HrAxisFlexAlign | null;
 		singleSpacedColumn: boolean;
 		exactSingleColumn: boolean;
 		verticalPadding: boolean;
@@ -302,20 +315,27 @@ export function admitsSingleRowVerticalRepeat(
 		tile,
 		positionY,
 		hasYOffset,
+		positionYOffset,
+		verticalSingleTileAlign,
 		singleSpacedColumn,
 		exactSingleColumn,
 		verticalPadding,
 		intrinsicLetterbox,
 	} = params;
 
-	if (
-		!admitsAxisSingleTileProjection(
-			verticalBoxes,
-			tile.slotHeight,
-			positionY,
-			hasYOffset,
-		)
-	) {
+	const verticalExtended = axisHasExtendedOrClippedBox(verticalBoxes);
+	const resolvedVerticalAlign = verticalExtended
+		? undefined !== verticalSingleTileAlign
+			? verticalSingleTileAlign
+			: resolveAxisSingleTileFlexAlign(
+					verticalBoxes,
+					tile.slotHeight,
+					positionY,
+					positionYOffset ?? (hasYOffset ? "" : null),
+					false,
+				)
+		: null;
+	if (verticalExtended && null === resolvedVerticalAlign) {
 		return false;
 	}
 
@@ -338,10 +358,8 @@ export function admitsSingleRowVerticalRepeat(
 			verticalRepeatHeight - tile.slotHeight <= TILE_DIMENSION_EPSILON_PX;
 		if (fullExactSingleRow) {
 			return (
-				!hasYOffset &&
-				(FLEX_ALIGNMENTS.has(positionY) ||
-					/^[-+]?(?:\d+(?:\.\d+)?|\.\d+)%$/u.test(positionY) ||
-					0 === finitePixelValue(positionY))
+				null !== resolvedVerticalAlign ||
+				isFullRowZeroShiftPosition(positionY, hasYOffset)
 			);
 		}
 		return !(
@@ -350,8 +368,8 @@ export function admitsSingleRowVerticalRepeat(
 			tile.slotHeight > containerHeight + TILE_DIMENSION_EPSILON_PX ||
 			!exactSingleColumn ||
 			(verticalPadding && !intrinsicLetterbox) ||
-			hasYOffset ||
-			!FLEX_ALIGNMENTS.has(positionY)
+			(null === resolvedVerticalAlign &&
+				(hasYOffset || !FLEX_ALIGNMENTS.has(positionY)))
 		);
 	}
 
@@ -368,10 +386,8 @@ export function admitsSingleRowVerticalRepeat(
 
 	return (
 		fullHeightTile &&
-		!hasYOffset &&
-		(FLEX_ALIGNMENTS.has(positionY) ||
-			/^[-+]?(?:\d+(?:\.\d+)?|\.\d+)%$/u.test(positionY) ||
-			0 === finitePixelValue(positionY))
+		(null !== resolvedVerticalAlign ||
+			isFullRowZeroShiftPosition(positionY, hasYOffset))
 	);
 }
 
@@ -489,10 +505,13 @@ export function planWechatHrSvgLayout(
 		semanticComputed?.getPropertyValue("width").trim() ||
 		computed.getPropertyValue("width").trim();
 	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(rawWidthToken);
-	const widthPercent =
+	const parsedWidthPercent =
 		pctMatch?.[1] && Number.isFinite(Number(pctMatch[1]))
-			? Math.min(100, Math.max(1, Number(pctMatch[1])))
+			? Number(pctMatch[1])
 			: null;
+	if (0 === parsedWidthPercent) return null;
+	const widthPercent =
+		null !== parsedWidthPercent ? Math.min(100, parsedWidthPercent) : null;
 	const semanticWidthPx = semanticComputed
 		? finitePixelValue(semanticComputed.getPropertyValue("width"))
 		: null;
@@ -525,23 +544,23 @@ export function planWechatHrSvgLayout(
 		containerWidth,
 		containerHeight,
 		repeatX,
-		() =>
-			hasGuaranteedFixedBox(
-				semanticComputed,
-				horizontal,
-				containerWidth,
-				containerHeight,
-				true,
-			),
+		() => hasGuaranteedFixedBox(semanticComputed, boxes, true),
 	);
 	if (!tile) return null;
 
 	const horizontalExtendedOrClipped = axisHasExtendedOrClippedBox(horizontal);
 	const verticalExtendedOrClipped = axisHasExtendedOrClippedBox(vertical);
+	let fixedBoxCache: boolean | null = null;
+	const isGuaranteedFixedBox = (): boolean => {
+		if (null === fixedBoxCache) {
+			fixedBoxCache = hasGuaranteedFixedBox(semanticComputed, boxes, false);
+		}
+		return fixedBoxCache;
+	};
 	const estimatedMobileWidth =
 		null !== widthPercent
 			? (MOBILE_ARTICLE_WIDTH_PX * widthPercent) / 100
-			: null !== semanticWidthPx && semanticWidthPx > 0
+			: null !== semanticWidthPx && semanticWidthPx >= 0
 				? Math.min(MOBILE_ARTICLE_WIDTH_PX, semanticWidthPx)
 				: MOBILE_ARTICLE_WIDTH_PX;
 
@@ -551,13 +570,7 @@ export function planWechatHrSvgLayout(
 	if (
 		(horizontalExtendedOrClipped || verticalExtendedOrClipped) &&
 		tile.widthDependent &&
-		!hasGuaranteedFixedBox(
-			semanticComputed,
-			horizontal,
-			containerWidth,
-			containerHeight,
-			false,
-		)
+		!isGuaranteedFixedBox()
 	) {
 		return null;
 	}
@@ -583,37 +596,63 @@ export function planWechatHrSvgLayout(
 	const singleSpacedColumn = 1 === spacedColumnCount;
 	const singleTileOnX = "no-repeat" === repeatX || singleSpacedColumn;
 
+	const horizontalSingleTileAlign = horizontalExtendedOrClipped
+		? resolveAxisSingleTileFlexAlign(
+				horizontal,
+				tile.slotWidth,
+				positionX,
+				position.xOffset,
+				!isGuaranteedFixedBox(),
+			)
+		: null;
 	if (horizontalExtendedOrClipped) {
 		const horizontalEdges =
 			horizontal.paddingStart +
 			horizontal.paddingEnd +
 			horizontal.borderStart +
 			horizontal.borderEnd;
+		// Fixed-pixel `content-box` dividers serialize to `border-box` with
+		// `max-width: 100%`, and percentage `content-box` dividers can also be
+		// bounded to the 288px mobile column; clamp content width accordingly.
 		const estimatedMobileContentWidth =
 			"content-box" === boxSizing &&
 			(null !== widthPercent ||
-				(null !== semanticWidthPx && semanticWidthPx > 0))
-				? estimatedMobileWidth
+				(null !== semanticWidthPx && semanticWidthPx >= 0))
+				? Math.max(
+						0,
+						Math.min(
+							estimatedMobileWidth,
+							MOBILE_ARTICLE_WIDTH_PX - horizontalEdges,
+						),
+					)
 				: Math.max(0, estimatedMobileWidth - horizontalEdges);
 		if (
 			!singleTileOnX ||
 			tile.slotWidth > estimatedMobileContentWidth + TILE_DIMENSION_EPSILON_PX ||
-			!admitsAxisSingleTileProjection(
-				horizontal,
-				tile.slotWidth,
-				positionX,
-				Boolean(position.xOffset),
-			)
+			null === horizontalSingleTileAlign
 		) {
 			return null;
 		}
 	}
 
+	const verticalSingleTileAlign = verticalExtendedOrClipped
+		? resolveAxisSingleTileFlexAlign(
+				vertical,
+				tile.slotHeight,
+				positionY,
+				position.yOffset,
+				false,
+			)
+		: null;
+	if (verticalExtendedOrClipped && null === verticalSingleTileAlign) {
+		return null;
+	}
+
 	const exactSingleColumn =
 		tile.slotWidth - containerWidth <= TILE_DIMENSION_EPSILON_PX &&
 		(!horizontalPadding || intrinsicLetterbox) &&
-		!position.xOffset &&
-		FLEX_ALIGNMENTS.has(positionX);
+		(null !== horizontalSingleTileAlign ||
+			(!position.xOffset && FLEX_ALIGNMENTS.has(positionX)));
 	if (singleSpacedColumn && !exactSingleColumn) return null;
 
 	if (
@@ -624,6 +663,8 @@ export function planWechatHrSvgLayout(
 			tile,
 			positionY,
 			hasYOffset: Boolean(position.yOffset),
+			positionYOffset: position.yOffset,
+			verticalSingleTileAlign,
 			singleSpacedColumn,
 			exactSingleColumn,
 			verticalPadding,
@@ -633,12 +674,11 @@ export function planWechatHrSvgLayout(
 		return null;
 	}
 
-	const alignItems = mapPositionAxisToFlex(position.y, "y", "center");
-	const positionalJustify = mapPositionAxisToFlex(
-		position.x,
-		"x",
-		"flex-start",
-	);
+	const alignItems =
+		verticalSingleTileAlign ?? mapPositionAxisToFlex(position.y, "y", "center");
+	const positionalJustify =
+		horizontalSingleTileAlign ??
+		mapPositionAxisToFlex(position.x, "x", "flex-start");
 	const horizontalPlan = resolveHorizontalTilePlan({
 		repeatX,
 		containerWidth,

@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { declaration, mockStyleRuntime } from "./wechat-clipboard-test-fixtures";
-import { resolveHrBoxGeometry } from "./wechat-hr-svg-box-model";
+import {
+	hasGuaranteedFixedBox,
+	resolveHrBoxGeometry,
+} from "./wechat-hr-svg-box-model";
+import { planWechatHrSvgLayout } from "./wechat-hr-svg-layout";
 import {
 	serializeClipboardPayload,
 	serializeClipboardPayloadSynchronously,
@@ -299,5 +303,443 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 		expect(boxes).not.toBeNull();
 		expect(boxes?.horizontal.contentSize).toBe(0);
 		expect(boxes?.horizontal.positioningSize).toBe(40);
+	});
+
+	it("subtracts horizontal edges when estimating mobile content width for fixed-pixel content-box dividers", async () => {
+		const rejectedCases: ReadonlyArray<
+			readonly [string, Record<string, string>, number]
+		> = [
+			[
+				"260px content + 160px horizontal padding clamps to 128px content at 288px mobile",
+				{
+					"box-sizing": "content-box",
+					width: "260px",
+					height: "18px",
+					"padding-top": "0px",
+					"padding-right": "80px",
+					"padding-bottom": "0px",
+					"padding-left": "80px",
+					"background-origin": "padding-box",
+					"background-clip": "border-box",
+					"background-image": SOLID_RED_SVG_NONE,
+					"background-size": "200px 18px",
+					"background-repeat": "no-repeat",
+					"background-position": "50% 50%",
+				},
+				420,
+			],
+			[
+				"400px content + 100px horizontal padding clamps to 188px content at 288px mobile",
+				{
+					"box-sizing": "content-box",
+					width: "400px",
+					height: "18px",
+					"padding-top": "0px",
+					"padding-right": "50px",
+					"padding-bottom": "0px",
+					"padding-left": "50px",
+					"background-origin": "padding-box",
+					"background-clip": "border-box",
+					"background-image": SOLID_RED_SVG_NONE,
+					"background-size": "250px 18px",
+					"background-repeat": "no-repeat",
+					"background-position": "50% 50%",
+				},
+				500,
+			],
+			[
+				"280px content + 300px horizontal padding collapses to 0px content at 288px mobile",
+				{
+					"box-sizing": "content-box",
+					width: "280px",
+					height: "18px",
+					"padding-top": "0px",
+					"padding-right": "150px",
+					"padding-bottom": "0px",
+					"padding-left": "150px",
+					"background-origin": "padding-box",
+					"background-clip": "border-box",
+					"background-image": SOLID_RED_SVG_NONE,
+					"background-size": "200px 18px",
+					"background-repeat": "no-repeat",
+					"background-position": "50% 50%",
+				},
+				580,
+			],
+		];
+
+		for (const [_label, styles, rectWidth] of rejectedCases) {
+			const { preview, resolver } = buildPreviewWithHr(styles, {
+				hrRectWidth: rectWidth,
+				hrRectHeight: 18,
+				previewRectWidth: 600,
+			});
+			const runtime = mockStyleRuntime(resolver);
+			const asyncPayload = await serializeClipboardPayload(
+				preview,
+				runtime,
+				new Map(),
+			);
+			const syncPayload = serializeClipboardPayloadSynchronously(
+				preview,
+				runtime,
+			);
+			expect(syncPayload).toEqual(asyncPayload);
+			const holder = document.createElement("div");
+			holder.innerHTML = asyncPayload.html;
+			expect(holder.querySelector("svg")).toBeNull();
+			expect(holder.querySelector("hr")).not.toBeNull();
+		}
+
+		// Positive control: 150px content + 40px horizontal padding = 190px <= 288px,
+		// so a 120px tile fits inside the mobile content width (150px).
+		const { preview, resolver } = buildPreviewWithHr(
+			{
+				"box-sizing": "content-box",
+				width: "150px",
+				height: "18px",
+				"padding-top": "0px",
+				"padding-right": "20px",
+				"padding-bottom": "0px",
+				"padding-left": "20px",
+				"background-origin": "padding-box",
+				"background-clip": "border-box",
+				"background-image": SOLID_RED_SVG_NONE,
+				"background-size": "120px 18px",
+				"background-repeat": "no-repeat",
+				"background-position": "50% 50%",
+			},
+			{ hrRectWidth: 190, hrRectHeight: 18, previewRectWidth: 600 },
+		);
+		const runtime = mockStyleRuntime(resolver);
+		const positivePayload = await serializeClipboardPayload(
+			preview,
+			runtime,
+			new Map(),
+		);
+		const positiveSync = serializeClipboardPayloadSynchronously(
+			preview,
+			runtime,
+		);
+		expect(positiveSync).toEqual(positivePayload);
+		const holder = document.createElement("div");
+		holder.innerHTML = positivePayload.html;
+		expect(holder.querySelectorAll("svg")).toHaveLength(1);
+		expect(holder.querySelector("hr")).toBeNull();
+	});
+
+	it("enforces exact boxSizing width and vertical height matching in hasGuaranteedFixedBox", () => {
+		// 1. Clamped content-box: width:240px + padding:0 20px rendered at 200px
+		// content width (hrRectWidth = 240 === fixedWidth) must NOT pass as fixed.
+		const clampedComputed = declaration({
+			"box-sizing": "content-box",
+			width: "200px",
+			height: "18px",
+			"padding-left": "20px",
+			"padding-right": "20px",
+			"padding-top": "0px",
+			"padding-bottom": "0px",
+			"background-origin": "padding-box",
+			"background-clip": "border-box",
+		});
+		const clampedSemantic = declaration({
+			"box-sizing": "content-box",
+			width: "240px",
+			height: "18px",
+			"max-width": "100%",
+			"min-width": "auto",
+			"max-height": "none",
+			"min-height": "auto",
+		});
+		const clampedBoxes = resolveHrBoxGeometry(
+			clampedComputed,
+			240,
+			18,
+			null,
+			200,
+		);
+		expect(clampedBoxes).not.toBeNull();
+		if (!clampedBoxes) throw new Error("expected clamped boxes");
+		expect(hasGuaranteedFixedBox(clampedSemantic, clampedBoxes, false)).toBe(
+			false,
+		);
+
+		// 2. Stretched border-box: width:200px + padding:0 20px stretched to
+		// hrRectWidth = 240 (contentSize = 200 === fixedWidth) must NOT pass.
+		const stretchedComputed = declaration({
+			"box-sizing": "border-box",
+			width: "240px",
+			height: "18px",
+			"padding-left": "20px",
+			"padding-right": "20px",
+			"padding-top": "0px",
+			"padding-bottom": "0px",
+			"background-origin": "padding-box",
+			"background-clip": "border-box",
+		});
+		const stretchedSemantic = declaration({
+			"box-sizing": "border-box",
+			width: "200px",
+			height: "18px",
+			"max-width": "none",
+			"min-width": "auto",
+			"max-height": "none",
+			"min-height": "auto",
+		});
+		const stretchedBoxes = resolveHrBoxGeometry(
+			stretchedComputed,
+			240,
+			18,
+			null,
+			600,
+		);
+		expect(stretchedBoxes).not.toBeNull();
+		if (!stretchedBoxes) throw new Error("expected stretched boxes");
+		expect(
+			hasGuaranteedFixedBox(stretchedSemantic, stretchedBoxes, false),
+		).toBe(false);
+
+		// 3. Mismatched vertical height in non-cover branch must NOT pass.
+		const mismatchedHeightComputed = declaration({
+			"box-sizing": "border-box",
+			width: "200px",
+			height: "36px",
+			"padding-left": "20px",
+			"padding-right": "20px",
+			"padding-top": "0px",
+			"padding-bottom": "0px",
+			"background-origin": "padding-box",
+			"background-clip": "border-box",
+		});
+		const mismatchedHeightSemantic = declaration({
+			"box-sizing": "border-box",
+			width: "200px",
+			height: "18px",
+			"max-width": "none",
+			"min-width": "auto",
+			"max-height": "none",
+			"min-height": "auto",
+		});
+		const mismatchedHeightBoxes = resolveHrBoxGeometry(
+			mismatchedHeightComputed,
+			200,
+			36,
+			null,
+			600,
+		);
+		expect(mismatchedHeightBoxes).not.toBeNull();
+		if (!mismatchedHeightBoxes) {
+			throw new Error("expected mismatched height boxes");
+		}
+		expect(
+			hasGuaranteedFixedBox(
+				mismatchedHeightSemantic,
+				mismatchedHeightBoxes,
+				false,
+			),
+		).toBe(false);
+
+		// 4. Exact matching fixed border-box <= 288px passes non-cover check.
+		const matchingComputed = declaration({
+			"box-sizing": "border-box",
+			width: "200px",
+			height: "36px",
+			"padding-left": "10px",
+			"padding-right": "10px",
+			"padding-top": "9px",
+			"padding-bottom": "9px",
+			"background-origin": "padding-box",
+			"background-clip": "border-box",
+		});
+		const matchingSemantic = declaration({
+			"box-sizing": "border-box",
+			width: "200px",
+			height: "36px",
+			"max-width": "100%",
+			"min-width": "auto",
+			"max-height": "none",
+			"min-height": "auto",
+		});
+		const matchingBoxes = resolveHrBoxGeometry(
+			matchingComputed,
+			200,
+			36,
+			null,
+			600,
+		);
+		expect(matchingBoxes).not.toBeNull();
+		if (!matchingBoxes) throw new Error("expected matching boxes");
+		expect(hasGuaranteedFixedBox(matchingSemantic, matchingBoxes, false)).toBe(
+			true,
+		);
+	});
+
+	it("preserves pixel background-position equivalent to flex alignment (center 9px) while rejecting drifted or leaking pixel positions", async () => {
+		// 1. Exact reproduction of border-box height:36px, padding:9px 10px,
+		// 18x18 SVG at `background-position: center 9px` (CSSOM: `50% 9px`).
+		const { preview, resolver } = buildPreviewWithHr(
+			{
+				width: "70%",
+				"box-sizing": "border-box",
+				height: "36px",
+				"padding-top": "9px",
+				"padding-right": "10px",
+				"padding-bottom": "9px",
+				"padding-left": "10px",
+				"border-top-width": "0px",
+				"border-right-width": "0px",
+				"border-bottom-width": "0px",
+				"border-left-width": "0px",
+				"background-origin": "padding-box",
+				"background-clip": "border-box",
+				"background-image": SOLID_RED_SVG,
+				"background-size": "18px 18px",
+				"background-repeat": "no-repeat",
+				"background-position": "50% 9px",
+			},
+			{ hrRectWidth: 420, hrRectHeight: 36, previewRectWidth: 600 },
+		);
+		const runtime = mockStyleRuntime(resolver);
+		const asyncPayload = await serializeClipboardPayload(
+			preview,
+			runtime,
+			new Map(),
+		);
+		const syncPayload = serializeClipboardPayloadSynchronously(
+			preview,
+			runtime,
+		);
+		expect(syncPayload).toEqual(asyncPayload);
+		const holder = document.createElement("div");
+		holder.innerHTML = asyncPayload.html;
+		const svg = holder.querySelector("svg");
+		expect(svg).not.toBeNull();
+		expect(holder.querySelector("hr")).toBeNull();
+		const sectionStyle = svg?.parentElement?.getAttribute("style") ?? "";
+		expect(sectionStyle).toContain("align-items:center");
+		expect(sectionStyle).toContain("justify-content:center");
+
+		// 2. Taller content box (height:44px, padding:9px 10px -> contentHeight:26px,
+		// 18px tile): 9px->flex-start, 13px->center, 17px->flex-end; 5px & 11px rejected.
+		const svgFixture = {
+			viewBox: [0, 0, 18, 18] as const,
+			intrinsicWidth: 18,
+			intrinsicHeight: 18,
+			preserveAspectRatio: null,
+			rootAttributes: [] as const,
+			children: [] as const,
+		};
+		const makeTallDecl = (bgPos: string) =>
+			declaration({
+				width: "70%",
+				"box-sizing": "border-box",
+				height: "44px",
+				"padding-top": "9px",
+				"padding-right": "10px",
+				"padding-bottom": "9px",
+				"padding-left": "10px",
+				"background-origin": "padding-box",
+				"background-clip": "border-box",
+				"background-size": "18px 18px",
+				"background-repeat": "no-repeat",
+				"background-position": bgPos,
+			});
+
+		expect(
+			planWechatHrSvgLayout({
+				computed: makeTallDecl("50% 9px"),
+				semanticComputed: makeTallDecl("50% 9px"),
+				svg: svgFixture,
+				hrRectWidth: 420,
+				hrRectHeight: 44,
+				previewRectWidth: 600,
+			})?.alignItems,
+		).toBe("flex-start");
+		expect(
+			planWechatHrSvgLayout({
+				computed: makeTallDecl("50% 13px"),
+				semanticComputed: makeTallDecl("50% 13px"),
+				svg: svgFixture,
+				hrRectWidth: 420,
+				hrRectHeight: 44,
+				previewRectWidth: 600,
+			})?.alignItems,
+		).toBe("center");
+		expect(
+			planWechatHrSvgLayout({
+				computed: makeTallDecl("50% 17px"),
+				semanticComputed: makeTallDecl("50% 17px"),
+				svg: svgFixture,
+				hrRectWidth: 420,
+				hrRectHeight: 44,
+				previewRectWidth: 600,
+			})?.alignItems,
+		).toBe("flex-end");
+		expect(
+			planWechatHrSvgLayout({
+				computed: makeTallDecl("50% 5px"),
+				semanticComputed: makeTallDecl("50% 5px"),
+				svg: svgFixture,
+				hrRectWidth: 420,
+				hrRectHeight: 44,
+				previewRectWidth: 600,
+			}),
+		).toBeNull();
+		expect(
+			planWechatHrSvgLayout({
+				computed: makeTallDecl("50% 11px"),
+				semanticComputed: makeTallDecl("50% 11px"),
+				svg: svgFixture,
+				hrRectWidth: 420,
+				hrRectHeight: 44,
+				previewRectWidth: 600,
+			}),
+		).toBeNull();
+
+		// 3. Responsive horizontal pixel position: 10px === paddingLeft stays
+		// flex-start across widths; 201px (center only at 600px) is rejected.
+		expect(
+			planWechatHrSvgLayout({
+				computed: makeTallDecl("10px 9px"),
+				semanticComputed: makeTallDecl("10px 9px"),
+				svg: svgFixture,
+				hrRectWidth: 420,
+				hrRectHeight: 44,
+				previewRectWidth: 600,
+			}),
+		).toMatchObject({
+			alignItems: "flex-start",
+			justifyContent: "flex-start",
+		});
+		expect(
+			planWechatHrSvgLayout({
+				computed: makeTallDecl("201px 9px"),
+				semanticComputed: makeTallDecl("201px 9px"),
+				svg: svgFixture,
+				hrRectWidth: 420,
+				hrRectHeight: 44,
+				previewRectWidth: 600,
+			}),
+		).toBeNull();
+
+		// 4. Explicit 0% width does not clamp up to 1%.
+		const zeroPercentDecl = declaration({
+			width: "0%",
+			"box-sizing": "content-box",
+			height: "18px",
+			"background-size": "18px 18px",
+			"background-repeat": "no-repeat",
+			"background-position": "50% 50%",
+		});
+		expect(
+			planWechatHrSvgLayout({
+				computed: zeroPercentDecl,
+				semanticComputed: zeroPercentDecl,
+				svg: svgFixture,
+				hrRectWidth: null,
+				hrRectHeight: 18,
+				previewRectWidth: 600,
+			}),
+		).toBeNull();
 	});
 });

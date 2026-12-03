@@ -933,6 +933,256 @@ describe('createBrowserWechatClipboard', () => {
     }
   });
 
+  it('aborts a readiness-hung hidden measurement preparation and copies without waiting when Preview becomes visible', async () => {
+    const pendingMeasurementAnimation = deferred<void>();
+    const animationState = {
+      animationName: '',
+      effect: { getComputedTiming: () => ({ endTime: 100 }) },
+      finished: pendingMeasurementAnimation.promise,
+      pending: false,
+      playState: 'running',
+      transitionProperty: 'opacity'
+    };
+    const measurementAnimation = animationState as unknown as Animation;
+    const writes: Array<{ html: string; text: string }> = [];
+    const preview = readyPreview();
+    preview.innerHTML = '<p>Hung hidden readiness</p>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Hung hidden readiness' });
+    const workspace = document.createElement('div');
+    workspace.className = 'workspace-shell';
+    workspace.append(preview);
+    document.body.append(workspace);
+
+    let hidden = false;
+    let measurementAnimationReads = 0;
+    const originalAnimations = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getAnimations');
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: function (this: HTMLElement) {
+        if (this.closest('.easymde-wechat-preview-measurement')) {
+          measurementAnimationReads += 1;
+          return [measurementAnimation];
+        }
+        return [];
+      }
+    });
+    const originalRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect');
+    const rect = (width: number, height = 200) => ({
+      bottom: height,
+      height,
+      left: 0,
+      right: width,
+      top: 0,
+      width,
+      x: 0,
+      y: 0
+    });
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: function (this: HTMLElement) {
+        if (this.closest('.easymde-wechat-preview-measurement')) return rect(720);
+        if (this === workspace || this === preview) return rect(hidden ? 0 : 720);
+        return originalRect?.value?.call(this) ?? rect(0, 0);
+      }
+    });
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      getComputedStyle: (element, pseudoElement) => {
+        if (pseudoElement) return computedStyle(element, pseudoElement);
+        if (element === workspace) return declaration({ display: hidden ? 'none' : 'block', width: '720px' });
+        return declaration({ display: 'block' });
+      },
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        const item = items[0] as ClipboardItemStub;
+        const html = await blobText(item.payload['text/html'] as Blob | PromiseLike<Blob>);
+        const text = await blobText(item.payload['text/plain'] as Blob | PromiseLike<Blob>);
+        writes.push({ html, text });
+      }
+    });
+
+    try {
+      clipboard.rememberPreviewWidth?.(preview);
+      hidden = true;
+      const background = prepareClipboard(clipboard, preview, { background: true });
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll('.easymde-wechat-preview-measurement')).toHaveLength(1);
+        expect(measurementAnimationReads).toBeGreaterThan(0);
+      });
+
+      // Reveal Preview while measurement readiness is still hung, then copy.
+      hidden = false;
+      const copy = clipboard.copy(preview);
+
+      // Foreground Copy must abort the hung hidden preparation and resolve without
+      // waiting for pendingMeasurementAnimation to settle.
+      await expect(background).rejects.toThrow('wechat-preview-measurement-cancelled');
+      await expect(copy).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.text).toContain('Hung hidden readiness');
+      expect(document.querySelectorAll('.easymde-wechat-preview-measurement')).toHaveLength(0);
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+    } finally {
+      animationState.playState = 'finished';
+      pendingMeasurementAnimation.resolve();
+      if (originalAnimations) {
+        Object.defineProperty(HTMLElement.prototype, 'getAnimations', originalAnimations);
+      } else {
+        delete (HTMLElement.prototype as unknown as { getAnimations?: unknown }).getAnimations;
+      }
+      if (originalRect) {
+        Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', originalRect);
+      } else {
+        delete (HTMLElement.prototype as unknown as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      }
+      workspace.remove();
+    }
+  });
+
+  it('succeeds when Preview is visible even if a prior hidden measurement fails with a non-retryable resource timeout', async () => {
+    vi.useFakeTimers();
+    const pendingMeasurementAnimation = deferred<void>();
+    const animationState = {
+      animationName: '',
+      effect: { getComputedTiming: () => ({ endTime: 100 }) },
+      finished: pendingMeasurementAnimation.promise,
+      pending: false,
+      playState: 'running',
+      transitionProperty: 'opacity'
+    };
+    const measurementAnimation = animationState as unknown as Animation;
+    const writes: Array<{ html: string; text: string }> = [];
+    const preview = readyPreview();
+    preview.innerHTML = '<p>Recovered after hidden timeout</p>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Recovered after hidden timeout' });
+    const workspace = document.createElement('div');
+    workspace.className = 'workspace-shell';
+    workspace.append(preview);
+    document.body.append(workspace);
+
+    let hidden = false;
+    const originalAnimations = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getAnimations');
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: function (this: HTMLElement) {
+        if (this.closest('.easymde-wechat-preview-measurement')) return [measurementAnimation];
+        return [];
+      }
+    });
+    const originalRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect');
+    const rect = (width: number, height = 200) => ({
+      bottom: height,
+      height,
+      left: 0,
+      right: width,
+      top: 0,
+      width,
+      x: 0,
+      y: 0
+    });
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: function (this: HTMLElement) {
+        if (this.closest('.easymde-wechat-preview-measurement')) return rect(720);
+        if (this === workspace || this === preview) return rect(hidden ? 0 : 720);
+        return originalRect?.value?.call(this) ?? rect(0, 0);
+      }
+    });
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      getComputedStyle: (element, pseudoElement) => {
+        if (pseudoElement) return computedStyle(element, pseudoElement);
+        if (element === workspace) return declaration({ display: hidden ? 'none' : 'block', width: '720px' });
+        return declaration({ display: 'block' });
+      },
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        const item = items[0] as ClipboardItemStub;
+        const html = await blobText(item.payload['text/html'] as Blob | PromiseLike<Blob>);
+        const text = await blobText(item.payload['text/plain'] as Blob | PromiseLike<Blob>);
+        writes.push({ html, text });
+      }
+    });
+
+    try {
+      clipboard.rememberPreviewWidth?.(preview);
+      // Case 1: non-background pending hidden preparation (no backgroundCancel)
+      // fails with non-retryable resource timeout while Preview is now visible.
+      hidden = true;
+      const nonBackgroundHidden = prepareClipboard(clipboard, preview, { background: false });
+      const nonBackgroundResult = nonBackgroundHidden.then(
+        () => ({ error: null, ok: true as const }),
+        (error: unknown) => ({ error, ok: false as const })
+      );
+      expect(document.querySelectorAll('.easymde-wechat-preview-measurement')).toHaveLength(1);
+
+      hidden = false;
+      const visibleCopy = clipboard.copy(preview);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      const failedHidden = await nonBackgroundResult;
+      expect(failedHidden.ok).toBe(false);
+      if (failedHidden.ok) throw new Error('hidden measurement unexpectedly succeeded');
+      expect(failedHidden.error).toEqual(
+        expect.objectContaining({ message: 'wechat-preview-measurement-resource-timeout' })
+      );
+      await expect(visibleCopy).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+
+      // Case 2: background hidden measurement already timed out with a non-retryable
+      // error before Preview becomes visible and Copy is invoked.
+      hidden = true;
+      const backgroundHidden = prepareClipboard(clipboard, preview, { background: true });
+      const backgroundResult = backgroundHidden.then(
+        () => ({ error: null, ok: true as const }),
+        (error: unknown) => ({ error, ok: false as const })
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const timedOutBackground = await backgroundResult;
+      expect(timedOutBackground.ok).toBe(false);
+      if (timedOutBackground.ok) throw new Error('background measurement unexpectedly succeeded');
+      expect(timedOutBackground.error).toEqual(
+        expect.objectContaining({ message: 'wechat-preview-measurement-resource-timeout' })
+      );
+
+      vi.useRealTimers();
+      hidden = false;
+      await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+      expect(writes).toHaveLength(2);
+      expect(document.querySelectorAll('.easymde-wechat-preview-measurement')).toHaveLength(0);
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+    } finally {
+      animationState.playState = 'finished';
+      pendingMeasurementAnimation.resolve();
+      vi.useRealTimers();
+      if (originalAnimations) {
+        Object.defineProperty(HTMLElement.prototype, 'getAnimations', originalAnimations);
+      } else {
+        delete (HTMLElement.prototype as unknown as { getAnimations?: unknown }).getAnimations;
+      }
+      if (originalRect) {
+        Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', originalRect);
+      } else {
+        delete (HTMLElement.prototype as unknown as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      }
+      workspace.remove();
+    }
+  });
+
   it('keeps hidden background quote preparation valid via raw mirror when preview becomes visible before serialization completes', async () => {
     const fontsReady = deferred<void>();
     const writes: Array<{ html: string; text: string }> = [];

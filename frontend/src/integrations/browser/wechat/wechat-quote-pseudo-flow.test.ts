@@ -1346,9 +1346,13 @@ describe('wechat quote pseudo flow', () => {
     try {
       const quote = layoutRoot.querySelector('blockquote');
       if (!(quote instanceof Element)) throw new Error('RTL quote missing');
+      const rawBefore = dimensionSemantics.getComputedStyle(quote, '::before');
+      expect(rawBefore?.getPropertyValue('direction')).toBe('rtl');
+      expect(rawBefore?.getPropertyValue('right')).toBe('auto');
+      expect(sawRtlInRawMirror).toBe(true);
       const marker = document.createElement('span');
       marker.textContent = '✨';
-      expect(() =>
+      expect(
         planQuotePseudoFlow({
           clone: quote.cloneNode(true) as Element,
           dimensionSemantics,
@@ -1358,8 +1362,7 @@ describe('wechat quote pseudo flow', () => {
           pseudoComputed: runtime.getComputedStyle(quote, '::before'),
           source: quote
         })
-      ).toThrow('wechat-quote-pseudo-direction-unsupported');
-      expect(sawRtlInRawMirror).toBe(true);
+      ).toBeNull();
     } finally {
       dimensionSemantics.cleanup();
       wrap.remove();

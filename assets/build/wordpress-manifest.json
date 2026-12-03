@@ -3,8 +3,8 @@
   "entries": {
     "frontend/src/entrypoints/admin-editor.tsx": {
       "handle": "easymde-admin-editor-toolbar",
-      "file": "assets/admin-editor-C64r_zNV.js",
-      "asset": "assets/admin-editor-C64r_zNV.asset.php",
+      "file": "assets/admin-editor-DV57p8W3.js",
+      "asset": "assets/admin-editor-DV57p8W3.asset.php",
       "moduleFormat": "esm",
       "dependencies": [
         "wp-api-fetch",
@@ -24,7 +24,7 @@
         "assets/admin-editor-chunk-CFyyry0Z.js",
         "assets/admin-editor-chunk-CSf1uQi8.js",
         "assets/admin-editor-chunk-Cde92msB.js",
-        "assets/admin-editor-chunk-CunjyU1H.js",
+        "assets/admin-editor-chunk-CuncQeub.js",
         "assets/admin-editor-chunk-D7SH_p7v.js",
         "assets/admin-editor-chunk-DfzcNeos.js",
         "assets/admin-editor-chunk-M4fv0f6n.js"

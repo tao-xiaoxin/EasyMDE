@@ -5,6 +5,7 @@ import {
 	splitCssList,
 } from "./wechat-css-list";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
+import { resolveHrMobileContainingBlockWidth } from "./wechat-hr-svg-box-model";
 import {
 	type HrFlexAlign,
 	type HrFlexJustify,
@@ -83,6 +84,8 @@ const HR_FRESHNESS_STYLE_PROPERTIES = [
 	"width",
 	"min-width",
 	"max-width",
+	"margin-left",
+	"margin-right",
 	"height",
 	"min-height",
 	"max-height",
@@ -147,6 +150,7 @@ export function captureWechatHrSvgBackground(
 	computed: CSSStyleDeclaration,
 	dimensionSemantics: WechatDimensionSemanticsContext | null,
 	previewRoot: HTMLElement,
+	getComputedStyle?: (element: Element) => CSSStyleDeclaration,
 ): WechatHrSvgBackgroundCapture | null {
 	if ("HR" !== source.tagName || XHTML_NAMESPACE !== source.namespaceURI) {
 		return null;
@@ -183,6 +187,10 @@ export function captureWechatHrSvgBackground(
 	const previewRect = previewRoot.getBoundingClientRect?.();
 	const semanticComputed = dimensionSemantics?.getComputedStyle(source) ?? null;
 
+	const resolveElementStyle =
+		getComputedStyle ??
+		((element: Element) =>
+			element.ownerDocument.defaultView?.getComputedStyle(element) ?? computed);
 	const layout = planWechatHrSvgLayout({
 		computed,
 		semanticComputed,
@@ -197,6 +205,13 @@ export function captureWechatHrSvgBackground(
 			previewRect && Number.isFinite(previewRect.width) && previewRect.width > 0
 				? previewRect.width
 				: null,
+		resolveMobileContainingBlockWidth: () =>
+			resolveHrMobileContainingBlockWidth(
+				source,
+				previewRoot,
+				resolveElementStyle,
+				dimensionSemantics,
+			),
 	});
 	if (!layout) return null;
 
@@ -370,8 +385,10 @@ export function hrSvgBackgroundFreshnessSignature(
 	const semanticWidth = semantic?.getPropertyValue("width") ?? "";
 	const semanticMinWidth = semantic?.getPropertyValue("min-width") ?? "";
 	const semanticMaxWidth = semantic?.getPropertyValue("max-width") ?? "";
+	const semanticMarginLeft = semantic?.getPropertyValue("margin-left") ?? "";
+	const semanticMarginRight = semantic?.getPropertyValue("margin-right") ?? "";
 	const semanticHeight = semantic?.getPropertyValue("height") ?? "";
 	const semanticMinHeight = semantic?.getPropertyValue("min-height") ?? "";
 	const semanticMaxHeight = semantic?.getPropertyValue("max-height") ?? "";
-	return `hr-svg-bg:${computedSignature}|raw-w=${semanticWidth}|raw-minw=${semanticMinWidth}|raw-mw=${semanticMaxWidth}|raw-h=${semanticHeight}|raw-minh=${semanticMinHeight}|raw-mh=${semanticMaxHeight}`;
+	return `hr-svg-bg:${computedSignature}|raw-w=${semanticWidth}|raw-minw=${semanticMinWidth}|raw-mw=${semanticMaxWidth}|raw-ml=${semanticMarginLeft}|raw-mr=${semanticMarginRight}|raw-h=${semanticHeight}|raw-minh=${semanticMinHeight}|raw-mh=${semanticMaxHeight}`;
 }

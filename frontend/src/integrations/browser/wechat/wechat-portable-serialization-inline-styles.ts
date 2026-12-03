@@ -347,6 +347,7 @@ function capturePostPseudoNodeMetadata(
 			computed,
 			ctx.dimensionSemantics,
 			ctx.previewRoot,
+			(element) => ctx.runtime.getComputedStyle(element),
 		);
 		if (hrSvgCapture) ctx.hrSvgBackgroundCaptures.push(hrSvgCapture);
 	}

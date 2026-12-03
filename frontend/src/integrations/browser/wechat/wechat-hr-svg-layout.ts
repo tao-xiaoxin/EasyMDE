@@ -396,42 +396,23 @@ export function resolveHorizontalTilePlan(
 	params: Readonly<{
 		repeatX: BackgroundRepeatAxis;
 		containerWidth: number;
-		estimatedMobileWidth: number;
+		getMobileTileCapWidth: () => number;
 		tile: HrTileGeometry;
 		spacedColumnCount: number;
-		singleSpacedColumn: boolean;
-		intrinsicLetterbox: boolean;
-		positionX: string;
-		hasXOffset: boolean;
+		singleTileOnX: boolean;
 		positionalJustify: HrFlexJustify;
 	}>,
-): HrHorizontalTilePlan | null {
+): HrHorizontalTilePlan {
 	const {
 		repeatX,
 		containerWidth,
-		estimatedMobileWidth,
+		getMobileTileCapWidth,
 		tile,
 		spacedColumnCount,
-		singleSpacedColumn,
-		intrinsicLetterbox,
-		positionX,
-		hasXOffset,
+		singleTileOnX,
 		positionalJustify,
 	} = params;
 
-	const intrinsicRepeatOnX =
-		intrinsicLetterbox && "no-repeat" !== repeatX && !singleSpacedColumn;
-	if (
-		intrinsicRepeatOnX &&
-		(Math.abs(tile.slotWidth - containerWidth) > TILE_DIMENSION_EPSILON_PX ||
-			hasXOffset ||
-			!FLEX_ALIGNMENTS.has(positionX))
-	) {
-		return null;
-	}
-
-	const singleTileOnX =
-		"no-repeat" === repeatX || singleSpacedColumn || intrinsicRepeatOnX;
 	if (singleTileOnX) {
 		return {
 			tileCount: 1,
@@ -444,7 +425,7 @@ export function resolveHorizontalTilePlan(
 		const tileCount = Math.min(
 			MAX_HR_SVG_TILES,
 			spacedColumnCount,
-			mobileTileCap(tile.graphicWidth, estimatedMobileWidth),
+			mobileTileCap(tile.graphicWidth, getMobileTileCapWidth()),
 		);
 		return {
 			tileCount,
@@ -464,7 +445,7 @@ export function resolveHorizontalTilePlan(
 		const tileCount = Math.min(
 			MAX_HR_SVG_TILES,
 			desired,
-			mobileTileCap(tile.graphicWidth, estimatedMobileWidth),
+			mobileTileCap(tile.graphicWidth, getMobileTileCapWidth()),
 		);
 		return {
 			tileCount,
@@ -491,6 +472,7 @@ export function planWechatHrSvgLayout(
 		hrRectWidth: number | null;
 		hrRectHeight: number | null;
 		previewRectWidth: number | null;
+		resolveMobileContainingBlockWidth?: () => number | null;
 	}>,
 ): HrSvgLayoutPlan | null {
 	const {
@@ -500,11 +482,12 @@ export function planWechatHrSvgLayout(
 		hrRectWidth,
 		hrRectHeight,
 		previewRectWidth,
+		resolveMobileContainingBlockWidth,
 	} = params;
 
+	const rawSemanticWidth = semanticComputed?.getPropertyValue("width").trim() ?? "";
 	const rawWidthToken =
-		semanticComputed?.getPropertyValue("width").trim() ||
-		computed.getPropertyValue("width").trim();
+		rawSemanticWidth || computed.getPropertyValue("width").trim();
 	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(rawWidthToken);
 	const parsedWidthPercent =
 		pctMatch?.[1] && Number.isFinite(Number(pctMatch[1]))
@@ -513,9 +496,6 @@ export function planWechatHrSvgLayout(
 	if (0 === parsedWidthPercent) return null;
 	const widthPercent =
 		null !== parsedWidthPercent ? Math.min(100, parsedWidthPercent) : null;
-	const semanticWidthPx = semanticComputed
-		? finitePixelValue(semanticComputed.getPropertyValue("width"))
-		: null;
 	const previewBaseWidth =
 		null !== previewRectWidth &&
 		Number.isFinite(previewRectWidth) &&
@@ -539,43 +519,40 @@ export function planWechatHrSvgLayout(
 	if (!repeat) return null;
 	const [repeatX, repeatY] = repeat;
 
+	let mobileContainingBlockCache: number | null | undefined;
+	const getMobileContainingBlockWidth = (): number | null => {
+		if (undefined === mobileContainingBlockCache) {
+			mobileContainingBlockCache = resolveMobileContainingBlockWidth
+				? resolveMobileContainingBlockWidth()
+				: MOBILE_ARTICLE_WIDTH_PX;
+		}
+		return mobileContainingBlockCache;
+	};
+
 	const tile = resolveTileGeometry(
 		computed,
 		svg,
 		containerWidth,
 		containerHeight,
 		repeatX,
-		() => hasGuaranteedFixedBox(semanticComputed, boxes, true),
+		() => {
+			const containingBlockWidth = getMobileContainingBlockWidth();
+			return (
+				null !== containingBlockWidth &&
+				hasGuaranteedFixedBox(
+					semanticComputed,
+					boxes,
+					true,
+					containingBlockWidth,
+					rawSemanticWidth,
+				)
+			);
+		},
 	);
 	if (!tile) return null;
 
 	const horizontalExtendedOrClipped = axisHasExtendedOrClippedBox(horizontal);
 	const verticalExtendedOrClipped = axisHasExtendedOrClippedBox(vertical);
-	let fixedBoxCache: boolean | null = null;
-	const isGuaranteedFixedBox = (): boolean => {
-		if (null === fixedBoxCache) {
-			fixedBoxCache = hasGuaranteedFixedBox(semanticComputed, boxes, false);
-		}
-		return fixedBoxCache;
-	};
-	const estimatedMobileWidth =
-		null !== widthPercent
-			? (MOBILE_ARTICLE_WIDTH_PX * widthPercent) / 100
-			: null !== semanticWidthPx && semanticWidthPx >= 0
-				? Math.min(MOBILE_ARTICLE_WIDTH_PX, semanticWidthPx)
-				: MOBILE_ARTICLE_WIDTH_PX;
-
-	// A padded/bordered divider whose tile width depends on the host width (e.g.
-	// `background-size: 25% 18px` or `contain`) would bake a desktop pixel width
-	// that draws wrong at narrower destination columns unless host width is fixed.
-	if (
-		(horizontalExtendedOrClipped || verticalExtendedOrClipped) &&
-		tile.widthDependent &&
-		!isGuaranteedFixedBox()
-	) {
-		return null;
-	}
-
 	const position = backgroundImagePosition(computed, 0);
 	const positionX = backgroundPositionAxis(position.x, "x");
 	const positionY = backgroundPositionAxis(position.y, "y");
@@ -595,20 +572,75 @@ export function planWechatHrSvgLayout(
 				)
 			: 0;
 	const singleSpacedColumn = 1 === spacedColumnCount;
-	const singleTileOnX = "no-repeat" === repeatX || singleSpacedColumn;
+	const intrinsicRepeatOnX =
+		intrinsicLetterbox && "no-repeat" !== repeatX && !singleSpacedColumn;
+	if (
+		intrinsicRepeatOnX &&
+		(Math.abs(tile.slotWidth - containerWidth) > TILE_DIMENSION_EPSILON_PX ||
+			Boolean(position.xOffset) ||
+			!FLEX_ALIGNMENTS.has(positionX))
+	) {
+		return null;
+	}
+	const singleTileOnX =
+		"no-repeat" === repeatX || singleSpacedColumn || intrinsicRepeatOnX;
 
+	// Reject multi-tile horizontal repeats over padded/bordered dividers before
+	// reading fixed-box height/min/max bounds or walking ancestor containers.
 	if (horizontalExtendedOrClipped && !singleTileOnX) {
 		return null;
 	}
+
+	let fixedBoxCache: boolean | null = null;
+	const isGuaranteedFixedBox = (): boolean => {
+		if (null === fixedBoxCache) {
+			const containingBlockWidth = getMobileContainingBlockWidth();
+			fixedBoxCache =
+				null !== containingBlockWidth &&
+				hasGuaranteedFixedBox(
+					semanticComputed,
+					boxes,
+					false,
+					containingBlockWidth,
+					rawSemanticWidth,
+				);
+		}
+		return fixedBoxCache;
+	};
+
+	// A padded/bordered divider whose tile width depends on the host width (e.g.
+	// `background-size: 25% 18px` or `contain`) would bake a desktop pixel width
+	// that draws wrong at narrower destination columns unless host width is fixed.
+	if (
+		(horizontalExtendedOrClipped || verticalExtendedOrClipped) &&
+		tile.widthDependent &&
+		!isGuaranteedFixedBox()
+	) {
+		return null;
+	}
+
+	let mobileContentWidthCache: number | null | undefined;
+	const getMobileContentWidth = (): number | null => {
+		if (undefined === mobileContentWidthCache) {
+			const containingBlockWidth = getMobileContainingBlockWidth();
+			mobileContentWidthCache =
+				null === containingBlockWidth
+					? null
+					: estimateMobileContentWidth({
+							semanticComputed,
+							rawSemanticWidth,
+							boxes,
+							containingBlockWidth,
+						});
+		}
+		return mobileContentWidthCache;
+	};
+
 	if (
 		(horizontalExtendedOrClipped || verticalExtendedOrClipped) &&
 		singleTileOnX
 	) {
-		const estimatedMobileContentWidth = estimateMobileContentWidth(
-			computed,
-			semanticComputed,
-			boxes,
-		);
+		const estimatedMobileContentWidth = getMobileContentWidth();
 		if (
 			null === estimatedMobileContentWidth ||
 			tile.slotWidth > estimatedMobileContentWidth + TILE_DIMENSION_EPSILON_PX
@@ -676,16 +708,20 @@ export function planWechatHrSvgLayout(
 	const horizontalPlan = resolveHorizontalTilePlan({
 		repeatX,
 		containerWidth,
-		estimatedMobileWidth,
+		getMobileTileCapWidth: () => {
+			const proven = getMobileContentWidth();
+			if (null !== proven) return proven;
+			const baseWidth =
+				getMobileContainingBlockWidth() ?? MOBILE_ARTICLE_WIDTH_PX;
+			return null !== widthPercent
+				? (baseWidth * widthPercent) / 100
+				: baseWidth;
+		},
 		tile,
 		spacedColumnCount,
-		singleSpacedColumn,
-		intrinsicLetterbox,
-		positionX,
-		hasXOffset: Boolean(position.xOffset),
+		singleTileOnX,
 		positionalJustify,
 	});
-	if (!horizontalPlan) return null;
 
 	// Keep the letterbox so the SVG owns alignment and clips at the original
 	// viewport edge, not at the viewBox edge (which can cut off strokes).

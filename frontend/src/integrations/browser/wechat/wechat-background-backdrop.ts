@@ -227,6 +227,26 @@ function hasZeroHorizontalBorder(clone: Element, computed: CSSStyleDeclaration):
   return true;
 }
 
+const FULL_PERCENTAGE_LENGTH = /^100(?:\.0+)?%$/;
+
+function hasUnclampedHorizontalWidth(
+  clone: Element,
+  computed: CSSStyleDeclaration,
+  targetWidthPct: number
+): boolean {
+  const minWidth = (effectiveInlineDeclarationValue(clone, 'min-width') ?? computed.getPropertyValue('min-width'))
+    .trim()
+    .toLowerCase();
+  if (minWidth && 'auto' !== minWidth && !ZERO_CSS_LENGTH.test(minWidth)) return false;
+
+  const maxWidth = (effectiveInlineDeclarationValue(clone, 'max-width') ?? computed.getPropertyValue('max-width'))
+    .trim()
+    .toLowerCase();
+  if (!maxWidth || 'none' === maxWidth) return true;
+  if (FULL_PERCENTAGE_LENGTH.test(maxWidth)) return targetWidthPct <= 100;
+  return false;
+}
+
 function resolveExactPercentageContentFraction(
   clone: Element,
   computed: CSSStyleDeclaration,
@@ -254,6 +274,7 @@ function resolveExactPercentageContentFraction(
     if ((floatValue && 'none' !== floatValue) || 'absolute' === positionValue) return null;
     if (!hasZeroHorizontalMargin(clone, computed)) return null;
   }
+  if (!hasUnclampedHorizontalWidth(clone, computed, explicitWidthPct ?? 100)) return null;
   if (!hasZeroHorizontalBorder(clone, computed)) return null;
 
   const boxSizing = (effectiveInlineDeclarationValue(clone, 'box-sizing') ?? computed.getPropertyValue('box-sizing'))

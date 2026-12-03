@@ -1478,6 +1478,33 @@ describe('createBrowserWechatClipboard', () => {
         expect(declaredStyleValue(carrier, 'margin-right')).toBe(expectedMargin);
       }
 
+      // 8b. Width-clamped hosts (`max-width:400px` or `min-width:500px`) fall back to resolved `-px`.
+      for (const clampDecl of ['max-width:400px', 'min-width:500px'] as const) {
+        const clampedHost = document.createElement('section');
+        clampedHost.setAttribute(
+          'style',
+          `${clampDecl};padding-top:12px;padding-left:10%;padding-right:10%`
+        );
+        clampedHost.textContent = 'Clamped width host';
+        appendThemeImages(
+          clampedHost,
+          [{ layerIndex: 0, src: dataImage }],
+          declaration({
+            display: 'block',
+            'box-sizing': 'border-box',
+            height: '80px',
+            'padding-top': '12px',
+            'padding-left': '60px',
+            'padding-right': '60px',
+            'background-size': '16px 16px'
+          }),
+          false
+        );
+        const clampedCarrier = quoteCarrier(clampedHost);
+        expect(declaredStyleValue(clampedCarrier, 'margin-left')).toBe('-60px');
+        expect(declaredStyleValue(clampedCarrier, 'margin-right')).toBe('-60px');
+      }
+
       // 9. Clamping a root with one percentage side and one oversized pixel side
       // updates only the clamped pixel side and leaves the responsive side intact.
       const mixedRoot = document.createElement('section');

@@ -272,23 +272,51 @@ export function createDimensionSemanticsContext(
   let formattingOwnerDisplayCache = new WeakMap<Element, string>();
   let refreshGeneration = 1;
   const refresh = (): void => {
-    refreshGeneration += 1;
-    formattingOwnerDisplayCache = new WeakMap<Element, string>();
-    rawMirror.pairs.forEach(({ mirror, source }) => {
-      if (mirror === rawMirror.root) return;
-      syncRawContextAttributes(source, mirror, true);
-    });
     const sourceElements = contextElements(sourceRoot);
     const mirrorElements = contextElements(rawMirror.root);
     if (sourceElements.length !== mirrorElements.length) {
       throw new Error('wechat-copy-stale');
     }
+    const sourceIndexByElement = new Map<Element, number>();
+    const mirrorIndexByElement = new Map<Element, number>();
     for (let index = 0; index < sourceElements.length; index += 1) {
       const source = sourceElements[index];
       const mirror = mirrorElements[index];
       if (!source || !mirror || source.localName !== mirror.localName || source.namespaceURI !== mirror.namespaceURI) {
         throw new Error('wechat-copy-stale');
       }
+      sourceIndexByElement.set(source, index);
+      mirrorIndexByElement.set(mirror, index);
+      if (0 === index) {
+        if (source !== sourceRoot || mirror !== rawMirror.root) {
+          throw new Error('wechat-copy-stale');
+        }
+        continue;
+      }
+      const sourceParent = source.parentElement;
+      const mirrorParent = mirror.parentElement;
+      if (sourceParent === sourceRoot || mirrorParent === rawMirror.root) {
+        if (sourceParent !== sourceRoot || mirrorParent !== rawMirror.root) {
+          throw new Error('wechat-copy-stale');
+        }
+        continue;
+      }
+      const sourceParentIndex = sourceParent ? sourceIndexByElement.get(sourceParent) : undefined;
+      const mirrorParentIndex = mirrorParent ? mirrorIndexByElement.get(mirrorParent) : undefined;
+      if (undefined === sourceParentIndex || sourceParentIndex !== mirrorParentIndex) {
+        throw new Error('wechat-copy-stale');
+      }
+    }
+    refreshGeneration += 1;
+    formattingOwnerDisplayCache = new WeakMap<Element, string>();
+    rawMirror.pairs.forEach(({ mirror, source }) => {
+      if (mirror === rawMirror.root) return;
+      syncRawContextAttributes(source, mirror, true);
+    });
+    for (let index = 0; index < sourceElements.length; index += 1) {
+      const source = sourceElements[index];
+      const mirror = mirrorElements[index];
+      if (!source || !mirror) continue;
       syncRawContextAttributes(source, mirror, true, hasLiveLayoutRoot && mirror === rawMirror.root);
     }
     if (hasLiveLayoutRoot && '1' !== rawMirror.root.getAttribute(WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE)) {

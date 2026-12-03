@@ -512,8 +512,10 @@ retain semantic width growth and `height:auto`. Raw `box-sizing` and dimensions
 participate in initial, current, final, and warm freshness signatures, so equal
 used geometry does not hide a raw semantic change. Raw context and
 serialization clones are separate and bounded, and all temporary display,
-attributes, and clones are restored or removed in `finally`; the batch uses at
-most two deep clones.
+attributes, and clones are restored or removed in `finally`; the visible-preview
+serialization batch uses at most two deep clones (separate from any hidden-preview
+measurement clone). Raw mirror refresh validates full element identity and
+parent-child topology atomically before synchronizing attributes.
 The ordinary portable, background, legacy, table, and ordinary-SVG mechanics
 otherwise retain their existing limits, except for the documented detached
 eligible-math SVG scene replacement and its reserved source-tree exclusions.
@@ -806,11 +808,15 @@ numeric attributes and safe solid colors; no scripts, event handlers, external
 references, `url()`, `foreignObject`, `use`, `image`, `style`, `text`, or
 animation) and project the finalized `<hr>` clone into a portable responsive
 `section` flexbox container (`max-width:100%`, preserved semantic margins,
-responsive width, height, and opacity, with no fixed desktop width override and
-no plain-text artifacts) holding inline `<svg>` tiles sized and distributed
-from `background-repeat`, `background-size`, and `background-position` on physical
-axes. Preserve SVG stroke width, dash lengths, and positive opacity values at
-round-trip precision, and require fillable polylines/polygons to enclose area.
+explicitly retained `box-sizing:content-box` when present rather than forcing
+`border-box`, responsive width, height, and opacity, with no fixed desktop width
+override and no plain-text artifacts) holding inline `<svg>` tiles sized and
+distributed from `background-repeat`, `background-size`, and
+`background-position` on physical axes. Preserve SVG stroke width, dash lengths,
+and positive opacity values at round-trip precision, require fillable
+polylines/polygons to enclose area, and admit stroked zero-length
+lines/polylines/polygons only when effective `stroke-linecap` is `round` or
+`square`.
 `contain`, `cover`, and single-`auto` sizes resolve the tile aspect ratio from
 intrinsic width and height when both are present, otherwise from the `viewBox`
 ratio. `preserveAspectRatio` controls the SVG artwork inside that tile; `none`
@@ -874,8 +880,11 @@ Materialized overlays behind content, multi-layer stacks, and `cover`/`contain`
 layers on eligible container hosts use normal-flow `aria-hidden` backdrop
 carriers. A flow-root shell with the host's top padding as its height and the
 opposite top margin consumes zero flow space, emitting responsive negative
-percentage horizontal bleed when the clone retains portable percentage
-horizontal padding. The full-height inner
+percentage horizontal bleed only when the host is a block-level container with
+an exact horizontal content-box fraction (zero horizontal border, zero
+horizontal margin when `width:auto`, unclamped `min-width`/`max-width`, and no
+non-zero fixed `px` padding mixed with percentage padding), falling back to
+resolved pixel bleed otherwise. The full-height inner
 flex paint box overflows the shell and uses left-to-right axes, so sibling
 margins and content direction are preserved. It wraps a non-positioned slot
 `<span>` and static `<img>`

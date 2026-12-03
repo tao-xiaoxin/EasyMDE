@@ -377,7 +377,14 @@ function validateStrokeDasharray(value: string): string | null {
 	return numbers.join(" ");
 }
 
-function validatePoints(value: string, minPoints: number): string | null {
+function validatePoints(
+	value: string,
+	minPoints: number,
+): Readonly<{
+	points: string;
+	hasFillableArea: boolean;
+	hasStrokeSegment: boolean;
+}> | null {
 	const parts = value.trim().split(/[\s,]+/u).filter(Boolean);
 	if (
 		parts.length < minPoints * 2 ||
@@ -386,13 +393,39 @@ function validatePoints(value: string, minPoints: number): string | null {
 	) {
 		return null;
 	}
+	const coords: number[] = [];
 	const normalized: string[] = [];
 	for (const part of parts) {
 		const num = parseFiniteSvgNumber(part);
 		if (null === num) return null;
+		coords.push(num);
 		normalized.push(formatSvgCoordinate(num));
 	}
-	return normalized.join(" ");
+	const x0 = coords[0] as number;
+	const y0 = coords[1] as number;
+	let dx: number | null = null;
+	let dy: number | null = null;
+	let hasFillableArea = false;
+	for (let index = 2; index < coords.length; index += 2) {
+		const x = coords[index] as number;
+		const y = coords[index + 1] as number;
+		if (null === dx || null === dy) {
+			if (x !== x0 || y !== y0) {
+				dx = x - x0;
+				dy = y - y0;
+			}
+			continue;
+		}
+		if (dx * (y - y0) - dy * (x - x0) !== 0) {
+			hasFillableArea = true;
+			break;
+		}
+	}
+	return {
+		points: normalized.join(" "),
+		hasFillableArea,
+		hasStrokeSegment: null !== dx && null !== dy,
+	};
 }
 
 function validatePathData(
@@ -483,23 +516,20 @@ function validateCommonPaintAttribute(
 		case "fill-opacity": {
 			const num = parseSvgOpacity(trimmed);
 			if (null === num) return null;
-			const formatted = formatSvgNumber(num);
-			paint.fillOpacity = Number(formatted);
-			return formatted;
+			paint.fillOpacity = num;
+			return formatSvgCoordinate(num);
 		}
 		case "stroke-opacity": {
 			const num = parseSvgOpacity(trimmed);
 			if (null === num) return null;
-			const formatted = formatSvgNumber(num);
-			paint.strokeOpacity = Number(formatted);
-			return formatted;
+			paint.strokeOpacity = num;
+			return formatSvgCoordinate(num);
 		}
 		case "opacity": {
 			const num = parseSvgOpacity(trimmed);
 			if (null === num) return null;
-			const formatted = formatSvgNumber(num);
-			paint.opacity *= Number(formatted);
-			return formatted;
+			paint.opacity *= num;
+			return formatSvgCoordinate(num);
 		}
 		case "stroke-width": {
 			const num = parseFiniteSvgNumber(trimmed, {
@@ -622,7 +652,7 @@ export function parseSafeStaticHrSvg(
 		let lineY1 = 0;
 		let lineX2 = 0;
 		let lineY2 = 0;
-		let hasPoints = false;
+		let pointsValidation: ReturnType<typeof validatePoints> = null;
 
 		for (const attribute of Array.from(element.attributes)) {
 			const rawName = attribute.name;
@@ -755,10 +785,12 @@ export function parseSafeStaticHrSvg(
 			}
 
 			if (("polygon" === tag || "polyline" === tag) && "points" === lowerName) {
-				const pts = validatePoints(attribute.value, "polygon" === tag ? 3 : 2);
-				if (!pts) return null;
-				hasPoints = true;
-				validatedAttrs.push(["points", pts]);
+				pointsValidation = validatePoints(
+					attribute.value,
+					"polygon" === tag ? 3 : 2,
+				);
+				if (!pointsValidation) return null;
+				validatedAttrs.push(["points", pointsValidation.points]);
 				continue;
 			}
 
@@ -772,7 +804,7 @@ export function parseSafeStaticHrSvg(
 				("circle" === tag && null === circleR) ||
 				("ellipse" === tag && (null === ellipseRx || null === ellipseRy)) ||
 				("rect" === tag && (null === rectW || null === rectH)) ||
-				(("polygon" === tag || "polyline" === tag) && !hasPoints)
+				(("polygon" === tag || "polyline" === tag) && !pointsValidation)
 			) {
 				return null;
 			}
@@ -794,6 +826,13 @@ export function parseSafeStaticHrSvg(
 				}
 			} else if ("line" === tag) {
 				if (canStroke && (lineX1 !== lineX2 || lineY1 !== lineY2)) {
+					hasVisiblePaint = true;
+				}
+			} else if (("polygon" === tag || "polyline" === tag) && pointsValidation) {
+				if (
+					(canFill && pointsValidation.hasFillableArea) ||
+					(canStroke && pointsValidation.hasStrokeSegment)
+				) {
 					hasVisiblePaint = true;
 				}
 			} else if (canFill || canStroke) {

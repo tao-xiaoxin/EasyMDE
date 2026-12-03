@@ -405,6 +405,7 @@ export const SVG_GEOMETRY_LAYOUT_PROPERTIES = [
 	"display",
 	"width",
 	"height",
+	"font-family",
 	"font-size",
 	...SEMANTIC_MARGIN_PROPERTIES,
 	"opacity",

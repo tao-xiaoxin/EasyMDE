@@ -681,21 +681,33 @@ function createNormalFlowBackdropCarrier(
   const paddingRight = resolveEffectiveHostPadding(clone, computed, 'padding-right');
   const paddingLeft = resolveEffectiveHostPadding(clone, computed, 'padding-left');
   const paddingBoxHeight = resolvePaddingBoxHeight(computed, source);
-  // Clamp carrierHeight >= paddingTop so margin-bottom (paddingTop - carrierHeight)
-  // is never positive and cannot collapse with/swallow a following child's positive margin-top.
   const carrierHeight = Math.max(paddingBoxHeight ?? 0, paddingTop);
-  const carrierMarginBottom = paddingTop - carrierHeight;
 
   const carrier = document.createElement('span');
   carrier.setAttribute('aria-hidden', 'true');
-  const outerBoxDeclarations = [
+  // Allocate only the top bleed in flow. The full-height paint box can overflow
+  // without a negative bottom margin adjoining the next block's margin.
+  carrier.setAttribute('style', [
+    'display:flow-root',
+    `height:${formatOverlayPx(paddingTop)}`,
+    `margin-top:${formatOverlayPx(-paddingTop)}`,
+    `margin-right:${formatOverlayPx(-paddingRight)}`,
+    `margin-left:${formatOverlayPx(-paddingLeft)}`,
+    'margin-bottom:0px',
+    'min-height:0px',
+    'padding:0px',
+    'border:0px',
+    'overflow:visible',
+    'pointer-events:none'
+  ].join(';'));
+  const paintBox = document.createElement('span');
+  carrier.appendChild(paintBox);
+  const paintBoxDeclarations = [
+    'direction:ltr',
     'width:auto',
     `height:${formatOverlayPx(carrierHeight)}`,
     'min-height:0px',
-    `margin-top:${paddingTop > 0 ? `-${formatOverlayPx(paddingTop)}` : '0px'}`,
-    `margin-right:${paddingRight > 0 ? `-${formatOverlayPx(paddingRight)}` : '0px'}`,
-    `margin-bottom:${formatOverlayPx(carrierMarginBottom)}`,
-    `margin-left:${paddingLeft > 0 ? `-${formatOverlayPx(paddingLeft)}` : '0px'}`,
+    'margin:0px',
     'padding:0px',
     'border:0px',
     'overflow:visible',
@@ -711,20 +723,20 @@ function createNormalFlowBackdropCarrier(
       sole.position,
       paddingBoxHeight
     );
-    carrier.setAttribute(
+    paintBox.setAttribute(
       'style',
-      ['display:flex', `justify-content:${justifyContent}`, `align-items:${alignItems}`, ...outerBoxDeclarations].join(
+      ['display:flex', `justify-content:${justifyContent}`, `align-items:${alignItems}`, ...paintBoxDeclarations].join(
         ';'
       )
     );
-    carrier.appendChild(slot);
+    paintBox.appendChild(slot);
     return carrier;
   }
 
   // Wrap multi-layer backdrops in ONE outer flex-column container so adjacent
   // layer items never collapse negative vertical margins (CSS Flexbox §4.2),
   // preserving exact zero net flow height on padded hosts for any layer count.
-  carrier.setAttribute('style', ['display:flex', 'flex-direction:column', ...outerBoxDeclarations].join(';'));
+  paintBox.setAttribute('style', ['display:flex', 'flex-direction:column', ...paintBoxDeclarations].join(';'));
   // In normal-flow DOM paint order, the lower CSS background layer paints first
   // (earlier flex item) and the top background layer paints above it (later item).
   [...layers].reverse().forEach((layer, stackIndex) => {
@@ -757,7 +769,7 @@ function createNormalFlowBackdropCarrier(
       ].join(';')
     );
     layerBox.appendChild(slot);
-    carrier.appendChild(layerBox);
+    paintBox.appendChild(layerBox);
   });
   return carrier;
 }

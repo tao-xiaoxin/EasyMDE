@@ -246,11 +246,11 @@ describe('createBrowserWechatClipboard', () => {
     const image = carrier?.querySelector('img');
     expect(fetch).toHaveBeenCalledOnce();
     expect(marker?.textContent).toContain('NEW');
-    expect(carrier?.getAttribute('style')).toContain('display:flex');
-    expect(carrier?.getAttribute('style')).toContain('justify-content:center');
-    expect(carrier?.getAttribute('style')).toContain('align-items:center');
-    expect(carrier?.getAttribute('style')).toContain('height:20px');
-    expect(carrier?.getAttribute('style')).toContain('margin-bottom:-20px');
+    expect(carrier?.firstElementChild?.getAttribute('style')).toContain('display:flex');
+    expect(carrier?.firstElementChild?.getAttribute('style')).toContain('justify-content:center');
+    expect(carrier?.firstElementChild?.getAttribute('style')).toContain('align-items:center');
+    expect(carrier?.firstElementChild?.getAttribute('style')).toContain('height:20px');
+    expect(carrier?.getAttribute('style')).toContain('margin-bottom:0px');
     expect(carrier?.getAttribute('style')).not.toContain('line-height:0');
     expect(image?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
     expect(image?.getAttribute('style')).toContain('width:48px');
@@ -421,11 +421,12 @@ describe('createBrowserWechatClipboard', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(outerCarriers).toHaveLength(1);
     const outerStyle = outerCarriers[0]?.getAttribute('style') ?? '';
-    expect(outerStyle).toContain('display:flex');
-    expect(outerStyle).toContain('flex-direction:column');
-    expect(outerStyle).toContain('height:20px');
-    expect(outerStyle).toContain('margin-bottom:-20px');
-    const layerBoxes = Array.from(outerCarriers[0]?.children ?? []);
+    const paintStyle = outerCarriers[0]?.firstElementChild?.getAttribute('style') ?? '';
+    expect(paintStyle).toContain('display:flex');
+    expect(paintStyle).toContain('flex-direction:column');
+    expect(paintStyle).toContain('height:20px');
+    expect(outerStyle).toContain('margin-bottom:0px');
+    const layerBoxes = Array.from(outerCarriers[0]?.firstElementChild?.children ?? []);
     const images = layerBoxes
       .map((layerBox) => layerBox.querySelector('img'))
       .filter((image): image is HTMLImageElement => Boolean(image));
@@ -508,15 +509,16 @@ describe('createBrowserWechatClipboard', () => {
     const outerCarriers = [...holder.querySelectorAll('h2 > span[aria-hidden="true"]')];
     expect(outerCarriers).toHaveLength(1);
     const outerStyle = outerCarriers[0]?.getAttribute('style') ?? '';
-    expect(outerStyle).toContain('display:flex');
-    expect(outerStyle).toContain('flex-direction:column');
-    expect(outerStyle).toContain('height:80px');
+    const paintStyle = outerCarriers[0]?.firstElementChild?.getAttribute('style') ?? '';
+    expect(paintStyle).toContain('display:flex');
+    expect(paintStyle).toContain('flex-direction:column');
+    expect(paintStyle).toContain('height:80px');
     expect(outerStyle).toContain('margin-top:-20px');
     expect(outerStyle).toContain('margin-right:-16px');
-    expect(outerStyle).toContain('margin-bottom:-60px');
+    expect(outerStyle).toContain('margin-bottom:0px');
     expect(outerStyle).toContain('margin-left:-16px');
     expect(outerStyle).toContain('overflow:visible');
-    const layers = Array.from(outerCarriers[0]?.children ?? []);
+    const layers = Array.from(outerCarriers[0]?.firstElementChild?.children ?? []);
     expect(layers).toHaveLength(2);
     expect(layers[0]?.getAttribute('style')).toContain('flex:0 0 100%');
     expect(layers[0]?.getAttribute('style')).toContain('margin-top:0px');
@@ -839,8 +841,8 @@ describe('createBrowserWechatClipboard', () => {
     expect(carrierStyle).toContain('margin-top:0px');
     expect(carrierStyle).toContain('margin-right:0px');
     expect(carrierStyle).toContain('margin-left:0px');
-    expect(carrierStyle).toContain('height:80px');
-    expect(carrierStyle).toContain('margin-bottom:-80px');
+    expect(backdropCarrier?.firstElementChild?.getAttribute('style')).toContain('height:80px');
+    expect(carrierStyle).toContain('margin-bottom:0px');
   });
 
   it('uses <span> for display:flex phrasing hosts (fullstack-blue h3 and p > span) while keeping <section> for flow hosts', async () => {

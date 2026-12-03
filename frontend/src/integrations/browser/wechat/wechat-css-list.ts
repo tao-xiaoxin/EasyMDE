@@ -5,7 +5,7 @@ export type CssDeclaration = Readonly<{ important: boolean; property: string; va
  * parentheses. A backslash escapes exactly the next character, so an even run of
  * backslashes leaves the following separator significant again.
  */
-function splitCssTopLevel(value: string, separator: string): string[] {
+function splitCssTopLevel(value: string, separator: string | RegExp): string[] {
   const entries: string[] = [];
   let start = 0;
   let depth = 0;
@@ -37,7 +37,7 @@ function splitCssTopLevel(value: string, separator: string): string[] {
       depth = Math.max(0, depth - 1);
       continue;
     }
-    if (separator === character && 0 === depth) {
+    if (0 === depth && (typeof separator === 'string' ? separator === character : separator.test(character ?? ''))) {
       entries.push(value.slice(start, index).trim());
       start = index + 1;
     }
@@ -49,6 +49,10 @@ function splitCssTopLevel(value: string, separator: string): string[] {
 /** Splits a CSS comma-separated list on top-level commas, respecting quotes, escapes, and parentheses. */
 export function splitCssList(value: string): string[] {
   return splitCssTopLevel(value, ',');
+}
+
+export function splitCssWhitespace(value: string): string[] {
+  return splitCssTopLevel(value, /[ \t\r\n\f]/u);
 }
 
 /**

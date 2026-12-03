@@ -428,6 +428,7 @@ describe("wechat-hr-svg-background", () => {
 						"background-size": "32px 18px",
 						"background-repeat": "no-repeat",
 						"background-position": bgPosition,
+						direction: "rtl",
 					},
 					{ hrRectWidth: 458.5, hrRectHeight: 18, previewRectWidth: 655 },
 				);
@@ -439,12 +440,79 @@ describe("wechat-hr-svg-background", () => {
 				const holder = document.createElement("div");
 				holder.innerHTML = payload.html;
 				const divider = holder.querySelector("section > section");
+				expect(divider?.getAttribute("style")).toContain("direction:ltr");
 				expect(divider?.getAttribute("style")).toContain(
 					`justify-content:${expectedJustify}`,
 				);
 				expect(divider?.querySelectorAll("svg").length).toBe(1);
 				preview.remove();
 			}
+		});
+
+		it.each([
+			["no-repeat repeat", "6px 6px", 100, false, "center"],
+			["repeat-y", "6px 6px", 100, false, "center"],
+			["no-repeat space", "12px 12px", 100, true, "center"],
+			["no-repeat space", "12px 12px", 100, false, "center 5px"],
+			["no-repeat space", "12px 12px", 100, false, "center 35%"],
+			["no-repeat space", "12px 12px", 100, false, "5px center"],
+			["no-repeat space", "6px 12px", 100, false, "center"],
+			["space space", "12px 12px", 20, true, "left center"],
+			["space space", "12px 12px", 20, true, "right center"],
+			["space space", "12px 12px", 20, false, "5px center"],
+			["space space", "12px 18px", 20, false, "5px center", "0 0 12 18"],
+			["space space", "12px 12px", 100, false, "center"],
+			["no-repeat space", "9px 9px", 100, false, "center"],
+			["repeat no-repeat", "6px 6px", 100, true, "center"],
+			["repeat", "18px 18px", 100, true, "center"],
+			["no-repeat", "cover", 100, false, "center"],
+			["no-repeat", "cover", 18, true, "center"],
+		] as const)("handles repeat=%s and size=%s at width=%d (project=%s, position=%s)", async (repeat, size, width, projected, position, viewBox?: string) => {
+			const { preview, resolver } = buildPreviewWithHr({
+				height: "18px",
+				width: `${width}px`,
+				"background-image": svgBgUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox ?? "0 0 1 1"}" preserveAspectRatio="xMidYMin meet"><rect width="1" height="1" fill="red"/></svg>`),
+				"background-repeat": repeat,
+				"background-size": size,
+				"background-position": position,
+			}, { hrRectWidth: width, hrRectHeight: 18 });
+			const runtime = mockStyleRuntime(resolver);
+			const payload = await serializeClipboardPayload(preview, runtime, new Map());
+			expect(serializeClipboardPayloadSynchronously(preview, runtime)?.html).toBe(payload.html);
+			const holder = document.createElement("div");
+			holder.innerHTML = payload.html;
+			expect(Boolean(holder.querySelector("svg"))).toBe(projected);
+			expect(Boolean(holder.querySelector("hr"))).toBe(!projected);
+			if (projected && repeat === "no-repeat space") {
+				expect(holder.querySelectorAll("svg")).toHaveLength(1);
+				expect(holder.querySelector("svg")?.parentElement?.style.alignItems).toBe("center");
+			}
+			if (projected && repeat === "space space") {
+				expect(holder.querySelectorAll("svg")).toHaveLength(1);
+				expect(holder.querySelector("svg")?.parentElement?.style.justifyContent).toBe(
+					position === "left center" ? "flex-start" : "flex-end",
+				);
+			}
+			expect(payload.html).not.toContain("data:image/svg+xml");
+		});
+
+		it("emits sub-centesimal SVG viewBox and primitive geometry at full precision", async () => {
+			const { preview, resolver } = buildPreviewWithHr({
+				height: "18px",
+				"background-image": svgBgUrl('<svg xmlns="http://www.w3.org/2000/svg" viewBox=".0001 -.0001 .004 .004"><circle cx=".002" r=".001"/><ellipse rx=".002" ry=".003"/><rect width=".004" height=".001"/></svg>'),
+				"background-repeat": "no-repeat",
+				"background-size": "18px 18px",
+			}, { hrRectWidth: 100, hrRectHeight: 18 });
+			const payload = await serializeClipboardPayload(preview, mockStyleRuntime(resolver), new Map());
+			const holder = document.createElement("div");
+			holder.innerHTML = payload.html;
+			const svg = holder.querySelector("svg");
+			expect(svg?.getAttribute("viewBox")).toBe("0.0001 -0.0001 0.004 0.004");
+			expect(svg?.querySelector("circle")?.getAttribute("r")).toBe("0.001");
+			expect(svg?.querySelector("ellipse")?.getAttribute("rx")).toBe("0.002");
+			expect(svg?.querySelector("ellipse")?.getAttribute("ry")).toBe("0.003");
+			expect(svg?.querySelector("rect")?.getAttribute("width")).toBe("0.004");
+			expect(svg?.querySelector("rect")?.getAttribute("height")).toBe("0.001");
 		});
 
 		it("projects continuous edge-to-edge repeat-x pattern with overflow:hidden and flex:0 0 auto", async () => {

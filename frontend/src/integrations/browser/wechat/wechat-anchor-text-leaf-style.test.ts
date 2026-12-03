@@ -322,13 +322,13 @@ describe("WeChat portable anchor text-leaf style preservation", () => {
 			modernItem?.payload["text/plain"] as Blob,
 		);
 
-		let legacyHtml = "";
+		const legacyWrites = new Map<string, string>();
 		Object.defineProperty(document, "execCommand", {
 			configurable: true,
 			value: vi.fn(() => {
-				legacyHtml =
-					document.querySelector(".easymde-copy-sandbox")?.innerHTML ?? "";
-				dispatchSuccessfulLegacyCopy();
+				dispatchSuccessfulLegacyCopy((type, value) => {
+					legacyWrites.set(type, value);
+				});
 				return true;
 			}),
 		});
@@ -359,7 +359,8 @@ describe("WeChat portable anchor text-leaf style preservation", () => {
 			runtime,
 		);
 
-		expect(modernHtml).toBe(legacyHtml);
+		expect(legacyWrites.get("text/html")).toBe(modernHtml);
+		expect(legacyWrites.get("text/plain")).toBe(modernText);
 		expect(asyncPayload.html).toBe(modernHtml);
 		expect(syncPayload?.html).toBe(modernHtml);
 		expect(modernText).toBe(sourceText);
@@ -820,8 +821,36 @@ describe("WeChat portable anchor text-leaf style preservation", () => {
 			'<p><a href="https://example.com" style="color:rgb(10, 20, 30);background-color:oklch(0.5 0 0 / 0)">Zero oklch</a></p>',
 		].join("");
 		const finalized = finalizeMarkup(root, new Set());
-		for (const leaf of Array.from(finalized.querySelectorAll("a > span[leaf]"))) {
+		const leaves = Array.from(finalized.querySelectorAll("a > span[leaf]"));
+		expect(leaves.map((leaf) => leaf.textContent)).toEqual([
+			"Zero 4-arg", "Zero hex", "Zero oklch",
+		]);
+		for (const leaf of leaves) {
 			expect(leaf.getAttribute("style") ?? "").not.toContain("background-color");
 		}
+	});
+
+	it.each(["border:2px solid red", "border-width:2px", "border-bottom-color:red"])(
+		"keeps the anchor border together when a leaf overrides it with %s",
+		(override) => {
+			const root = document.createElement("section");
+			root.innerHTML = `<a style="border-bottom:1px solid blue;border-bottom-color:blue"><span leaf="" style="${override}">Link</span></a>`;
+			const result = finalizeMarkup(root, new Set());
+			expect(result.querySelector("a")?.getAttribute("style")).toContain("border-bottom:1px solid blue");
+			expect(result.querySelector("a > span[leaf]")?.getAttribute("style")).toBe(override);
+		},
+	);
+
+	it.each([
+		"border-bottom-width:1px;border-bottom:3px solid rgb(0 0 50)",
+		"border-bottom:3px solid blue;border-bottom-width:1px",
+		"border-bottom-width:2px!important;border-bottom:3px solid blue",
+		"border-bottom:0 solid blue!important;border-bottom-width:3px!important",
+	])("transfers the bottom border in cascade order with priorities for %s", (style) => {
+		const root = document.createElement("section");
+		root.innerHTML = `<a style="${style}">Link</a>`;
+		const result = finalizeMarkup(root, new Set());
+		expect(result.querySelector("a")?.hasAttribute("style")).toBe(false);
+		expect(result.querySelector("a > span[leaf]")?.getAttribute("style")).toBe(style);
 	});
 });

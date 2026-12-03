@@ -239,7 +239,7 @@ describe("WeChat serialization yield and read budgets", () => {
 			'<marker id="m"><path id="marker-path" d="M0 0L4 2"></path></marker>',
 			"</defs>",
 			"<title>Diagram</title>",
-			'<g id="group"><rect id="box" width="20" height="10"></rect><path id="edge" d="M0 0H10"></path></g>',
+			'<g id="group"><rect id="box" width="20" height="10"></rect><circle r="1em"/><path id="edge" d="M0 0H10"></path></g>',
 			'<text id="label"><tspan id="span">Hi</tspan></text>',
 			'<foreignObject width="40" height="20"><div id="fo-html">Label</div></foreignObject>',
 			"</svg>",
@@ -338,6 +338,8 @@ describe("WeChat serialization yield and read budgets", () => {
 		}
 		let pathStroke = "rgb(10, 20, 30)";
 		let rectFill = "rgb(40, 50, 60)";
+		let rectWidth = "32px";
+		let fontSize = "24px";
 		const runtime = mockRuntime((element, pseudoElement) => {
 			if (pseudoElement) {
 				const list = pseudoCalls.get(element) ?? [];
@@ -366,10 +368,15 @@ describe("WeChat serialization yield and read budgets", () => {
 				return declaration({
 					display: "inline",
 					fill: rectFill,
+					width: rectWidth,
+					height: "12px",
 					stroke: "none",
 					opacity: "1",
 					visibility: "visible",
 				});
+			}
+			if (element === group || "circle" === element.localName) {
+				return declaration({ display: "inline", "font-size": fontSize });
 			}
 			return declaration({ display: "block" });
 		});
@@ -401,6 +408,12 @@ describe("WeChat serialization yield and read budgets", () => {
 		pathStroke = "rgb(10, 20, 30)";
 		rectFill = "rgb(90, 80, 70)";
 		expect(collectPreparedSignatures({ preview, runtime }).layout).not.toBe(baselineSig);
+		const afterPaint = collectPreparedSignatures({ preview, runtime }).layout;
+		rectWidth = "36px";
+		const afterWidth = collectPreparedSignatures({ preview, runtime }).layout;
+		expect(afterWidth).not.toBe(afterPaint);
+		fontSize = "28px";
+		expect(collectPreparedSignatures({ preview, runtime }).layout).not.toBe(afterWidth);
 
 		// inlineStyles & inlineStylesSynchronously also skip SVG pseudo queries and keep <foreignObject> HTML pseudos.
 		pseudoCalls.clear();
@@ -437,6 +450,41 @@ describe("WeChat serialization yield and read budgets", () => {
 		}
 		expect(pseudoCalls.get(foHtml)).toEqual(["::before", "::after"]);
 		expect(syncClone.querySelector("#box")?.getAttribute("style")).toContain("fill:rgb(90, 80, 70)");
+		for (const clone of [asyncClone, syncClone]) {
+			const box = clone.querySelector("#box");
+			expect(box?.getAttribute("width")).toBe("20");
+			expect(box?.getAttribute("style")).toContain("width:36px");
+			expect(box?.getAttribute("style")).toContain("height:12px");
+			expect(clone.querySelector("#group")?.getAttribute("style")).toContain("font-size:28px");
+			const circle = clone.querySelector("circle");
+			expect(circle?.getAttribute("r")).toBe("1em");
+			expect(circle?.getAttribute("style")).toContain("font-size:28px");
+		}
+	});
+
+	it.each([[1, false], [2, false], [1, true]])("keeps paired siblings when the source changes at yield %d (nested=%s)", async (insertAt, nested) => {
+		const preview = document.createElement("article");
+		const children = '<p id="first">First</p><p id="second">Second</p>';
+		preview.innerHTML = nested ? `<section>${children}</section>` : children;
+		const clone = preview.cloneNode(true) as HTMLElement;
+		const parent = preview.querySelector("section") ?? preview;
+		const first = parent.firstElementChild;
+		const second = parent.lastElementChild;
+		const inserted = document.createElement("p");
+		let yields = 0;
+		const yieldToBrowser: SerializationYield = Object.assign(async () => {
+			if (++yields === insertAt) parent.insertBefore(inserted, second);
+			if (yields === insertAt + 4) inserted.remove();
+		}, { shouldYield: () => true });
+		await inlineStyles({
+			cache: new Map(), clone, previewRoot: preview, root: true, source: preview, yieldToBrowser,
+			runtime: mockRuntime((element, pseudo) => declaration(pseudo ? { content: "none" } : {
+				display: "block", color: element === first ? "red" : element === second ? "blue" : "green",
+			})),
+		});
+		expect(parent.children).toHaveLength(2);
+		expect(clone.querySelector("#first")?.getAttribute("style")).toContain("color:red");
+		expect(clone.querySelector("#second")?.getAttribute("style")).toContain("color:blue");
 	});
 
 	it("memoizes getComputedStyle within one synchronous slice and clears across async yields so mid-yield mutations are detected", async () => {

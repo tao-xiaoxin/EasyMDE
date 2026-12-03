@@ -66,7 +66,7 @@ function parseTransformFunctionList(value: string): Array<Readonly<{ args: strin
   return functions.length > 0 ? functions : null;
 }
 
-function matrix3dCollapsesPlanarArea(args: string): boolean {
+function matrix3dCollapsesPlanarArea(args: string, hasFlatProjection?: () => boolean): boolean {
   const parsed = args.split(',').map(strictTransformNumber);
   if (16 !== parsed.length) return false;
   const matrix: number[] = [];
@@ -99,24 +99,30 @@ function matrix3dCollapsesPlanarArea(args: string): boolean {
     Math.abs(m24) <= ZERO_AREA_TRANSFORM_EPSILON &&
     Math.abs(m44) > ZERO_AREA_TRANSFORM_EPSILON
   ) {
-    return Math.abs(m11 * m22 - m12 * m21) / (m44 * m44) <= ZERO_AREA_TRANSFORM_EPSILON;
+    // A projection onto XY can look singular before other 3D transforms apply.
+    const crossX = m12 * m23 - m13 * m22;
+    const crossY = m13 * m21 - m11 * m23;
+    const crossZ = m11 * m22 - m12 * m21;
+    const scale = m44 * m44;
+    return Math.hypot(crossX, crossY, crossZ) / scale <= ZERO_AREA_TRANSFORM_EPSILON ||
+      (Math.abs(crossZ) / scale <= ZERO_AREA_TRANSFORM_EPSILON && hasFlatProjection?.() === true);
   }
   return false;
 }
 
 /**
  * Reports whether a computed CSS `transform` collapses a 2D box's painted area
- * to zero (singular 2D matrix, zero-X/Y `matrix3d` projection, or an explicit
+ * to zero (singular 2D matrix, dependent 3D basis vectors, or an explicit
  * zero-scale function in a planar CSSOM/JSDOM transform list).
  */
-export function pseudoTransformCollapsesArea(transformValue: string): boolean {
+export function pseudoTransformCollapsesArea(transformValue: string, hasFlatProjection?: () => boolean): boolean {
   const normalized = transformValue.trim().toLowerCase();
   if (!normalized || 'none' === normalized) return false;
   const functions = parseTransformFunctionList(normalized);
   if (!functions) return false;
   const soleFunction = 1 === functions.length ? functions[0] : undefined;
   if (soleFunction && 'matrix3d' === soleFunction.name) {
-    return matrix3dCollapsesPlanarArea(soleFunction.args);
+    return matrix3dCollapsesPlanarArea(soleFunction.args, hasFlatProjection);
   }
   let collapsesArea = false;
   for (const fn of functions) {
@@ -184,10 +190,17 @@ export function pseudoTransformCollapsesArea(transformValue: string): boolean {
 export function isZeroAreaOutOfFlowEmptyPseudo(
   computed: CSSStyleDeclaration,
   textContent: string,
-  hasSvgContent = false
+  hasSvgContent = false,
+  getHostComputed?: () => CSSStyleDeclaration
 ): boolean {
   if (hasSvgContent || '' !== textContent.trim()) return false;
   const position = computed.getPropertyValue('position').trim().toLowerCase();
   if ('absolute' !== position && 'fixed' !== position) return false;
-  return pseudoTransformCollapsesArea(computed.getPropertyValue('transform'));
+  return pseudoTransformCollapsesArea(computed.getPropertyValue('transform'), () => {
+    if ('none' !== computed.getPropertyValue('rotate')) return false;
+    const host = getHostComputed?.();
+    return host?.getPropertyValue('transform-style') === 'flat' &&
+      host.getPropertyValue('perspective') === 'none' &&
+      host.getPropertyValue('display') !== 'contents';
+  });
 }

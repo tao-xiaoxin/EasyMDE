@@ -951,4 +951,51 @@ describe('createBrowserWechatClipboard', () => {
     }
   });
 
+  it('uses the same safe calc() radius parser for overflow:hidden/clip tables via border-radius and corner longhands', () => {
+    const table = document.createElement('table');
+    table.getBoundingClientRect = () =>
+      ({ width: 320, height: 100, top: 0, left: 0, right: 320, bottom: 100, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const clippedStyle = (overrides: Record<string, string>) =>
+      declaration({
+        display: 'table',
+        'border-collapse': 'separate',
+        'border-spacing': '0px 0px',
+        'table-layout': 'auto',
+        'overflow-x': 'hidden',
+        'overflow-y': 'hidden',
+        ...overrides
+      });
+    const expectedHidden = { borderCollapse: 'separate', overflowX: 'hidden', overflowY: 'hidden' };
+
+    for (const positive of ['calc(10% + 2px)', 'calc(10px)', 'calc((10% + 4px) / 2)', 'calc(10% - 2px)']) {
+      expect(
+        tableScrollOwnerMetadata(table, clippedStyle({ 'border-radius': positive })),
+        `shorthand positive ${positive}`
+      ).toEqual(expectedHidden);
+      expect(
+        tableScrollOwnerMetadata(table, clippedStyle({ 'border-top-left-radius': positive })),
+        `corner positive ${positive}`
+      ).toEqual(expectedHidden);
+    }
+
+    for (const rejected of [
+      'calc(0% - 2px)',
+      'calc(0px)',
+      'calc(10% - 20px)',
+      'calc(10% + 2px) / 0px',
+      'calc(10% + 2em)'
+    ]) {
+      expect(
+        tableScrollOwnerMetadata(table, clippedStyle({ 'border-radius': rejected })),
+        `shorthand rejected ${rejected}`
+      ).toBeNull();
+    }
+    expect(
+      tableScrollOwnerMetadata(table, clippedStyle({ 'border-top-left-radius': 'calc(0% - 2px)' }))
+    ).toBeNull();
+    expect(
+      tableScrollOwnerMetadata(table, clippedStyle({ 'border-top-left-radius': 'calc(10% + 2px) 0px' }))
+    ).toBeNull();
+  });
+
 });

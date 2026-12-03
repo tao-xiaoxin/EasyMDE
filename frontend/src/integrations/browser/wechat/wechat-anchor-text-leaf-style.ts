@@ -52,6 +52,13 @@ const BORDER_BOTTOM_OVERRIDES = [
 	"border-color",
 ] as const;
 
+const BORDER_RADIUS_LONGHANDS = [
+	"border-top-left-radius",
+	"border-top-right-radius",
+	"border-bottom-right-radius",
+	"border-bottom-left-radius",
+] as const;
+
 const BORDER_STYLES: ReadonlySet<string> = new Set([
 	"none", "hidden", "dotted", "dashed", "solid", "double",
 	"groove", "ridge", "inset", "outset",
@@ -203,8 +210,16 @@ function childDeclaresConflictingProperty(
 			existingProperties.has(override),
 		);
 	}
+	if ("padding-bottom" === property) {
+		return existingProperties.has("padding");
+	}
 	if ("background-color" === property) {
 		return existingProperties.has("background");
+	}
+	if ("border-radius" === property) {
+		return BORDER_RADIUS_LONGHANDS.some((longhand) =>
+			existingProperties.has(longhand),
+		);
 	}
 	return false;
 }

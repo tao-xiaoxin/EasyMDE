@@ -288,16 +288,6 @@ export function isFullWidthTable(source: Element, computed: CSSStyleDeclaration)
   return tableWidth > 0 && parentWidth > 0 && tableWidth >= parentWidth - 1;
 }
 
-export function positiveTableRadius(value: string): boolean {
-  return (
-    value
-      .split('/')[0]
-      ?.trim()
-      .split(/\s+/u)
-      .some((token) => Number.parseFloat(token) > 0) ?? false
-  );
-}
-
 const TABLE_BORDER_CORNERS = [
   ['top-left', 'top', 'left'],
   ['top-right', 'top', 'right'],
@@ -321,42 +311,28 @@ const PLAIN_TABLE_RADIUS_TOKEN = /^\+?((?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(px
 const CALC_RADIUS_OPERAND = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(px|%)?/iu;
 const MAX_CALC_RADIUS_DEPTH = 16;
 
+function scaleCalcValue(value: CalcRadiusValue, factor: number, divide = false): CalcRadiusValue | null {
+  if (divide && 0 === factor) return null;
+  const apply = (operand: number): number => (divide ? operand / factor : operand * factor);
+  if ('number' === value.kind) {
+    const next = apply(value.value);
+    return Number.isFinite(next) ? { kind: 'number', value: next } : null;
+  }
+  const px = apply(value.px);
+  const percent = apply(value.percent);
+  return Number.isFinite(px) && Number.isFinite(percent)
+    ? { kind: 'length-percentage', percent, px }
+    : null;
+}
+
 function combineCalcProduct(
   left: CalcRadiusValue,
   op: '*' | '/',
   right: CalcRadiusValue
 ): CalcRadiusValue | null {
-  if ('*' === op) {
-    if ('number' === left.kind && 'number' === right.kind) {
-      const value = left.value * right.value;
-      return Number.isFinite(value) ? { kind: 'number', value } : null;
-    }
-    if ('number' === left.kind && 'length-percentage' === right.kind) {
-      const px = left.value * right.px;
-      const percent = left.value * right.percent;
-      return Number.isFinite(px) && Number.isFinite(percent)
-        ? { kind: 'length-percentage', percent, px }
-        : null;
-    }
-    if ('length-percentage' === left.kind && 'number' === right.kind) {
-      const px = left.px * right.value;
-      const percent = left.percent * right.value;
-      return Number.isFinite(px) && Number.isFinite(percent)
-        ? { kind: 'length-percentage', percent, px }
-        : null;
-    }
-    return null;
-  }
-  if ('number' !== right.kind || 0 === right.value) return null;
-  if ('number' === left.kind) {
-    const value = left.value / right.value;
-    return Number.isFinite(value) ? { kind: 'number', value } : null;
-  }
-  const px = left.px / right.value;
-  const percent = left.percent / right.value;
-  return Number.isFinite(px) && Number.isFinite(percent)
-    ? { kind: 'length-percentage', percent, px }
-    : null;
+  if ('/' === op) return 'number' === right.kind ? scaleCalcValue(left, right.value, true) : null;
+  if ('number' === right.kind) return scaleCalcValue(left, right.value);
+  return 'number' === left.kind ? scaleCalcValue(right, left.value) : null;
 }
 
 function combineCalcSum(
@@ -388,16 +364,9 @@ function parseCalcRadiusExpression(raw: string): LinearTableRadius | null {
   function parsePrimary(depth: number): CalcRadiusValue | null {
     if (depth > MAX_CALC_RADIUS_DEPTH) return null;
     skipWhitespace();
-    if ('calc(' === input.slice(pos, pos + 5).toLowerCase()) {
-      pos += 5;
-      const inner = parseSum(depth + 1);
-      skipWhitespace();
-      if (!inner || ')' !== input[pos]) return null;
-      pos += 1;
-      return inner;
-    }
-    if ('(' === input[pos]) {
-      pos += 1;
+    const isCalcGroup = 'calc(' === input.slice(pos, pos + 5).toLowerCase();
+    if (isCalcGroup || '(' === input[pos]) {
+      pos += isCalcGroup ? 5 : 1;
       const inner = parseSum(depth + 1);
       skipWhitespace();
       if (!inner || ')' !== input[pos]) return null;
@@ -477,36 +446,110 @@ function parseTableRadiusToken(token: string): LinearTableRadius | null {
 
 function isPositiveLinearTableRadius(radius: LinearTableRadius, axisSize: () => number | null): boolean {
   if (radius.px <= 0 && radius.percent <= 0) return false;
-  if (radius.px >= 0 && radius.percent >= 0) return radius.px > 0 || radius.percent > 0;
+  if (radius.px >= 0 && radius.percent >= 0) return true;
   const size = axisSize();
   if (null === size || !Number.isFinite(size) || size <= 0) return false;
   const resolved = (radius.percent / 100) * size + radius.px;
   return Number.isFinite(resolved) && resolved > 0;
 }
 
-function hasPaintedTableCorner(source: Element, computed: CSSStyleDeclaration): boolean {
-  const borderImageSource = computed.getPropertyValue('border-image-source').trim().toLowerCase();
-  if ('' !== borderImageSource && 'none' !== borderImageSource) return false;
+export function hasPositiveTableRadiusToken(
+  token: string,
+  axisSize: () => number | null = () => null
+): boolean {
+  const parsed = parseTableRadiusToken(token);
+  return null !== parsed && isPositiveLinearTableRadius(parsed, axisSize);
+}
+
+function splitTopLevelSlash(value: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const ch = value[index];
+    if ('(' === ch) depth += 1;
+    else if (')' === ch) depth = Math.max(0, depth - 1);
+    else if (0 === depth && '/' === ch) {
+      parts.push(value.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  parts.push(value.slice(start).trim());
+  return parts;
+}
+
+function expandCornerRadii(tokens: readonly string[]): readonly [string, string, string, string] | null {
+  if (1 === tokens.length) {
+    const [a] = tokens as [string];
+    return [a, a, a, a];
+  }
+  if (2 === tokens.length) {
+    const [a, b] = tokens as [string, string];
+    return [a, b, a, b];
+  }
+  if (3 === tokens.length) {
+    const [a, b, c] = tokens as [string, string, string];
+    return [a, b, c, b];
+  }
+  if (4 === tokens.length) return tokens as [string, string, string, string];
+  return null;
+}
+
+function hasPositiveCornerRadius(
+  value: string,
+  axisSize: (axis: 'x' | 'y') => number | null = () => null
+): boolean {
+  const tokens = splitCssWhitespace(value.trim());
+  if (0 === tokens.length || tokens.length > 2) return false;
+  const horizontal = tokens[0] as string;
+  const vertical = tokens[1] ?? horizontal;
+  return (
+    hasPositiveTableRadiusToken(horizontal, () => axisSize('x')) &&
+    hasPositiveTableRadiusToken(vertical, () => axisSize('y'))
+  );
+}
+
+export function positiveTableRadius(
+  value: string,
+  axisSize: (axis: 'x' | 'y') => number | null = () => null
+): boolean {
+  const parts = splitTopLevelSlash(value.trim());
+  if (parts.length > 2) return false;
+  const horizontal = expandCornerRadii(splitCssWhitespace(parts[0] ?? ''));
+  if (!horizontal) return false;
+  const vertical = 2 === parts.length ? expandCornerRadii(splitCssWhitespace(parts[1] ?? '')) : horizontal;
+  if (!vertical) return false;
+  return horizontal.some(
+    (token, index) =>
+      hasPositiveTableRadiusToken(token, () => axisSize('x')) &&
+      hasPositiveTableRadiusToken(vertical[index] as string, () => axisSize('y'))
+  );
+}
+
+function createTableAxisSizeResolver(
+  source: Element,
+  computed: CSSStyleDeclaration
+): (axis: 'x' | 'y') => number | null {
   let cachedRect: DOMRect | undefined;
-  const tableAxisSize = (axis: 'x' | 'y'): number | null => {
+  return (axis) => {
     if (undefined === cachedRect) cachedRect = source.getBoundingClientRect();
     const rectSize = 'x' === axis ? cachedRect.width : cachedRect.height;
     if (Number.isFinite(rectSize) && rectSize > 0) return rectSize;
     const cssSize = finiteCssPixelValue(computed.getPropertyValue('x' === axis ? 'width' : 'height'));
     return null !== cssSize && cssSize > 0 ? cssSize : null;
   };
+}
+
+function hasPaintedTableCorner(
+  computed: CSSStyleDeclaration,
+  tableAxisSize: (axis: 'x' | 'y') => number | null
+): boolean {
+  const borderImageSource = computed.getPropertyValue('border-image-source').trim().toLowerCase();
+  if ('' !== borderImageSource && 'none' !== borderImageSource) return false;
   return TABLE_BORDER_CORNERS.some(([corner, ...sides]) => {
-    const radii = splitCssWhitespace(computed.getPropertyValue(`border-${corner}-radius`).trim());
-    if (0 === radii.length || radii.length > 2) return false;
-    const parsed = radii.map(parseTableRadiusToken);
-    const horizontal = parsed[0];
-    const vertical = parsed[1] ?? horizontal;
-    if (!horizontal || !vertical) return false;
-    if (
-      !isPositiveLinearTableRadius(horizontal, () => tableAxisSize('x')) ||
-      !isPositiveLinearTableRadius(vertical, () => tableAxisSize('y'))
-    )
+    if (!hasPositiveCornerRadius(computed.getPropertyValue(`border-${corner}-radius`), tableAxisSize)) {
       return false;
+    }
     return sides.some((side) => {
       const width = finiteCssPixelValue(computed.getPropertyValue(`border-${side}-width`));
       const style = computed.getPropertyValue(`border-${side}-style`).trim().toLowerCase();
@@ -532,20 +575,19 @@ export function tableScrollOwnerMetadata(source: Element, computed: CSSStyleDecl
     return null;
   const overflowX = computed.getPropertyValue('overflow-x').trim().toLowerCase();
   const overflowY = computed.getPropertyValue('overflow-y').trim().toLowerCase();
+  const tableAxisSize = createTableAxisSizeResolver(source, computed);
   if ('visible' === overflowX && 'visible' === overflowY) {
     // Native collapsed borders ignore the table's radius even when its cells
     // still paint rounded corners. Keep the source model for real outer ink.
-    return hasPaintedTableCorner(source, computed) ? { borderCollapse: 'separate', overflowX, overflowY } : null;
+    return hasPaintedTableCorner(computed, tableAxisSize) ? { borderCollapse: 'separate', overflowX, overflowY } : null;
   }
   if (!isTableClipOverflow(overflowX) || !isTableClipOverflow(overflowY)) return null;
-  const radii = [
-    computed.getPropertyValue('border-radius'),
-    computed.getPropertyValue('border-top-left-radius'),
-    computed.getPropertyValue('border-top-right-radius'),
-    computed.getPropertyValue('border-bottom-right-radius'),
-    computed.getPropertyValue('border-bottom-left-radius')
-  ];
-  if (!radii.some(positiveTableRadius)) return null;
+  const hasPositiveRadius =
+    positiveTableRadius(computed.getPropertyValue('border-radius'), tableAxisSize) ||
+    TABLE_BORDER_CORNERS.some(([corner]) =>
+      hasPositiveCornerRadius(computed.getPropertyValue(`border-${corner}-radius`), tableAxisSize)
+    );
+  if (!hasPositiveRadius) return null;
   return { borderCollapse: 'separate', overflowX, overflowY };
 }
 

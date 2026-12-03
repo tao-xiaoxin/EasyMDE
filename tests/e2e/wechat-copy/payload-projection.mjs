@@ -330,6 +330,13 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
         return value;
       };
       const isPortablePercentageToken = (value) => /^(?:0|(?:\d+(?:\.\d*)?|\.\d+))%$/u.test(value.trim());
+      const parseComputedPx = (value) => {
+        const match = /^([+-]?(?:\d+\.?\d*|\.\d+))px$/iu.exec(String(value ?? '').trim());
+        if (!match) return null;
+        const parsed = Number.parseFloat(match[1]);
+        return Number.isFinite(parsed) ? parsed : null;
+      };
+      const isZeroCssLength = (value) => /^-?0(?:\.0+)?(?:px|%)?$/iu.test(String(value ?? '').trim());
       const readHorizontalPaddingUnit = (property, tokenProperty, computedAtWidth) => {
         const inlineValue = projectedRoot.style.getPropertyValue(property).trim();
         if (inlineValue) {
@@ -343,11 +350,18 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
           return 'px';
         }
         const pct = Number.parseFloat(tokenValue);
-        const baselinePx = Number.parseFloat(computedAtWidth);
-        if (!Number.isFinite(pct) || pct < 0 || !Number.isFinite(baselinePx)) return 'px';
+        if (!Number.isFinite(pct) || pct < 0) return 'px';
+        const baselinePx = parseComputedPx(computedAtWidth);
         if (0 === pct) {
+          if (null === baselinePx) {
+            return isZeroCssLength(computedAtWidth) ? 'zero' : 'px';
+          }
           if (Math.abs(baselinePx) > 1) return 'px';
-          if (!Number.isFinite(width) || width <= 0 || 'function' !== typeof projectedRoot.style.setProperty) {
+          if (
+            !Number.isFinite(width) ||
+            width <= 10 ||
+            'function' !== typeof projectedRoot.style.setProperty
+          ) {
             return 'zero';
           }
           const previousToken = projectedRoot.style.getPropertyValue(tokenProperty);
@@ -361,8 +375,9 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
             if ('10%' !== updatedComputed.getPropertyValue(tokenProperty).trim()) {
               return 'zero';
             }
-            const probedPx = Number.parseFloat(updatedComputed.getPropertyValue(property));
-            return Number.isFinite(probedPx) && Math.abs(probedPx - 0.1 * width) <= 1 ? '%' : 'px';
+            const probedPx = parseComputedPx(updatedComputed.getPropertyValue(property));
+            if (null === probedPx) return 'zero';
+            return Math.abs(probedPx - 0.1 * width) <= 1 ? '%' : 'px';
           } finally {
             if (previousToken) {
               projectedRoot.style.setProperty(tokenProperty, previousToken, previousPriority);
@@ -373,14 +388,14 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
             }
           }
         }
-        if (!Number.isFinite(width) || width <= 0) return 'px';
+        if (null === baselinePx || !Number.isFinite(width) || width <= 0) return 'px';
         if (Math.abs(baselinePx - (pct / 100) * width) > 1) return 'px';
         const previousHostWidth = host.style.width;
         const probeWidth = width + 200;
         try {
           host.style.width = `${probeWidth}px`;
-          const probedPx = Number.parseFloat(getComputedStyle(projectedRoot).getPropertyValue(property));
-          return Number.isFinite(probedPx) && Math.abs(probedPx - (pct / 100) * probeWidth) <= 1 ? '%' : 'px';
+          const probedPx = parseComputedPx(getComputedStyle(projectedRoot).getPropertyValue(property));
+          return null !== probedPx && Math.abs(probedPx - (pct / 100) * probeWidth) <= 1 ? '%' : 'px';
         } finally {
           host.style.width = previousHostWidth;
         }
@@ -540,15 +555,26 @@ function isPercentagePaddingSpec(unitOrValue) {
   return '%' === trimmed || /%$/u.test(trimmed);
 }
 
+function isIndeterminateZeroPaddingValue(value) {
+  return /^-?0(?:\.0+)?(?:px|%)?$/iu.test(String(value ?? '').trim());
+}
+
+function expectedHorizontalPaddingValue(value, unit) {
+  if ('zero' === unit && isIndeterminateZeroPaddingValue(value)) {
+    return '0px';
+  }
+  return isPercentagePaddingSpec(unit) ? value : clampPortableHorizontalPaddingValue(value);
+}
+
 export function expectedPortablePayloadPadding(projectionPadding, paddingUnits = null) {
   const [top, right, bottom, left] = projectionPadding;
   const rightUnit = Array.isArray(paddingUnits) ? paddingUnits[1] : null;
   const leftUnit = Array.isArray(paddingUnits) ? paddingUnits[3] : null;
   return [
     top,
-    isPercentagePaddingSpec(rightUnit) ? right : clampPortableHorizontalPaddingValue(right),
+    expectedHorizontalPaddingValue(right, rightUnit),
     bottom,
-    isPercentagePaddingSpec(leftUnit) ? left : clampPortableHorizontalPaddingValue(left)
+    expectedHorizontalPaddingValue(left, leftUnit)
   ];
 }
 

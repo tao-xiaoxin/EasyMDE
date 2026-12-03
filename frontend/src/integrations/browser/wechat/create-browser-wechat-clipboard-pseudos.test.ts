@@ -580,8 +580,8 @@ describe('createBrowserWechatClipboard', () => {
   it.each([
     ['none', 'flat', 'none', false],
     ['y -90deg', 'flat', 'none', true],
-    ['none', 'preserve-3d', 'none', true],
-    ['none', 'flat', '500px', true],
+    ['none', 'preserve-3d', 'none', false],
+    ['none', 'flat', '500px', false],
   ])('handles an edge-on pseudo with rotate=%s, transform-style=%s, perspective=%s', async (rotate, transformStyle, perspective, preserved) => {
     const preview = document.createElement('article');
     preview.innerHTML = '<h2>Heading</h2>';
@@ -600,7 +600,10 @@ describe('createBrowserWechatClipboard', () => {
     expect(serializeClipboardPayloadSynchronously(preview, runtime)?.html).toBe(payload.html);
     const holder = document.createElement('div');
     holder.innerHTML = payload.html;
-    const marker = holder.querySelector('h2 > span[aria-hidden="true"]');
+    const heading = holder.querySelector('h2');
+    expect(heading?.getAttribute('style')).toContain('display:block');
+    expect(heading?.getAttribute('style')).not.toMatch(/(?:transform-style|perspective):/u);
+    const marker = heading?.querySelector(':scope > span[aria-hidden="true"]');
     expect(Boolean(marker)).toBe(preserved);
     if (rotate !== 'none') expect(marker?.getAttribute('style')).toContain('rotate:y -90deg');
   });

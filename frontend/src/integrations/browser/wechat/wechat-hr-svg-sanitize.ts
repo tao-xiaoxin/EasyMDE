@@ -145,7 +145,7 @@ export function formatSvgNumber(value: number): string {
 }
 
 /**
- * Formats a validated SVG coordinate/viewBox number at round-trip precision so
+ * Formats a validated SVG user-unit length or coordinate at round-trip precision so
  * small positive dimensions (e.g. `0.004` inside a `0 0 .004 .004` viewBox)
  * never round down to `"0"` and disable SVG rendering.
  */
@@ -372,7 +372,7 @@ function validateStrokeDasharray(value: string): string | null {
 			max: MAX_HR_SVG_COORDINATE,
 		});
 		if (null === num) return null;
-		numbers.push(formatSvgNumber(num));
+		numbers.push(formatSvgCoordinate(num));
 	}
 	return numbers.join(" ");
 }
@@ -507,9 +507,8 @@ function validateCommonPaintAttribute(
 				max: MAX_HR_SVG_COORDINATE,
 			});
 			if (null === num) return null;
-			const formatted = formatSvgNumber(num);
-			paint.strokeWidth = Number(formatted);
-			return formatted;
+			paint.strokeWidth = num;
+			return formatSvgCoordinate(num);
 		}
 		case "fill-rule":
 			return ["nonzero", "evenodd"].includes(trimmed.toLowerCase())
@@ -533,7 +532,7 @@ function validateCommonPaintAttribute(
 			return validateStrokeDasharray(trimmed);
 		case "stroke-dashoffset": {
 			const num = parseFiniteSvgNumber(trimmed);
-			return null === num ? null : formatSvgNumber(num);
+			return null === num ? null : formatSvgCoordinate(num);
 		}
 		default:
 			return null;

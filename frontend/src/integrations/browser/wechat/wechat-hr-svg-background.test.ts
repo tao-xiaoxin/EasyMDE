@@ -24,6 +24,9 @@ import {
 
 const ANIMAL_ISLAND_PAW_BG = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 18'><ellipse cx='16' cy='13' rx='5' ry='3.8' fill='%2319c8b9'/><circle cx='9' cy='6' r='2.3' fill='%2319c8b9'/><circle cx='14' cy='3' r='2.3' fill='%2319c8b9'/><circle cx='19' cy='3' r='2.3' fill='%2319c8b9'/><circle cx='24' cy='6' r='2.3' fill='%2319c8b9'/></svg>")`;
 
+const THIN_STROKE_SVG =
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 .04 .04"><line x1="0" y1=".02" x2=".04" y2=".02" fill="none" stroke="#19c8b9" stroke-width=".004" stroke-dasharray=".004 .003" stroke-dashoffset="-.001"/></svg>';
+
 function svgBgUrl(svg: string): string {
 	return `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
 }
@@ -287,7 +290,7 @@ describe("wechat-hr-svg-background", () => {
 			).toBeNull();
 		});
 
-		it("emits canonical SVGPathData encoding, maps currentColor to #000000, and rejects stroke-width that rounds to 0", () => {
+		it("emits canonical SVGPathData encoding, maps currentColor to #000000, and rejects zero stroke-width", () => {
 			const canonicalParsed = parseSafeStaticHrSvg(
 				svgBgUrl(
 					'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><path d="M 0 , 5   L 20 , 5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
@@ -301,18 +304,102 @@ describe("wechat-hr-svg-background", () => {
 			expect(pathAttrs.d).toBe("M0 5L20 5");
 			expect(pathAttrs.stroke).toBe("#000000");
 
-			// stroke-width="0.001" formats to "0" so a stroke-only path has zero visible paint.
 			const invisibleStroke = parseSafeStaticHrSvg(
 				svgBgUrl(
-					'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><path d="M0 5L20 5" fill="none" stroke="#19c8b9" stroke-width="0.001"/></svg>',
+					'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><path d="M0 5L20 5" fill="none" stroke="#19c8b9" stroke-width="0"/></svg>',
 				),
 				document,
 			);
 			expect(invisibleStroke).toBeNull();
 		});
+
+		it("preserves full SVG user-unit precision for stroke-only artwork", () => {
+			const parsed = parseSafeStaticHrSvg(svgBgUrl(THIN_STROKE_SVG), document);
+			expect(parsed).not.toBeNull();
+			expect(Object.fromEntries(parsed?.children[0]?.attributes ?? [])).toMatchObject({
+				fill: "none",
+				"stroke-width": "0.004",
+				"stroke-dasharray": "0.004 0.003",
+				"stroke-dashoffset": "-0.001",
+			});
+		});
 	});
 
 	describe("portable projection, responsiveness, and layout modes", () => {
+		it("copies a thin-stroke divider as an 18px SVG tile", async () => {
+			const { preview, resolver } = buildPreviewWithHr({
+				width: "100px",
+				height: "18px",
+				"background-image": svgBgUrl(THIN_STROKE_SVG),
+				"background-size": "18px 18px",
+				"background-repeat": "no-repeat",
+			});
+			class ClipboardItemStub {
+				constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+			}
+			const write = vi.fn(async (items: ClipboardItemStub[]) => {
+				const html = items[0]?.payload["text/html"];
+				if (html) holder.innerHTML = await blobText(html);
+			});
+			const holder = document.createElement("div");
+			const clipboard = createBrowserWechatClipboard({
+				...mockStyleRuntime(resolver),
+				blob: window.Blob,
+				clipboardItem: ClipboardItemStub,
+				write: (items) => write(items as ClipboardItemStub[]),
+			});
+			await expect(clipboard.copy(preview)).resolves.toEqual({
+				method: "clipboard",
+				status: "copied",
+			});
+			expect(write).toHaveBeenCalledTimes(1);
+			expect(holder.querySelector("hr")).toBeNull();
+			const svg = holder.querySelector("svg");
+			expect(svg?.getAttribute("viewBox")).toBe("0 0 0.04 0.04");
+			expect(svg?.getAttribute("width")).toBe("18");
+			expect(svg?.querySelector("line")?.getAttribute("stroke-width")).toBe("0.004");
+		});
+
+		it("projects a full-height contain tile with a fractional viewBox and vertical repeat", async () => {
+			const { preview, resolver } = buildPreviewWithHr({
+				width: "100px",
+				height: "18px",
+				"background-image": svgBgUrl(
+					'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1.01 1.01"><rect x="0" y="0" width="1" height="1"/></svg>',
+				),
+				"background-size": "contain",
+				"background-repeat": "repeat",
+			});
+			const runtime = mockStyleRuntime(resolver);
+			const payload = await serializeClipboardPayload(preview, runtime, new Map());
+			expect(serializeClipboardPayloadSynchronously(preview, runtime)).toEqual(payload);
+			const holder = document.createElement("div");
+			holder.innerHTML = payload.html;
+			expect(holder.querySelector("hr")).toBeNull();
+			const tile = holder.querySelector("svg");
+			expect(tile?.getAttribute("viewBox")).toBe("0 0 1.01 1.01");
+			expect(tile?.getAttribute("height")).toBe("18");
+		});
+
+		it.each([[35.99, 1], [36, 2], [180, 10]])(
+			"projects a fractional contain tile at %dpx with %d spaced columns",
+			async (width, columns) => {
+				const { preview, resolver } = buildPreviewWithHr({
+					width: "100%",
+					height: "18px",
+					"background-image": svgBgUrl(
+						'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1.01 1.01"><rect width="1" height="1"/></svg>',
+					),
+					"background-size": "contain",
+					"background-repeat": "space no-repeat",
+				}, { hrRectWidth: width, hrRectHeight: 18 });
+				const payload = await serializeClipboardPayload(preview, mockStyleRuntime(resolver), new Map());
+				const holder = document.createElement("div");
+				holder.innerHTML = payload.html;
+				expect(holder.querySelectorAll("svg")).toHaveLength(columns);
+			},
+		);
+
 		it("projects spaced repeat-x <hr> SVG background to responsive <section> with 5 inline <svg> tiles and zero plain-text artifacts", async () => {
 			const { preview, resolver } = buildPreviewWithHr(
 				{

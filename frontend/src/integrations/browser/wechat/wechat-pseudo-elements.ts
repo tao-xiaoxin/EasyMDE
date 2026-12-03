@@ -483,12 +483,11 @@ export function pseudoCandidateIsPaintable(
   source: Element,
   pseudo: '::before' | '::after',
   computed: CSSStyleDeclaration,
-  getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'],
   textContent: string,
   hasSvgContent = false
 ): boolean {
   if ('' !== textContent && isHiddenPseudoPaint(computed)) return false;
-  if (isZeroAreaOutOfFlowEmptyPseudo(computed, textContent, hasSvgContent, () => getComputedStyle(source))) return false;
+  if (isZeroAreaOutOfFlowEmptyPseudo(computed, textContent, hasSvgContent)) return false;
   return !isHiddenCodeFramePseudo(source, pseudo, computed, textContent);
 }
 
@@ -662,7 +661,7 @@ export async function addPseudoElement(
   const candidate = readPseudoCandidate(source, clone, pseudo, runtime.getComputedStyle, root, dimensionSemantics);
   if (candidate.skip || candidate.hiddenSvgPaint) return;
   const { computed, rawContent, svgContent, textContent } = candidate;
-  if (!pseudoCandidateIsPaintable(source, pseudo, computed, runtime.getComputedStyle, textContent, Boolean(svgContent))) return;
+  if (!pseudoCandidateIsPaintable(source, pseudo, computed, textContent, Boolean(svgContent))) return;
   const quoteSnapshot = quoteFlowSnapshotIfEligible(
     source,
     clone,
@@ -730,7 +729,7 @@ export function addPseudoElementSynchronously(
   const candidate = readPseudoCandidate(source, clone, pseudo, runtime.getComputedStyle, root, dimensionSemantics);
   if (candidate.skip || candidate.hiddenSvgPaint) return true;
   const { computed, rawContent, svgContent, textContent } = candidate;
-  if (!pseudoCandidateIsPaintable(source, pseudo, computed, runtime.getComputedStyle, textContent, Boolean(svgContent))) return true;
+  if (!pseudoCandidateIsPaintable(source, pseudo, computed, textContent, Boolean(svgContent))) return true;
   const quoteSnapshot = quoteFlowSnapshotIfEligible(
     source,
     clone,

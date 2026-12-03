@@ -39,6 +39,7 @@ export const MAX_HR_SVG_TILES = 32;
 
 const MOBILE_ARTICLE_WIDTH_PX = 288;
 const DESKTOP_FALLBACK_WIDTH_PX = 655;
+const TILE_DIMENSION_EPSILON_PX = 1e-9;
 
 const STRIPPED_HR_DECLARATION_PROPERTIES: ReadonlySet<string> = new Set([
 	"background",
@@ -401,21 +402,25 @@ export function captureWechatHrSvgBackground(
 	const x = backgroundPositionAxis(position.x, "x");
 	const y = backgroundPositionAxis(position.y, "y");
 	const flexAlignments = ["start", "center", "end"];
-	const singleSpacedColumn = "space" === repeatX && containerWidth < 2 * tile.slotWidth;
-	const exactSingleColumn = tile.slotWidth <= containerWidth &&
-		tile.graphicWidth === tile.slotWidth && !position.xOffset && flexAlignments.includes(x);
+	const spacedColumnCount = "space" === repeatX
+		? Math.max(1, Math.floor((containerWidth + TILE_DIMENSION_EPSILON_PX) / tile.slotWidth))
+		: 0;
+	const singleSpacedColumn = 1 === spacedColumnCount;
+	const exactSingleColumn = tile.slotWidth - containerWidth <= TILE_DIMENSION_EPSILON_PX &&
+		Math.abs(tile.graphicWidth - tile.slotWidth) <= TILE_DIMENSION_EPSILON_PX &&
+		!position.xOffset && flexAlignments.includes(x);
 	if (singleSpacedColumn && !exactSingleColumn) return null;
 	// With space, fewer than two fitting tiles use a single positioned image.
 	// Only admit it when collapsing the SVG viewport to its graphic size
 	// cannot discard alignment space within that viewport.
-	const fullHeightTile = tile.slotHeight === containerHeight;
+	const fullHeightTile = Math.abs(tile.slotHeight - containerHeight) <= TILE_DIMENSION_EPSILON_PX;
 	if ("space" === repeatY && !fullHeightTile) {
 		if (
-			containerHeight >= 2 * tile.slotHeight ||
+			containerHeight + TILE_DIMENSION_EPSILON_PX >= 2 * tile.slotHeight ||
 			("no-repeat" !== repeatX && !singleSpacedColumn) ||
 			tile.slotHeight > containerHeight ||
 			!exactSingleColumn ||
-			tile.graphicHeight !== tile.slotHeight ||
+			Math.abs(tile.graphicHeight - tile.slotHeight) > TILE_DIMENSION_EPSILON_PX ||
 			position.yOffset ||
 			!flexAlignments.includes(y)
 		) {
@@ -462,14 +467,13 @@ export function captureWechatHrSvgBackground(
 		tileCount = 1;
 		justifyContent = positionalJustify;
 	} else if ("space" === repeatX) {
-		const desired = Math.max(1, Math.floor(containerWidth / tile.slotWidth));
 		const minTileStep =
 			tile.graphicWidth + Math.min(4, tile.graphicWidth * 0.125);
 		const mobileMax = Math.max(
 			1,
 			Math.floor(estimatedMobileWidth / Math.max(1, minTileStep)),
 		);
-		tileCount = Math.min(MAX_HR_SVG_TILES, desired, mobileMax);
+		tileCount = Math.min(MAX_HR_SVG_TILES, spacedColumnCount, mobileMax);
 		justifyContent = tileCount > 1 ? "space-between" : "center";
 	} else if (isSpacedTile || "round" === repeatX) {
 		const rawCount =

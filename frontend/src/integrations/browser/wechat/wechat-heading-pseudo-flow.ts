@@ -169,7 +169,7 @@ export function cssBoxShadowPaintIsVisible(value: string, fallbackColor = ''): b
     const spread = lengths[3] ?? 0;
     if (blur < 0) return false;
     if (0 === offsetX && 0 === offsetY && 0 === blur) {
-      if (0 === spread || (!sawInset && spread < 0)) return false;
+      if (spread <= 0) return false;
     }
     const resolvedColor =
       null === colorToken || 'currentcolor' === colorToken.toLowerCase() ? fallbackColor.trim() : colorToken;

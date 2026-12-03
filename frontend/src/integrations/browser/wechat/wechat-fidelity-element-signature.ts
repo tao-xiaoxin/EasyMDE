@@ -178,8 +178,6 @@ export function preparedPseudoStyleAndMarginSignature(
 	const flatProjection = null !== emittedContent && isZeroAreaOutOfFlowEmptyPseudo(
 		exported,
 		emittedContent,
-		false,
-		() => runtime.getComputedStyle(element),
 	) ? ";zero-area" : "";
 	const semanticPseudoWidth =
 		!root && marginEligible

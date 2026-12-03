@@ -184,23 +184,20 @@ export function pseudoTransformCollapsesArea(transformValue: string, hasFlatProj
 /**
  * Out-of-flow (`position: absolute` or `fixed`) empty/whitespace-only pseudos
  * whose transform collapses their painted area to zero occupy zero layout
- * space and paint zero visible pixels in Preview, but become phantom
- * normal-flow blocks when WeChat strips positioning at Save+Refresh.
+ * space and would become phantom normal-flow blocks when WeChat strips
+ * positioning at Save+Refresh.
  */
 export function isZeroAreaOutOfFlowEmptyPseudo(
   computed: CSSStyleDeclaration,
   textContent: string,
-  hasSvgContent = false,
-  getHostComputed?: () => CSSStyleDeclaration
+  hasSvgContent = false
 ): boolean {
   if (hasSvgContent || '' !== textContent.trim()) return false;
   const position = computed.getPropertyValue('position').trim().toLowerCase();
   if ('absolute' !== position && 'fixed' !== position) return false;
   return pseudoTransformCollapsesArea(computed.getPropertyValue('transform'), () => {
-    if ('none' !== computed.getPropertyValue('rotate')) return false;
-    const host = getHostComputed?.();
-    return host?.getPropertyValue('transform-style') === 'flat' &&
-      host.getPropertyValue('perspective') === 'none' &&
-      host.getPropertyValue('display') !== 'contents';
+    // The pasted host is flat because its transform-style and perspective are not exported.
+    const rotate = computed.getPropertyValue('rotate').trim().toLowerCase();
+    return !rotate || 'none' === rotate;
   });
 }

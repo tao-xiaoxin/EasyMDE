@@ -131,12 +131,15 @@ export type SafeStaticHrSvg = Readonly<{
 	children: readonly SafeStaticHrSvgNode[];
 }>;
 
+type StrokeLinecap = "butt" | "round" | "square";
+
 type InheritedPaint = Readonly<{
 	fill: string;
 	fillOpacity: number;
 	stroke: string;
 	strokeOpacity: number;
 	strokeWidth: number;
+	strokeLinecap: StrokeLinecap;
 	opacity: number;
 }>;
 
@@ -491,6 +494,7 @@ function validateCommonPaintAttribute(
 		stroke: string;
 		strokeOpacity: number;
 		strokeWidth: number;
+		strokeLinecap: StrokeLinecap;
 		opacity: number;
 	},
 ): string | null {
@@ -544,10 +548,18 @@ function validateCommonPaintAttribute(
 			return ["nonzero", "evenodd"].includes(trimmed.toLowerCase())
 				? trimmed.toLowerCase()
 				: null;
-		case "stroke-linecap":
-			return ["butt", "round", "square"].includes(trimmed.toLowerCase())
-				? trimmed.toLowerCase()
-				: null;
+		case "stroke-linecap": {
+			const normalized = trimmed.toLowerCase();
+			if (
+				"butt" === normalized ||
+				"round" === normalized ||
+				"square" === normalized
+			) {
+				paint.strokeLinecap = normalized;
+				return normalized;
+			}
+			return null;
+		}
 		case "stroke-linejoin":
 			return ["arcs", "bevel", "miter", "miter-clip", "round"].includes(
 				trimmed.toLowerCase(),
@@ -817,6 +829,8 @@ export function parseSafeStaticHrSvg(
 				paint.strokeOpacity > 0 &&
 				paint.strokeWidth > 0 &&
 				colorHasVisiblePaint(paint.stroke);
+			const hasZeroLengthStrokeCap =
+				"round" === paint.strokeLinecap || "square" === paint.strokeLinecap;
 			if ("path" === tag && pathValidation) {
 				if (
 					(canFill && pathValidation.hasFillableArea) ||
@@ -825,13 +839,17 @@ export function parseSafeStaticHrSvg(
 					hasVisiblePaint = true;
 				}
 			} else if ("line" === tag) {
-				if (canStroke && (lineX1 !== lineX2 || lineY1 !== lineY2)) {
+				if (
+					canStroke &&
+					(lineX1 !== lineX2 || lineY1 !== lineY2 || hasZeroLengthStrokeCap)
+				) {
 					hasVisiblePaint = true;
 				}
 			} else if (("polygon" === tag || "polyline" === tag) && pointsValidation) {
 				if (
 					(canFill && pointsValidation.hasFillableArea) ||
-					(canStroke && pointsValidation.hasStrokeSegment)
+					(canStroke &&
+						(pointsValidation.hasStrokeSegment || hasZeroLengthStrokeCap))
 				) {
 					hasVisiblePaint = true;
 				}
@@ -876,6 +894,7 @@ export function parseSafeStaticHrSvg(
 			stroke: "none",
 			strokeOpacity: 1,
 			strokeWidth: 1,
+			strokeLinecap: "butt",
 			opacity: 1,
 		},
 		true,

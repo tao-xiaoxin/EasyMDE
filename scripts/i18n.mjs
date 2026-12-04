@@ -290,10 +290,10 @@ function stripJsCommentsPreserveStrings(source) {
 	return output;
 }
 
-function hasRuntimeWordPressI18nImport(source) {
+export function hasRuntimeWordPressI18nImport(source) {
 	const stripped = stripJsCommentsPreserveStrings(source);
 	const importPattern =
-		/\bimport\s+([\s\S]*?)\s+from\s+["']@wordpress\/i18n["']|\bimport\s*\(\s*["']@wordpress\/i18n["']\s*\)|\brequire\s*\(\s*["']@wordpress\/i18n["']\s*\)/g;
+		/\bimport\s+([^;"']*?)\s+from\s+["']@wordpress\/i18n["']|\bimport\s+["']@wordpress\/i18n["']|\bimport\s*\(\s*["']@wordpress\/i18n["']\s*\)|\brequire\s*\(\s*["']@wordpress\/i18n["']\s*\)/g;
 
 	for (const match of stripped.matchAll(importPattern)) {
 		const clause = match[1];

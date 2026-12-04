@@ -21,6 +21,7 @@ import {
 	compileMo,
 	discoverJsI18nImporters,
 	extractPrintfPlaceholders,
+	findPoActiveEntriesAfterObsoleteBlock,
 	findPoPlaceholderMismatches,
 	hasRuntimeWordPressI18nImport,
 	makePot,
@@ -1560,6 +1561,102 @@ msgstr "已选"
 		assert.throws(
 			() => checkI18n({ root }),
 			/printf placeholder mismatches[\s\S]*Selected: %s/,
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("i18n check rejects active PO msgid entries placed after an obsolete #~ block", () => {
+	const cleanPo = [
+		'msgid ""',
+		'msgstr ""',
+		'"Language: zh_CN\\n"',
+		"",
+		'msgid "Active message"',
+		'msgstr "活跃消息"',
+		"",
+		'#~ msgid "Retired message"',
+		'#~ msgstr "已移除消息"',
+		"",
+	].join("\n");
+	assert.deepEqual(findPoActiveEntriesAfterObsoleteBlock(cleanPo), []);
+
+	const misorderedPo = [
+		'msgid ""',
+		'msgstr ""',
+		'"Language: zh_CN\\n"',
+		"",
+		'#~ msgid "Retired message"',
+		'#~ msgstr "已移除消息"',
+		"",
+		'msgid "Appended after obsolete"',
+		'msgstr "追加在废弃块之后"',
+		"",
+		'msgid ""',
+		'"Multiline "',
+		'"appended entry"',
+		'msgstr ""',
+		'"多行追加条目"',
+		"",
+	].join("\n");
+	assert.deepEqual(findPoActiveEntriesAfterObsoleteBlock(misorderedPo), [
+		{
+			firstObsoleteLine: 5,
+			line: 8,
+			msgid: "Appended after obsolete",
+		},
+		{
+			firstObsoleteLine: 5,
+			line: 11,
+			msgid: "Multiline appended entry",
+		},
+	]);
+
+	// End-to-end checkI18n rejects a valid-msgfmt PO when an active msgid appears after #~.
+	const root = makeTempRoot();
+	try {
+		writeText(
+			root,
+			"easymde.php",
+			`<?php
+/**
+ * Plugin Name: EasyMDE
+ * Version: 0.1.9
+ */
+__('Active after obsolete', 'easymde');
+`,
+		);
+		mkdirSync(join(root, "languages"), { recursive: true });
+		makePot({ root });
+		writeText(
+			root,
+			"languages/easymde-zh_CN.po",
+			`msgid ""
+msgstr ""
+"Project-Id-Version: EasyMDE 0.1.9\\n"
+"PO-Revision-Date: 2026-07-26 00:00+0000\\n"
+"Language: zh_CN\\n"
+"MIME-Version: 1.0\\n"
+"Content-Type: text/plain; charset=UTF-8\\n"
+"Content-Transfer-Encoding: 8bit\\n"
+"Plural-Forms: nplurals=1; plural=0;\\n"
+"X-Domain: easymde\\n"
+
+#~ msgid "Retired label"
+#~ msgstr "已废弃标签"
+
+#: easymde.php:6
+msgid "Active after obsolete"
+msgstr "废弃块之后的活跃条目"
+`,
+		);
+		compileMo({ root });
+		compileJsCatalog({ root });
+
+		assert.throws(
+			() => checkI18n({ root }),
+			/active msgid entry\/entries after the obsolete #~ block[\s\S]*Active after obsolete/,
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });

@@ -682,6 +682,31 @@ test("production frontend modules never import runtime values from react or reac
 	);
 });
 
+test("production frontend modules never import @wordpress/i18n outside frontend/src/integrations/wordpress/i18n/", () => {
+	const violations = [];
+	const allowedPrefix = "frontend/src/integrations/wordpress/i18n/";
+
+	for (const filePath of productionFiles) {
+		const relPath = toPosixRepoPath(filePath);
+		if (relPath.startsWith(allowedPrefix)) continue;
+		const source = readFileSync(filePath, "utf8");
+		for (const { raw, specifier } of extractAllImportSpecifiers(source)) {
+			if (
+				specifier === "@wordpress/i18n" ||
+				specifier.startsWith("@wordpress/i18n/")
+			) {
+				violations.push(`${relPath}: ${raw}`);
+			}
+		}
+	}
+
+	assert.deepEqual(
+		violations,
+		[],
+		`Direct @wordpress/i18n imports outside ${allowedPrefix} (consume strings from PHP bootstrap contracts):\n${violations.join("\n")}`,
+	);
+});
+
 test("production frontend modules never reference theme CSS assets, legacy globals, debug logging, or test fixtures", () => {
 	const violations = [];
 
@@ -878,6 +903,22 @@ test("guardrail parsers catch runtime react imports and locale-less Intl calls w
 			.filter((entry) => !entry.isTypeOnly)
 			.map((entry) => entry.specifier),
 		["react", "react", "react-dom", "react", "react-dom"],
+	);
+
+	const wpI18nImports = extractAllImportSpecifiers(`
+		import { __ } from "@wordpress/i18n";
+		import type { I18n } from "@wordpress/i18n";
+		const dyn = await import("@wordpress/i18n");
+		const sub = require("@wordpress/i18n/build-types");
+	`);
+	assert.deepEqual(
+		wpI18nImports.map((entry) => entry.specifier),
+		[
+			"@wordpress/i18n",
+			"@wordpress/i18n",
+			"@wordpress/i18n",
+			"@wordpress/i18n/build-types",
+		],
 	);
 
 	const badIntl = findLocaleLessIntlCalls(`

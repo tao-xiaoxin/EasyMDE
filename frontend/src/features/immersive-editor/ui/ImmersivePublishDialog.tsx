@@ -239,54 +239,6 @@ function CategoryTree({
   );
 }
 
-function PublishHeaderDecoration() {
-  return (
-    <span className="easymde-publish-header-decoration">
-      <svg className="easymde-publish-header-hills" viewBox="0 0 1120 82" fill="none" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id="easymde-header-hill-back" x1="410" y1="0" x2="1120" y2="0" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#edf2fb" stopOpacity="0" />
-            <stop offset="24%" stopColor="#edf2fb" stopOpacity="0.42" />
-            <stop offset="100%" stopColor="#edf2fb" stopOpacity="0.66" />
-          </linearGradient>
-          <linearGradient id="easymde-header-hill-mid" x1="460" y1="0" x2="1120" y2="0" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#e3eaf7" stopOpacity="0" />
-            <stop offset="28%" stopColor="#e3eaf7" stopOpacity="0.38" />
-            <stop offset="100%" stopColor="#dce5f5" stopOpacity="0.62" />
-          </linearGradient>
-          <linearGradient id="easymde-header-hill-front" x1="500" y1="0" x2="1120" y2="0" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#d5e0f2" stopOpacity="0" />
-            <stop offset="30%" stopColor="#d5e0f2" stopOpacity="0.32" />
-            <stop offset="100%" stopColor="#cbd9ee" stopOpacity="0.58" />
-          </linearGradient>
-        </defs>
-        <path d="M390 82 C474 80 520 59 592 45 C665 31 718 53 778 55 C849 58 902 30 974 27 C1036 24 1081 38 1120 48 L1120 82Z" fill="url(#easymde-header-hill-back)" />
-        <path d="M430 82 C515 81 573 66 650 58 C728 50 793 54 854 61 C918 68 965 45 1022 44 C1065 43 1096 51 1120 57 L1120 82Z" fill="url(#easymde-header-hill-mid)" />
-        <path d="M470 82 C578 82 651 75 733 70 C817 65 882 67 940 72 C1005 77 1060 72 1120 68 L1120 82Z" fill="url(#easymde-header-hill-front)" />
-      </svg>
-      <svg className="easymde-publish-header-sparkle is-large" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 0C12 6.5 13 9.5 15 11.5C17.5 13.5 20 14 24 14C20 14 17.5 14.5 15 16.5C13 18.5 12 21.5 12 28C12 21.5 11 18.5 9 16.5C6.5 14.5 4 14 0 14C4 14 6.5 13.5 9 11.5C11 9.5 12 6.5 12 0Z" />
-      </svg>
-      <svg className="easymde-publish-header-sparkle is-small" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 0C12 6.5 13 9.5 15 11.5C17.5 13.5 20 14 24 14C20 14 17.5 14.5 15 16.5C13 18.5 12 21.5 12 28C12 21.5 11 18.5 9 16.5C6.5 14.5 4 14 0 14C4 14 6.5 13.5 9 11.5C11 9.5 12 6.5 12 0Z" />
-      </svg>
-    </span>
-  );
-}
-
-function PublishButtonSparkles() {
-  return (
-    <span className="easymde-publish-button-sparkles" aria-hidden="true">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 1.5c0 6.351 4.65 11.5 11.5 11.5-6.85 0-11.5 5.149-11.5 11.5 0-6.351-4.65-11.5-11.5-11.5C7.35 13 12 7.851 12 1.5z" />
-      </svg>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 1.5c0 6.351 4.65 11.5 11.5 11.5-6.85 0-11.5 5.149-11.5 11.5 0-6.351-4.65-11.5-11.5-11.5C7.35 13 12 7.851 12 1.5z" />
-      </svg>
-    </span>
-  );
-}
-
 export function ImmersivePublishDialog({
   defaults,
   environment,
@@ -392,7 +344,6 @@ export function ImmersivePublishDialog({
         }}
       >
         <header className="easymde-publish-dialog-header">
-          <PublishHeaderDecoration />
           <button
             ref={closeRef}
             type="button"
@@ -402,15 +353,8 @@ export function ImmersivePublishDialog({
             disabled={submitting}
             onClick={onClose}
           ><X size={14} strokeWidth={2.2} /></button>
-          <div className="easymde-publish-heading-icon">
-            <SquarePen size={20} strokeWidth={2} />
-            <svg
-              className="easymde-publish-heading-sparkle"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path d="M12 1.5c0 6.351 4.65 11.5 11.5 11.5-6.85 0-11.5 5.149-11.5 11.5 0-6.351-4.65-11.5-11.5-11.5C7.35 13 12 7.851 12 1.5z" />
-            </svg>
+          <div className="easymde-publish-heading-icon" aria-hidden="true">
+            <SquarePen size={18} strokeWidth={2} />
           </div>
           <div>
             <div className="easymde-publish-title-row">
@@ -567,7 +511,6 @@ export function ImmersivePublishDialog({
             <button type="button" disabled={submitting} onClick={onClose}>{strings.cancel}</button>
             <button type="button" className="is-primary" disabled={submitting || mediaPending} onClick={submit}>
               {submitLabel}
-              <PublishButtonSparkles />
             </button>
           </div>
         </footer>

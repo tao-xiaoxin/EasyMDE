@@ -1,7 +1,6 @@
 import { createElement } from '@wordpress/element';
 import {
   Check,
-  ChevronDown,
   Columns2,
   Eye,
   PenLine
@@ -36,8 +35,8 @@ function PublishArticleIcon() {
       />
       <path
         d="M9 12.6V8.35M7.25 10.1L9 8.35L10.75 10.1"
-        stroke="#8DD7FF"
-        strokeWidth="1.55"
+        stroke="currentColor"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -73,16 +72,11 @@ export function ImmersiveHeader({
   return (
     <header className="easymde-immersive-header">
       <div className="easymde-immersive-brand">
-        <span className="easymde-traffic-lights" aria-hidden="true">
-          <span className="easymde-traffic-light is-red" />
-          <span className="easymde-traffic-light is-yellow" />
-          <span className="easymde-traffic-light is-green" />
-        </span>
         <span className="easymde-immersive-brand-mark">
-          <PenLine size={15} strokeWidth={2.5} aria-hidden="true" />
+          <PenLine size={15} strokeWidth={2.2} aria-hidden="true" />
           <span className="easymde-immersive-brand-name">EasyMDE</span>
         </span>
-        <span className="easymde-immersive-brand-divider" aria-hidden="true">|</span>
+        <span className="easymde-immersive-brand-divider" aria-hidden="true" />
       </div>
       <div className="easymde-immersive-title-wrap">
         <div className="easymde-immersive-title-field">
@@ -99,7 +93,6 @@ export function ImmersiveHeader({
               placeholder={`${strings.title}…`}
             />
           </div>
-          <ChevronDown size={14} strokeWidth={2} />
         </div>
       </div>
       <span className="easymde-immersive-header-spacer is-title-gap" aria-hidden="true" />
@@ -150,7 +143,6 @@ export function ImmersiveHeader({
           aria-label={publishLabel}
           title={publishLabel}
         >
-          <span className="easymde-immersive-publish-shine" aria-hidden="true" />
           <span className="easymde-immersive-publish-icon"><PublishArticleIcon /></span>
           <span>{publishLabel}</span>
         </button>

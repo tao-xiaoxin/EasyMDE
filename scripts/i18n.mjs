@@ -290,8 +290,69 @@ function stripJsCommentsPreserveStrings(source) {
 	return output;
 }
 
+function stripJsCommentsAndNonI18nStrings(source) {
+	let output = "";
+	let index = 0;
+
+	while (index < source.length) {
+		const ch = source[index];
+		const next = source[index + 1];
+
+		if ("/" === ch && "/" === next) {
+			index += 2;
+			while (index < source.length && "\n" !== source[index]) {
+				index += 1;
+			}
+			continue;
+		}
+		if ("/" === ch && "*" === next) {
+			index += 2;
+			while (
+				index < source.length &&
+				!("*" === source[index] && "/" === source[index + 1])
+			) {
+				if ("\n" === source[index]) {
+					output += "\n";
+				}
+				index += 1;
+			}
+			index += 2;
+			output += " ";
+			continue;
+		}
+		if ("'" === ch || '"' === ch || "`" === ch) {
+			const quote = ch;
+			const start = index;
+			index += 1;
+			while (index < source.length) {
+				const current = source[index];
+				if ("\\" === current && index + 1 < source.length) {
+					index += 2;
+					continue;
+				}
+				index += 1;
+				if (current === quote) {
+					break;
+				}
+			}
+			const literal = source.slice(start, index);
+			const inner = literal.slice(1, -1);
+			if ("@wordpress/i18n" === inner && ("'" === quote || '"' === quote)) {
+				output += literal;
+			} else {
+				output += `${quote}${quote}`;
+			}
+			continue;
+		}
+		output += ch;
+		index += 1;
+	}
+
+	return output;
+}
+
 export function hasRuntimeWordPressI18nImport(source) {
-	const stripped = stripJsCommentsPreserveStrings(source);
+	const stripped = stripJsCommentsAndNonI18nStrings(source);
 	const importPattern =
 		/\bimport\s+([^;"']*?)\s+from\s+["']@wordpress\/i18n["']|\bimport\s+["']@wordpress\/i18n["']|\bimport\s*\(\s*["']@wordpress\/i18n["']\s*\)|\brequire\s*\(\s*["']@wordpress\/i18n["']\s*\)/g;
 
@@ -637,7 +698,9 @@ export function validateJsI18nCalls(source, filePath = "source.ts") {
 			const identifier = source.slice(start, index);
 			const prevBeforeIdentifier = previousToken;
 			previousToken = identifier;
-			const signature = jsGettextSignatures[identifier];
+			const signature = Object.hasOwn(jsGettextSignatures, identifier)
+				? jsGettextSignatures[identifier]
+				: undefined;
 			if (!signature) {
 				continue;
 			}

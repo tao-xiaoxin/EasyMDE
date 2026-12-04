@@ -2302,5 +2302,78 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 				continuousTile: false,
 			});
 		}
+
+		// 5. R14-R1-P1: When desktop multi-tile `space` collapses to 1 tile on
+		// mobile (width:50% -> 144px, 110px tile), non-exact positions (e.g.
+		// `right 17px center`, `left 10px center`, `35% center`) must fail closed
+		// instead of defaulting `positionalJustify` to `flex-start`.
+		for (const unmappedPos of [
+			"right 17px center",
+			"left 10px center",
+			"35% center",
+		] as const) {
+			const offsetSpaceDecl = declaration({
+				display: "block",
+				"box-sizing": "border-box",
+				width: "50%",
+				"max-width": "none",
+				height: "18px",
+				"background-size": "110px 18px",
+				"background-repeat": "space no-repeat",
+				"background-position": unmappedPos,
+			});
+			expect(
+				planWechatHrSvgLayout({
+					computed: offsetSpaceDecl,
+					semanticComputed: offsetSpaceDecl,
+					svg: svg110,
+					hrRectWidth: 300,
+					hrRectHeight: 18,
+					previewRectWidth: 600,
+				}),
+			).toBeNull();
+		}
+
+		// 6. R14-R1-P2: Mobile multi-tile count respects `tile.slotWidth` (not only
+		// `tile.graphicWidth`). When a padded 110x18 slot containing an 18x18 SVG
+		// fits 2 slots on desktop (300px) but only 1 full slot on mobile (144px),
+		// `space`, `repeat-x`, and `round` must fail closed instead of emitting 2
+		// SVGs or losing intra-slot positioning.
+		const svg18 = {
+			viewBox: [0, 0, 18, 18] as const,
+			intrinsicWidth: 18,
+			intrinsicHeight: 18,
+			preserveAspectRatio: null,
+			rootAttributes: [] as const,
+			children: [] as const,
+		};
+		for (const repeat of [
+			"space no-repeat",
+			"repeat-x",
+			"round no-repeat",
+		] as const) {
+			for (const bgPos of ["right center", "center"] as const) {
+				const paddedSlotDecl = declaration({
+					display: "block",
+					"box-sizing": "border-box",
+					width: "50%",
+					"max-width": "none",
+					height: "18px",
+					"background-size": "110px 18px",
+					"background-repeat": repeat,
+					"background-position": bgPos,
+				});
+				expect(
+					planWechatHrSvgLayout({
+						computed: paddedSlotDecl,
+						semanticComputed: paddedSlotDecl,
+						svg: svg18,
+						hrRectWidth: 300,
+						hrRectHeight: 18,
+						previewRectWidth: 600,
+					}),
+				).toBeNull();
+			}
+		}
 	});
 });

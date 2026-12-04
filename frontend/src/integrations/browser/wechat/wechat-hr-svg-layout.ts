@@ -408,7 +408,6 @@ export function resolveHorizontalTilePlan(
 		spacedColumnCount: number;
 		singleTileOnX: boolean;
 		exactSingleColumn: boolean;
-		canProjectRoundMultiTile: boolean;
 		positionalJustify: HrFlexJustify;
 	}>,
 ): HrHorizontalTilePlan | null {
@@ -420,9 +419,10 @@ export function resolveHorizontalTilePlan(
 		spacedColumnCount,
 		singleTileOnX,
 		exactSingleColumn,
-		canProjectRoundMultiTile,
 		positionalJustify,
 	} = params;
+
+	if ("round" === repeatX) return null;
 
 	const mobileWidth = getMobileContentWidth();
 	if (
@@ -464,18 +464,9 @@ export function resolveHorizontalTilePlan(
 
 	const slotGap = Math.max(0, tile.slotWidth - tile.graphicWidth);
 	const isSpacedTile = slotGap > tile.graphicWidth * 0.05;
-	if (isSpacedTile || "round" === repeatX) {
-		const rawCount =
-			"round" === repeatX
-				? Math.round(containerWidth / tile.slotWidth)
-				: Math.floor(containerWidth / tile.slotWidth);
-		const desired = Math.max(1, rawCount);
-		const mobileSlotCap =
-			"round" === repeatX
-				? Math.max(1, Math.round(mobileWidth / tile.slotWidth))
-				: mobileSlotCount <= 1
-					? 1
-					: MAX_HR_SVG_TILES;
+	if (isSpacedTile) {
+		const desired = Math.max(1, Math.floor(containerWidth / tile.slotWidth));
+		const mobileSlotCap = mobileSlotCount <= 1 ? 1 : MAX_HR_SVG_TILES;
 		const tileCount = Math.min(
 			MAX_HR_SVG_TILES,
 			desired,
@@ -484,19 +475,9 @@ export function resolveHorizontalTilePlan(
 		);
 		if (tileCount <= 0) return null;
 		if (1 === tileCount && !exactSingleColumn) return null;
-		if (
-			"round" === repeatX &&
-			tileCount > 1 &&
-			(!canProjectRoundMultiTile ||
-				tile.graphicWidth >
-					mobileWidth / mobileSlotCap + TILE_DIMENSION_EPSILON_PX ||
-				tile.graphicWidth > containerWidth / desired + TILE_DIMENSION_EPSILON_PX)
-		) {
-			return null;
-		}
 		return {
 			tileCount,
-			justifyContent: "space-around",
+			justifyContent: tileCount > 1 ? "space-around" : positionalJustify,
 			continuousTile: false,
 		};
 	}
@@ -561,6 +542,7 @@ export function planWechatHrSvgLayout(
 	const repeat = parseBackgroundRepeat(computed);
 	if (!repeat) return null;
 	const [repeatX, repeatY] = repeat;
+	if ("round" === repeatX || "round" === repeatY) return null;
 
 	let mobileContainingBlockCache: number | null | undefined;
 	const getMobileContainingBlockWidth = (): number | null => {
@@ -731,17 +713,6 @@ export function planWechatHrSvgLayout(
 		return null;
 	}
 
-	const canProjectRoundMultiTile =
-		!position.xOffset &&
-		("start" === positionX ||
-			"end" === positionX ||
-			0 === finitePixelValue(positionX)) &&
-		(!horizontalPadding ||
-			null === svg.preserveAspectRatio ||
-			svg.preserveAspectRatio.startsWith("xMid")) &&
-		(!verticalPadding ||
-			null === svg.preserveAspectRatio ||
-			svg.preserveAspectRatio.includes("YMid"));
 	const alignItems =
 		verticalSingleTileAlign ?? mapPositionAxisToFlex(position.y, "y", "center");
 	const positionalJustify =
@@ -755,7 +726,6 @@ export function planWechatHrSvgLayout(
 		spacedColumnCount,
 		singleTileOnX,
 		exactSingleColumn,
-		canProjectRoundMultiTile,
 		positionalJustify,
 	});
 	if (!horizontalPlan) return null;

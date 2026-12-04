@@ -2378,84 +2378,33 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 			}
 		}
 
-		// 7. R15-R1-P2 & R16-R1-P2: CSS `round` scales slots to fit an integer
-		// count (`Math.max(1, Math.round(mobileWidth / slotWidth))`), and multi-tile
-		// `space-around` only preserves native `round` when the repeat origin has
-		// zero phase shift (`left` / `right` / `0px`, no offset), intra-slot SVG
-		// alignment is centered (`xMid`/`YMid` or default), and the scaled slot
-		// does not compress the graphic itself.
-		for (const bgPos of ["left center", "right center"] as const) {
-			for (const preserveAspectRatio of [null, "xMidYMid meet"] as const) {
-				const roundTwoSlotDecl = declaration({
-					display: "block",
-					"box-sizing": "border-box",
-					width: "50%",
-					"max-width": "none",
-					height: "18px",
-					"background-size": "80px 18px",
-					"background-repeat": "round no-repeat",
-					"background-position": bgPos,
-				});
-				expect(
-					planWechatHrSvgLayout({
-						computed: roundTwoSlotDecl,
-						semanticComputed: roundTwoSlotDecl,
-						svg: { ...svg18, preserveAspectRatio },
-						hrRectWidth: 160,
-						hrRectHeight: 18,
-						previewRectWidth: 320,
-					}),
-				).toMatchObject({
-					tileCount: 2,
-					justifyContent: "space-around",
-					continuousTile: false,
-				});
-			}
-		}
-
-		for (const shiftedPos of [
-			"right 17px center",
-			"center center",
-			"25% center",
+		// 7. Horizontal `background-repeat: round` fails closed symmetrically with
+		// vertical `round` because CSS `round` dynamically rescales tile slots and
+		// counts per container width, which fixed-size inline SVGs cannot preserve.
+		for (const [bgPos, bgSize, preserveAspectRatio] of [
+			["left center", "80px 18px", null],
+			["right center", "80px 18px", "xMidYMid meet"],
+			["center center", "80px 18px", null],
+			["left center", "80px 18px", "none"],
+			["left center", "80px 18px", "xMidYMid slice"],
+			["left center", "80px 18px", "xMinYMid meet"],
+			["left center", "60px auto", null],
 		] as const) {
-			const shiftedRoundDecl = declaration({
+			const roundDecl = declaration({
 				display: "block",
 				"box-sizing": "border-box",
 				width: "50%",
 				"max-width": "none",
 				height: "18px",
-				"background-size": "80px 18px",
+				"background-size": bgSize,
 				"background-repeat": "round no-repeat",
-				"background-position": shiftedPos,
+				"background-position": bgPos,
 			});
 			expect(
 				planWechatHrSvgLayout({
-					computed: shiftedRoundDecl,
-					semanticComputed: shiftedRoundDecl,
-					svg: svg18,
-					hrRectWidth: 160,
-					hrRectHeight: 18,
-					previewRectWidth: 320,
-				}),
-			).toBeNull();
-		}
-
-		for (const nonCenteredPar of ["xMinYMid meet", "xMaxYMid meet"] as const) {
-			const roundLeftDecl = declaration({
-				display: "block",
-				"box-sizing": "border-box",
-				width: "50%",
-				"max-width": "none",
-				height: "18px",
-				"background-size": "80px 18px",
-				"background-repeat": "round no-repeat",
-				"background-position": "left center",
-			});
-			expect(
-				planWechatHrSvgLayout({
-					computed: roundLeftDecl,
-					semanticComputed: roundLeftDecl,
-					svg: { ...svg18, preserveAspectRatio: nonCenteredPar },
+					computed: roundDecl,
+					semanticComputed: roundDecl,
+					svg: { ...svg18, preserveAspectRatio },
 					hrRectWidth: 160,
 					hrRectHeight: 18,
 					previewRectWidth: 320,

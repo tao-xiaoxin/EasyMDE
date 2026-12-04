@@ -2028,6 +2028,7 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 			wrapper.appendChild(hr);
 			preview.appendChild(wrapper);
 			document.body.appendChild(preview);
+			mountedPreviews.push(preview);
 			Object.defineProperty(preview, "getBoundingClientRect", {
 				value: () => ({ width: 240, height: 100 }),
 			});
@@ -2192,6 +2193,7 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 			wrapper.appendChild(hr);
 			preview.appendChild(wrapper);
 			document.body.appendChild(preview);
+			mountedPreviews.push(preview);
 			Object.defineProperty(preview, "getBoundingClientRect", {
 				value: () => ({ width: 600, height: 100 }),
 			});
@@ -2376,33 +2378,89 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 			}
 		}
 
-		// 7. R15-R1-P2: CSS `round` scales slots to fit an integer count, so
-		// `round` uses `Math.max(1, Math.round(mobileWidth / slotWidth))` rather
-		// than fixed-slot `floor`: 144px / 80px rounds to 2 (72px slots) and keeps
-		// both SVGs, while 144px / 110px rounds to 1 and still fails closed above.
-		const roundTwoSlotDecl = declaration({
-			display: "block",
-			"box-sizing": "border-box",
-			width: "50%",
-			"max-width": "none",
-			height: "18px",
-			"background-size": "80px 18px",
-			"background-repeat": "round no-repeat",
-			"background-position": "left center",
-		});
-		expect(
-			planWechatHrSvgLayout({
-				computed: roundTwoSlotDecl,
-				semanticComputed: roundTwoSlotDecl,
-				svg: svg18,
-				hrRectWidth: 160,
-				hrRectHeight: 18,
-				previewRectWidth: 320,
-			}),
-		).toMatchObject({
-			tileCount: 2,
-			justifyContent: "space-around",
-			continuousTile: false,
-		});
+		// 7. R15-R1-P2 & R16-R1-P2: CSS `round` scales slots to fit an integer
+		// count (`Math.max(1, Math.round(mobileWidth / slotWidth))`), and multi-tile
+		// `space-around` only preserves native `round` when the repeat origin has
+		// zero phase shift (`left` / `right` / `0px`, no offset), intra-slot SVG
+		// alignment is centered (`xMid`/`YMid` or default), and the scaled slot
+		// does not compress the graphic itself.
+		for (const bgPos of ["left center", "right center"] as const) {
+			for (const preserveAspectRatio of [null, "xMidYMid meet"] as const) {
+				const roundTwoSlotDecl = declaration({
+					display: "block",
+					"box-sizing": "border-box",
+					width: "50%",
+					"max-width": "none",
+					height: "18px",
+					"background-size": "80px 18px",
+					"background-repeat": "round no-repeat",
+					"background-position": bgPos,
+				});
+				expect(
+					planWechatHrSvgLayout({
+						computed: roundTwoSlotDecl,
+						semanticComputed: roundTwoSlotDecl,
+						svg: { ...svg18, preserveAspectRatio },
+						hrRectWidth: 160,
+						hrRectHeight: 18,
+						previewRectWidth: 320,
+					}),
+				).toMatchObject({
+					tileCount: 2,
+					justifyContent: "space-around",
+					continuousTile: false,
+				});
+			}
+		}
+
+		for (const shiftedPos of [
+			"right 17px center",
+			"center center",
+			"25% center",
+		] as const) {
+			const shiftedRoundDecl = declaration({
+				display: "block",
+				"box-sizing": "border-box",
+				width: "50%",
+				"max-width": "none",
+				height: "18px",
+				"background-size": "80px 18px",
+				"background-repeat": "round no-repeat",
+				"background-position": shiftedPos,
+			});
+			expect(
+				planWechatHrSvgLayout({
+					computed: shiftedRoundDecl,
+					semanticComputed: shiftedRoundDecl,
+					svg: svg18,
+					hrRectWidth: 160,
+					hrRectHeight: 18,
+					previewRectWidth: 320,
+				}),
+			).toBeNull();
+		}
+
+		for (const nonCenteredPar of ["xMinYMid meet", "xMaxYMid meet"] as const) {
+			const roundLeftDecl = declaration({
+				display: "block",
+				"box-sizing": "border-box",
+				width: "50%",
+				"max-width": "none",
+				height: "18px",
+				"background-size": "80px 18px",
+				"background-repeat": "round no-repeat",
+				"background-position": "left center",
+			});
+			expect(
+				planWechatHrSvgLayout({
+					computed: roundLeftDecl,
+					semanticComputed: roundLeftDecl,
+					svg: { ...svg18, preserveAspectRatio: nonCenteredPar },
+					hrRectWidth: 160,
+					hrRectHeight: 18,
+					previewRectWidth: 320,
+				}),
+			).toBeNull();
+		}
 	});
 });

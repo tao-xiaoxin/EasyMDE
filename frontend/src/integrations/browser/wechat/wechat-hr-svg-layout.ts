@@ -407,6 +407,7 @@ export function resolveHorizontalTilePlan(
 		tile: HrTileGeometry;
 		spacedColumnCount: number;
 		singleTileOnX: boolean;
+		exactSingleColumn: boolean;
 		positionalJustify: HrFlexJustify;
 	}>,
 ): HrHorizontalTilePlan | null {
@@ -417,12 +418,14 @@ export function resolveHorizontalTilePlan(
 		tile,
 		spacedColumnCount,
 		singleTileOnX,
+		exactSingleColumn,
 		positionalJustify,
 	} = params;
 
 	const mobileWidth = getMobileContentWidth();
 	if (
 		null === mobileWidth ||
+		!Number.isFinite(mobileWidth) ||
 		mobileWidth <= 0 ||
 		tile.slotWidth > mobileWidth + TILE_DIMENSION_EPSILON_PX
 	) {
@@ -437,13 +440,19 @@ export function resolveHorizontalTilePlan(
 		};
 	}
 
+	const mobileSlotCount = Math.floor(
+		(mobileWidth + TILE_DIMENSION_EPSILON_PX) / tile.slotWidth,
+	);
+
 	if ("space" === repeatX) {
 		const tileCount = Math.min(
 			MAX_HR_SVG_TILES,
 			spacedColumnCount,
+			mobileSlotCount,
 			mobileTileCap(tile.graphicWidth, mobileWidth),
 		);
 		if (tileCount <= 0) return null;
+		if (1 === tileCount && !exactSingleColumn) return null;
 		return {
 			tileCount,
 			justifyContent: tileCount > 1 ? "space-between" : positionalJustify,
@@ -462,9 +471,11 @@ export function resolveHorizontalTilePlan(
 		const tileCount = Math.min(
 			MAX_HR_SVG_TILES,
 			desired,
+			mobileSlotCount <= 1 ? 1 : MAX_HR_SVG_TILES,
 			mobileTileCap(tile.graphicWidth, mobileWidth),
 		);
 		if (tileCount <= 0) return null;
+		if (1 === tileCount && !exactSingleColumn) return null;
 		return {
 			tileCount,
 			justifyContent: "space-around",
@@ -714,6 +725,7 @@ export function planWechatHrSvgLayout(
 		tile,
 		spacedColumnCount,
 		singleTileOnX,
+		exactSingleColumn,
 		positionalJustify,
 	});
 	if (!horizontalPlan) return null;

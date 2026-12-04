@@ -22,6 +22,7 @@ import {
 	discoverJsI18nImporters,
 	extractPrintfPlaceholders,
 	findPoPlaceholderMismatches,
+	hasRuntimeWordPressI18nImport,
 	makePot,
 	managedJsCatalogs,
 	normalizePotSourceReferences,
@@ -225,8 +226,8 @@ function jsFrontendStringKeys() {
 
 function findFileScopePhpGettextCalls(source, file = "source.php") {
 	const topLevelChunks = [];
+	let currentChunk = "";
 	let depth = 0;
-	let chunkStart = 0;
 	let index = 0;
 
 	while (index < source.length) {
@@ -255,7 +256,10 @@ function findFileScopePhpGettextCalls(source, file = "source.php") {
 			) {
 				index += 1;
 			}
-			index += 2;
+			index = Math.min(source.length, index + 2);
+			if (0 === depth) {
+				currentChunk += " ";
+			}
 			continue;
 		}
 		if ("<" === ch && "<" === next && "<" === source[index + 2]) {
@@ -271,11 +275,15 @@ function findFileScopePhpGettextCalls(source, file = "source.php") {
 				} else {
 					index = source.length;
 				}
+				if (0 === depth) {
+					currentChunk += " ";
+				}
 				continue;
 			}
 		}
 		if ("'" === ch || '"' === ch) {
 			const quote = ch;
+			const start = index;
 			index += 1;
 			while (index < source.length) {
 				if ("\\" === source[index]) {
@@ -288,11 +296,15 @@ function findFileScopePhpGettextCalls(source, file = "source.php") {
 					break;
 				}
 			}
+			if (0 === depth) {
+				currentChunk += source.slice(start, index);
+			}
 			continue;
 		}
 		if ("{" === ch) {
-			if (0 === depth) {
-				topLevelChunks.push(source.slice(chunkStart, index));
+			if (0 === depth && currentChunk.length > 0) {
+				topLevelChunks.push(currentChunk);
+				currentChunk = "";
 			}
 			depth += 1;
 			index += 1;
@@ -300,18 +312,18 @@ function findFileScopePhpGettextCalls(source, file = "source.php") {
 		}
 		if ("}" === ch) {
 			depth = Math.max(0, depth - 1);
-			if (0 === depth) {
-				chunkStart = index + 1;
-			}
 			index += 1;
 			continue;
 		}
 
+		if (0 === depth) {
+			currentChunk += ch;
+		}
 		index += 1;
 	}
 
-	if (0 === depth) {
-		topLevelChunks.push(source.slice(chunkStart));
+	if (currentChunk.length > 0) {
+		topLevelChunks.push(currentChunk);
 	}
 
 	const topLevel = topLevelChunks.join("\n");
@@ -863,6 +875,37 @@ test("PHP source files do not invoke gettext at file scope", () => {
 	]);
 });
 
+test("file-scope PHP gettext detector ignores top-level commented examples while catching real calls", () => {
+	const commentedOnly = [
+		"<?php",
+		"// Never call __('example', 'easymde') at file scope.",
+		"# Never call _e('hash example', 'easymde') at file scope.",
+		"/* Never call esc_html__('block example', 'easymde') at file scope. */",
+		"/**",
+		" * @example _x('docblock example', 'context', 'easymde')",
+		" */",
+		"class Example {",
+		"  public function ok() { return __('Inside method', 'easymde'); }",
+		"}",
+		"// Trailing comment __('after class', 'easymde')",
+	].join("\n");
+
+	assert.deepEqual(
+		findFileScopePhpGettextCalls(commentedOnly, "commented-only.php"),
+		[],
+	);
+
+	const commentedAndReal = [
+		commentedOnly,
+		"$early = __('Real file scope call', 'easymde');",
+	].join("\n");
+
+	assert.deepEqual(
+		findFileScopePhpGettextCalls(commentedAndReal, "commented-and-real.php"),
+		["commented-and-real.php: __('Real file scope call', 'easymde')"],
+	);
+});
+
 test("default toolbar labels do not trigger gettext during plugin construction", () => {
 	const mainFile = readFileSync(join(repoRoot, "easymde.php"), "utf8");
 	const toolbarDefaults = sourceSlice(
@@ -1291,6 +1334,52 @@ test("i18n validation rejects unmapped @wordpress/i18n importers under frontend/
 			() => validateJsI18nSources(root),
 			/Unmapped @wordpress\/i18n source file\(s\)[\s\S]*frontend\/src\/features\/example\/unmapped\.ts/,
 		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("hasRuntimeWordPressI18nImport does not misclassify multi-statement value import followed by import type", () => {
+	const typeOnlyAfterValueImport = [
+		'import { foo } from "./foo";',
+		'import type { I18n } from "@wordpress/i18n";',
+		"export type MaybeI18n = I18n | null;",
+	].join("\n");
+	assert.equal(hasRuntimeWordPressI18nImport(typeOnlyAfterValueImport), false);
+
+	const inlineTypeOnlyAfterValueImport = [
+		'import { foo } from "./foo"',
+		'import { type I18n } from "@wordpress/i18n"',
+	].join("\n");
+	assert.equal(
+		hasRuntimeWordPressI18nImport(inlineTypeOnlyAfterValueImport),
+		false,
+	);
+
+	const runtimeAfterValueImport = [
+		'import { foo } from "./foo";',
+		'import { __ } from "@wordpress/i18n";',
+	].join("\n");
+	assert.equal(hasRuntimeWordPressI18nImport(runtimeAfterValueImport), true);
+
+	const mixedSpecifiersAfterValueImport = [
+		'import { foo } from "./foo";',
+		'import { type I18n, __ } from "@wordpress/i18n";',
+	].join("\n");
+	assert.equal(
+		hasRuntimeWordPressI18nImport(mixedSpecifiersAfterValueImport),
+		true,
+	);
+
+	const root = makeTempRoot();
+	try {
+		writeText(
+			root,
+			"frontend/src/features/example/type-only.ts",
+			`${typeOnlyAfterValueImport}\n`,
+		);
+		assert.deepEqual(discoverJsI18nImporters(root), []);
+		assert.deepEqual(validateJsI18nSources(root), []);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

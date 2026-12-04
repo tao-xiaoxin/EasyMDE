@@ -386,6 +386,134 @@ function extractPhpFunctionBody(code, name) {
 	return code.slice(openBrace + 1, closeBrace);
 }
 
+function getPhpArrayEntryKey(entry) {
+	const pair = splitTopLevelPhpArrow(entry);
+	if (!pair) {
+		return null;
+	}
+	const rawKey = pair[0];
+	if (
+		(rawKey.startsWith("'") && rawKey.endsWith("'")) ||
+		(rawKey.startsWith('"') && rawKey.endsWith('"'))
+	) {
+		return rawKey.slice(1, -1);
+	}
+	return null;
+}
+
+function hasRestEndpointKey(entries) {
+	return entries.some((entry) => {
+		const key = getPhpArrayEntryKey(entry);
+		return key === "callback" || key === "methods";
+	});
+}
+
+function extractRestRouteEndpointConfigs(routeConfigInner) {
+	const topLevelItems = splitTopLevelPhpList(routeConfigInner);
+	const nestedArrays = topLevelItems
+		.map((item) => {
+			const pair = splitTopLevelPhpArrow(item);
+			if (!pair) {
+				return unwrapPhpArrayLiteral(item);
+			}
+			if (/^\d+$/.test(pair[0])) {
+				return unwrapPhpArrayLiteral(pair[1]);
+			}
+			return null;
+		})
+		.filter((inner) => inner !== null)
+		.map((inner) => splitTopLevelPhpList(inner));
+	const hasNestedEndpoint = nestedArrays.some((entries) =>
+		hasRestEndpointKey(entries),
+	);
+	const isSingleEndpoint =
+		!hasNestedEndpoint &&
+		(hasRestEndpointKey(topLevelItems) ||
+			topLevelItems.some((item) => splitTopLevelPhpArrow(item) !== null));
+
+	return isSingleEndpoint ? [topLevelItems] : nestedArrays;
+}
+
+function collectRestRouteViolations(source, relPath) {
+	const code = stripPhpCommentsOnly(source);
+	const calls = extractFunctionCalls(code, "register_rest_route");
+	const violations = [];
+
+	for (const call of calls) {
+		if (!/^src\/Rest\/[^/]+\.php$/.test(relPath)) {
+			violations.push(
+				`${relPath}:${call.line}: register_rest_route() must live inside src/Rest/*.php`,
+			);
+		}
+
+		if (call.args.length < 3) {
+			violations.push(
+				`${relPath}:${call.line}: register_rest_route() must supply namespace, route, and config array`,
+			);
+			continue;
+		}
+
+		const namespaceArg = call.args[0].trim();
+		if (
+			namespaceArg !== "'easymde/v1'" &&
+			namespaceArg !== '"easymde/v1"'
+		) {
+			violations.push(
+				`${relPath}:${call.line}: register_rest_route() must use literal namespace 'easymde/v1' (found ${namespaceArg})`,
+			);
+		}
+
+		const routeConfigInner = unwrapPhpArrayLiteral(call.args[2]);
+		if (routeConfigInner === null) {
+			violations.push(
+				`${relPath}:${call.line}: register_rest_route() route configuration must be an inline array literal`,
+			);
+			continue;
+		}
+
+		const endpointConfigs = extractRestRouteEndpointConfigs(routeConfigInner);
+		if (endpointConfigs.length === 0) {
+			violations.push(
+				`${relPath}:${call.line}: register_rest_route() declares no inspectable endpoint configuration`,
+			);
+			continue;
+		}
+
+		for (const entries of endpointConfigs) {
+			let permissionCallbackExpr = null;
+			for (const entry of entries) {
+				const pair = splitTopLevelPhpArrow(entry);
+				if (!pair) continue;
+				const [rawKey, rawValue] = pair;
+				if (
+					rawKey === "'permission_callback'" ||
+					rawKey === '"permission_callback"'
+				) {
+					permissionCallbackExpr = rawValue;
+					break;
+				}
+			}
+
+			if (permissionCallbackExpr === null) {
+				violations.push(
+					`${relPath}:${call.line}: register_rest_route() endpoint is missing permission_callback`,
+				);
+			} else if (
+				isPermissiveRestPermissionCallback(permissionCallbackExpr)
+			) {
+				violations.push(
+					`${relPath}:${call.line}: register_rest_route() uses permissive permission_callback (${permissionCallbackExpr})`,
+				);
+			}
+		}
+	}
+
+	return {
+		totalRoutes: calls.length,
+		violations,
+	};
+}
+
 function isPermissiveRestPermissionCallback(expr) {
 	const trimmed = expr.trim();
 	if (trimmed.length === 0) {
@@ -572,88 +700,12 @@ test("REST route registrations live exclusively under src/Rest/, use namespace '
 
 	for (const filePath of phpAllProductionFiles) {
 		const relPath = toPosixRepoPath(filePath);
-		const code = stripPhpCommentsOnly(readFileSync(filePath, "utf8"));
-		const calls = extractFunctionCalls(code, "register_rest_route");
-
-		for (const call of calls) {
-			totalRoutes += 1;
-			if (!/^src\/Rest\/[^/]+\.php$/.test(relPath)) {
-				violations.push(
-					`${relPath}:${call.line}: register_rest_route() must live inside src/Rest/*.php`,
-				);
-			}
-
-			if (call.args.length < 3) {
-				violations.push(
-					`${relPath}:${call.line}: register_rest_route() must supply namespace, route, and config array`,
-				);
-				continue;
-			}
-
-			const namespaceArg = call.args[0].trim();
-			if (
-				namespaceArg !== "'easymde/v1'" &&
-				namespaceArg !== '"easymde/v1"'
-			) {
-				violations.push(
-					`${relPath}:${call.line}: register_rest_route() must use literal namespace 'easymde/v1' (found ${namespaceArg})`,
-				);
-			}
-
-			const routeConfigInner = unwrapPhpArrayLiteral(call.args[2]);
-			if (routeConfigInner === null) {
-				violations.push(
-					`${relPath}:${call.line}: register_rest_route() route configuration must be an inline array literal`,
-				);
-				continue;
-			}
-
-			const topLevelItems = splitTopLevelPhpList(routeConfigInner);
-			const isSingleEndpoint = topLevelItems.some(
-				(item) => splitTopLevelPhpArrow(item) !== null,
-			);
-			const endpointConfigs = isSingleEndpoint
-				? [topLevelItems]
-				: topLevelItems
-						.map((item) => unwrapPhpArrayLiteral(item))
-						.filter((inner) => inner !== null)
-						.map((inner) => splitTopLevelPhpList(inner));
-
-			if (endpointConfigs.length === 0) {
-				violations.push(
-					`${relPath}:${call.line}: register_rest_route() declares no inspectable endpoint configuration`,
-				);
-				continue;
-			}
-
-			for (const entries of endpointConfigs) {
-				let permissionCallbackExpr = null;
-				for (const entry of entries) {
-					const pair = splitTopLevelPhpArrow(entry);
-					if (!pair) continue;
-					const [rawKey, rawValue] = pair;
-					if (
-						rawKey === "'permission_callback'" ||
-						rawKey === '"permission_callback"'
-					) {
-						permissionCallbackExpr = rawValue;
-						break;
-					}
-				}
-
-				if (permissionCallbackExpr === null) {
-					violations.push(
-						`${relPath}:${call.line}: register_rest_route() endpoint is missing permission_callback`,
-					);
-				} else if (
-					isPermissiveRestPermissionCallback(permissionCallbackExpr)
-				) {
-					violations.push(
-						`${relPath}:${call.line}: register_rest_route() uses permissive permission_callback (${permissionCallbackExpr})`,
-					);
-				}
-			}
-		}
+		const result = collectRestRouteViolations(
+			readFileSync(filePath, "utf8"),
+			relPath,
+		);
+		totalRoutes += result.totalRoutes;
+		violations.push(...result.violations);
 	}
 
 	assert.ok(
@@ -1144,4 +1196,87 @@ test("guardrail helpers reject permissive REST permission_callback variants and 
 		0,
 	);
 	assert.equal(extractFunctionCalls(commentedSample, "wp_redirect").length, 0);
+});
+
+test("REST route inspector handles multi-endpoint route arrays with top-level schema without false positives", () => {
+	const validMultiEndpointWithSchema = `<?php
+register_rest_route(
+	'easymde/v1',
+	'/items/(?P<id>[\\d]+)',
+	array(
+		'args' => array(
+			'id' => array( 'type' => 'integer' ),
+		),
+		array(
+			'methods'             => WP_REST_Server::READABLE,
+			'callback'            => array( $this, 'get_item' ),
+			'permission_callback' => array( $this->capabilities, 'can_read' ),
+		),
+		array(
+			'methods'             => WP_REST_Server::DELETABLE,
+			'callback'            => array( $this, 'delete_item' ),
+			'permission_callback' => array( $this->capabilities, 'can_delete' ),
+		),
+		'schema' => array( $this, 'get_public_item_schema' ),
+	)
+);
+`;
+	const validResult = collectRestRouteViolations(
+		validMultiEndpointWithSchema,
+		"src/Rest/ItemsController.php",
+	);
+	assert.equal(validResult.totalRoutes, 1);
+	assert.deepEqual(validResult.violations, []);
+
+	const invalidMultiEndpointWithSchema = `<?php
+register_rest_route(
+	'easymde/v1',
+	'/items/(?P<id>[\\d]+)',
+	array(
+		array(
+			'methods'             => WP_REST_Server::READABLE,
+			'callback'            => array( $this, 'get_item' ),
+			'permission_callback' => '__return_true',
+		),
+		array(
+			'methods'             => WP_REST_Server::DELETABLE,
+			'callback'            => array( $this, 'delete_item' ),
+		),
+		'schema' => array( $this, 'get_public_item_schema' ),
+	)
+);
+`;
+	const invalidResult = collectRestRouteViolations(
+		invalidMultiEndpointWithSchema,
+		"src/Rest/ItemsController.php",
+	);
+	assert.equal(invalidResult.totalRoutes, 1);
+	assert.equal(invalidResult.violations.length, 2);
+	assert.match(
+		invalidResult.violations[0],
+		/permissive permission_callback/,
+	);
+	assert.match(
+		invalidResult.violations[1],
+		/missing permission_callback/,
+	);
+
+	const validSingleEndpointWithSchema = `<?php
+register_rest_route(
+	'easymde/v1',
+	'/item',
+	array(
+		'methods'             => WP_REST_Server::READABLE,
+		'callback'            => array( $this, 'get_item' ),
+		'permission_callback' => array( $this->capabilities, 'can_read' ),
+		'schema'              => array( $this, 'get_public_item_schema' ),
+	)
+);
+`;
+	const singleResult = collectRestRouteViolations(
+		validSingleEndpointWithSchema,
+		"src/Rest/ItemsController.php",
+	);
+	assert.equal(singleResult.totalRoutes, 1);
+	assert.deepEqual(singleResult.violations, []);
 });

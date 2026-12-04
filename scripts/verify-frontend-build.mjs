@@ -28,6 +28,21 @@ const FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS = [
 	{ pattern: /Object\.hasOwn\(/, label: "post-ES2020 Object.hasOwn() call" },
 	{ pattern: /\.replaceAll\(/, label: "post-ES2020 .replaceAll() call" },
 ];
+const PUBLIC_BUNDLE_FORBIDDEN_REACT_PATTERNS = [
+	{ pattern: /\bwp\.element\b/, label: "WordPress element runtime in public bundle" },
+	{ pattern: /@wordpress\/element/, label: "WordPress element package marker in public bundle" },
+	{ pattern: /\breact(?:-dom)?\b/i, label: "React runtime marker in public bundle" },
+];
+const ADMIN_EDITOR_FORBIDDEN_EAGER_VISUAL_PATTERNS = [
+	{
+		pattern: /\bpmViewDesc\b|Applying a mismatched transaction|prosemirror\.net\/docs\/guide|Invalid content for node /,
+		label: "eagerly inlined ProseMirror runtime in initial admin-editor entry",
+	},
+	{
+		pattern: /Wrong `markdown-it` preset|\bmarkdown-it\b|\bblock\.ruler\b|\bnormalizeLinkText\b/i,
+		label: "eagerly inlined markdown-it runtime in initial admin-editor entry",
+	},
+];
 const productionSpec = {
 	outputRoot: join(repositoryRoot, "assets/build"),
 	sourceEntry: "frontend/src/entrypoints/admin-editor.tsx",
@@ -59,6 +74,7 @@ const productionSpec = {
 		{ pattern: /\bwp\.i18n\b/, label: "WordPress i18n runtime" },
 	],
 	forbiddenScriptPatterns: FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS,
+	forbiddenEntryStaticPatterns: ADMIN_EDITOR_FORBIDDEN_EAGER_VISUAL_PATTERNS,
 };
 const adminEditorLoaderProductionSpec = {
 	outputRoot: join(repositoryRoot, "assets/build/admin-editor-loader"),
@@ -103,7 +119,10 @@ const codeCopyProductionSpec = {
 	label: "code-copy production build",
 	requiredRuntimePattern: /easymde-code-copy__button/,
 	requiredRuntimeLabel: "code-copy runtime",
-	forbiddenScriptPatterns: FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS,
+	forbiddenScriptPatterns: [
+		...FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS,
+		...PUBLIC_BUNDLE_FORBIDDEN_REACT_PATTERNS,
+	],
 };
 const codeCopyProductionCheckRoot = join(
 	repositoryRoot,
@@ -147,7 +166,10 @@ const enhancementsProductionSpec = {
 			label: "Mermaid strict security level",
 		},
 	],
-	forbiddenScriptPatterns: FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS,
+	forbiddenScriptPatterns: [
+		...FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS,
+		...PUBLIC_BUNDLE_FORBIDDEN_REACT_PATTERNS,
+	],
 };
 const enhancementsProductionCheckRoot = join(
 	repositoryRoot,
@@ -165,7 +187,10 @@ const bootstrapProductionSpec = {
 	label: "frontend bootstrap production build",
 	requiredRuntimePattern: /DOMContentLoaded/,
 	requiredRuntimeLabel: "frontend DOM bootstrap",
-	forbiddenScriptPatterns: FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS,
+	forbiddenScriptPatterns: [
+		...FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS,
+		...PUBLIC_BUNDLE_FORBIDDEN_REACT_PATTERNS,
+	],
 };
 const bootstrapProductionCheckRoot = join(
 	repositoryRoot,
@@ -185,7 +210,9 @@ const mermaidProductionSpec = {
 		{ pattern: /\.mermaid=/, label: "Mermaid browser runtime" },
 		{ pattern: /startOnLoad/, label: "Mermaid configuration" },
 	],
-	// Upstream mermaid@10.9.6 runtime bundle is intentionally exempt from FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS.
+	// Upstream mermaid@10.9.6 runtime bundle is intentionally exempt from FIRST_PARTY_FORBIDDEN_SCRIPT_PATTERNS,
+	// but must never pull React or WordPress element runtime markers into public visitor pages.
+	forbiddenScriptPatterns: PUBLIC_BUNDLE_FORBIDDEN_REACT_PATTERNS,
 };
 const mermaidProductionCheckRoot = join(
 	repositoryRoot,
@@ -725,6 +752,14 @@ function validateBuild(spec, outputRoot = spec.outputRoot) {
 					pendingImportKeys.push(nestedImportKey);
 				}
 			}
+		}
+	}
+	const forbiddenEntryStaticPatterns = spec.forbiddenEntryStaticPatterns ?? [];
+	for (const forbidden of forbiddenEntryStaticPatterns) {
+		if (entryStaticSources.some((source) => forbidden.pattern.test(source))) {
+			throw new Error(
+				`Built entry script contains a prohibited ${forbidden.label}.`,
+			);
 		}
 	}
 	const requiredRuntimePatterns =

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
@@ -2147,4 +2148,157 @@ test('non-default article themes avoid fixed pixel heights on heading text conta
     assert.equal(style.minHeight, '38px', `${themeId} ${headingTag} .content should preserve min-height: 38px`);
     assert.equal(style.height, 'auto', `${themeId} ${headingTag} .content should allow height: auto wrapping`);
   }
+});
+
+function walkCssFiles(directory) {
+  const results = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const fullPath = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...walkCssFiles(fullPath));
+    } else if (entry.isFile() && entry.name.endsWith('.css')) {
+      results.push(relative(repoRoot, fullPath).split(sep).join('/'));
+    }
+  }
+  return results.sort();
+}
+
+test('all article themes, code themes, and admin/frontend stylesheets avoid unscoped html, body, :root, and universal selectors', () => {
+  const dedicatedDocumentCssAllowlist = new Set([
+    'assets/css/admin/settings-center.css'
+  ]);
+  const allowedScopedImmersiveBodySelectors = new Set([
+    'assets/css/admin/editor.css :: body:has(.easymde-editor.is-immersive)',
+    'assets/css/admin/editor.css :: body:has(.easymde-editor.is-immersive) #wpcontent',
+    'assets/css/admin/editor.css :: body:has(.easymde-editor.is-immersive) #wpbody',
+    'assets/css/admin/editor.css :: body:has(.easymde-editor.is-immersive) #wpbody-content',
+    'assets/css/admin/editor.css :: body:has(.easymde-editor.is-immersive) .wrap'
+  ]);
+  const observedAllowedSelectors = new Set();
+
+  const registeredArticlePaths = registeredArticleThemes().map((theme) => theme.assetPath);
+  const stylesheetPaths = [...new Set([
+    ...registeredArticlePaths,
+    ...walkCssFiles(join(repoRoot, 'assets/themes/article')),
+    ...walkCssFiles(join(repoRoot, 'assets/themes/code')),
+    ...walkCssFiles(join(repoRoot, 'assets/css/admin')),
+    ...walkCssFiles(join(repoRoot, 'assets/css/frontend'))
+  ])].sort();
+
+  assert.ok(stylesheetPaths.length >= 55, 'expected full set of theme, admin, and frontend CSS files');
+
+  const globalSelectorPattern = /(?:^|[\s>+~])(?:html|body|:root)(?=$|[\s>+~:.\[#])/i;
+  const bareUniversalPattern = /^\*(?:$|[\s>+~:.\[#])/;
+  const violations = [];
+
+  for (const relPath of stylesheetPaths) {
+    if (dedicatedDocumentCssAllowlist.has(relPath)) continue;
+
+    const css = readFileSync(join(repoRoot, relPath), 'utf8');
+    for (const rule of parseCssRules(css)) {
+      for (const selector of rule.selectors) {
+        const normalized = normalizeCssSelector(selector);
+        if (!normalized) continue;
+
+        if (globalSelectorPattern.test(normalized) || bareUniversalPattern.test(normalized)) {
+          const key = `${relPath} :: ${normalized}`;
+          if (allowedScopedImmersiveBodySelectors.has(key)) {
+            observedAllowedSelectors.add(key);
+            continue;
+          }
+          violations.push(key);
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Unscoped global selectors (html/body/:root/*) found in plugin stylesheets:\n${violations.join('\n')}`
+  );
+  assert.deepEqual(
+    [...allowedScopedImmersiveBodySelectors].filter((key) => !observedAllowedSelectors.has(key)),
+    [],
+    'Stale entries remain in allowedScopedImmersiveBodySelectors'
+  );
+});
+
+test('all theme and plugin stylesheets avoid @import, remote URLs, and broken or untracked asset url() references', () => {
+  const stylesheetPaths = [
+    ...walkCssFiles(join(repoRoot, 'assets/themes')),
+    ...walkCssFiles(join(repoRoot, 'assets/css'))
+  ].sort();
+
+  assert.ok(stylesheetPaths.length >= 55, 'expected all theme and plugin CSS stylesheets');
+
+  const importViolations = [];
+  const remoteUrlViolations = [];
+  const missingFileViolations = [];
+  const referencedRepoPaths = new Map();
+
+  for (const relPath of stylesheetPaths) {
+    const css = stripCssComments(readFileSync(join(repoRoot, relPath), 'utf8'));
+
+    if (/@import\b/i.test(css)) {
+      importViolations.push(relPath);
+    }
+
+    for (const match of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]+))\s*\)/gi)) {
+      const rawUrl = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+      if (!rawUrl) continue;
+
+      if (/^(?:https?:)?\/\//i.test(rawUrl)) {
+        remoteUrlViolations.push(`${relPath}: url(${rawUrl})`);
+        continue;
+      }
+      if (/^data:/i.test(rawUrl) || rawUrl.startsWith('#')) {
+        continue;
+      }
+
+      const cleanUrl = rawUrl.split(/[?#]/, 1)[0];
+      if (!cleanUrl) continue;
+
+      const resolved = posix.normalize(posix.join(posix.dirname(relPath), cleanUrl));
+      if (resolved.startsWith('..') || resolved.startsWith('/')) {
+        missingFileViolations.push(`${relPath}: url(${rawUrl}) escapes repository root (${resolved})`);
+        continue;
+      }
+      if (!existsSync(join(repoRoot, resolved))) {
+        missingFileViolations.push(`${relPath}: url(${rawUrl}) -> missing ${resolved}`);
+        continue;
+      }
+
+      const referrers = referencedRepoPaths.get(resolved) ?? [];
+      referrers.push(relPath);
+      referencedRepoPaths.set(resolved, referrers);
+    }
+  }
+
+  assert.deepEqual(importViolations, [], `Prohibited @import directives in CSS:\n${importViolations.join('\n')}`);
+  assert.deepEqual(remoteUrlViolations, [], `Prohibited remote URLs in CSS:\n${remoteUrlViolations.join('\n')}`);
+  assert.deepEqual(missingFileViolations, [], `Broken CSS url() references:\n${missingFileViolations.join('\n')}`);
+  assert.ok(referencedRepoPaths.size > 0, 'expected at least one local CSS asset url() reference');
+
+  const expectedPaths = [...referencedRepoPaths.keys()].sort();
+  const gitTracked = spawnSync(
+    'git',
+    ['-C', repoRoot, 'ls-files', '-z', '--', ...expectedPaths],
+    { encoding: 'utf8' }
+  );
+  assert.equal(
+    gitTracked.status,
+    0,
+    `Unable to verify Git tracking for CSS asset url() targets: ${gitTracked.stderr || gitTracked.error}`
+  );
+  const trackedSet = new Set(gitTracked.stdout.split('\0').filter(Boolean));
+  const untrackedViolations = expectedPaths
+    .filter((assetPath) => !trackedSet.has(assetPath))
+    .map((assetPath) => `${assetPath} (referenced by ${referencedRepoPaths.get(assetPath).join(', ')})`);
+
+  assert.deepEqual(
+    untrackedViolations,
+    [],
+    `CSS url() targets must be tracked by Git:\n${untrackedViolations.join('\n')}`
+  );
 });

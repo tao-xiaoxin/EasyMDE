@@ -2375,5 +2375,34 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 				).toBeNull();
 			}
 		}
+
+		// 7. R15-R1-P2: CSS `round` scales slots to fit an integer count, so
+		// `round` uses `Math.max(1, Math.round(mobileWidth / slotWidth))` rather
+		// than fixed-slot `floor`: 144px / 80px rounds to 2 (72px slots) and keeps
+		// both SVGs, while 144px / 110px rounds to 1 and still fails closed above.
+		const roundTwoSlotDecl = declaration({
+			display: "block",
+			"box-sizing": "border-box",
+			width: "50%",
+			"max-width": "none",
+			height: "18px",
+			"background-size": "80px 18px",
+			"background-repeat": "round no-repeat",
+			"background-position": "left center",
+		});
+		expect(
+			planWechatHrSvgLayout({
+				computed: roundTwoSlotDecl,
+				semanticComputed: roundTwoSlotDecl,
+				svg: svg18,
+				hrRectWidth: 160,
+				hrRectHeight: 18,
+				previewRectWidth: 320,
+			}),
+		).toMatchObject({
+			tileCount: 2,
+			justifyContent: "space-around",
+			continuousTile: false,
+		});
 	});
 });

@@ -12,6 +12,7 @@ import {
 	type HrAxisFlexAlign,
 	hasGuaranteedFixedBox,
 	MOBILE_ARTICLE_WIDTH_PX,
+	parseNonNegativePercent,
 	resolveAxisSingleTileFlexAlign,
 	resolveHrBoxGeometry,
 	TILE_DIMENSION_EPSILON_PX,
@@ -92,12 +93,9 @@ function parseSizeLength(token: string, basis: number): number | null {
 	if (!trimmed || "auto" === trimmed) return null;
 	const px = finitePixelValue(trimmed);
 	if (null !== px) return px > 0 ? px : null;
-	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(trimmed);
-	if (pctMatch?.[1]) {
-		const pct = Number(pctMatch[1]);
-		if (Number.isFinite(pct) && pct > 0 && basis > 0) {
-			return (basis * pct) / 100;
-		}
+	const pct = parseNonNegativePercent(trimmed);
+	if (null !== pct && pct > 0 && basis > 0) {
+		return (basis * pct) / 100;
 	}
 	return null;
 }
@@ -274,6 +272,15 @@ export function mobileTileCap(
 	graphicWidth: number,
 	estimatedMobileWidth: number,
 ): number {
+	if (
+		!Number.isFinite(graphicWidth) ||
+		!Number.isFinite(estimatedMobileWidth) ||
+		graphicWidth <= 0 ||
+		estimatedMobileWidth <= 0 ||
+		graphicWidth > estimatedMobileWidth + TILE_DIMENSION_EPSILON_PX
+	) {
+		return 0;
+	}
 	const minTileStep = graphicWidth + Math.min(4, graphicWidth * 0.125);
 	return Math.max(
 		1,
@@ -413,6 +420,15 @@ export function resolveHorizontalTilePlan(
 		positionalJustify,
 	} = params;
 
+	const mobileWidth = getMobileContentWidth();
+	if (
+		null === mobileWidth ||
+		mobileWidth <= 0 ||
+		tile.slotWidth > mobileWidth + TILE_DIMENSION_EPSILON_PX
+	) {
+		return null;
+	}
+
 	if (singleTileOnX) {
 		return {
 			tileCount: 1,
@@ -422,16 +438,15 @@ export function resolveHorizontalTilePlan(
 	}
 
 	if ("space" === repeatX) {
-		const mobileWidth = getMobileContentWidth();
-		if (null === mobileWidth || mobileWidth <= 0) return null;
 		const tileCount = Math.min(
 			MAX_HR_SVG_TILES,
 			spacedColumnCount,
 			mobileTileCap(tile.graphicWidth, mobileWidth),
 		);
+		if (tileCount <= 0) return null;
 		return {
 			tileCount,
-			justifyContent: tileCount > 1 ? "space-between" : "center",
+			justifyContent: tileCount > 1 ? "space-between" : positionalJustify,
 			continuousTile: false,
 		};
 	}
@@ -439,8 +454,6 @@ export function resolveHorizontalTilePlan(
 	const slotGap = Math.max(0, tile.slotWidth - tile.graphicWidth);
 	const isSpacedTile = slotGap > tile.graphicWidth * 0.05;
 	if (isSpacedTile || "round" === repeatX) {
-		const mobileWidth = getMobileContentWidth();
-		if (null === mobileWidth || mobileWidth <= 0) return null;
 		const rawCount =
 			"round" === repeatX
 				? Math.round(containerWidth / tile.slotWidth)
@@ -451,6 +464,7 @@ export function resolveHorizontalTilePlan(
 			desired,
 			mobileTileCap(tile.graphicWidth, mobileWidth),
 		);
+		if (tileCount <= 0) return null;
 		return {
 			tileCount,
 			justifyContent: "space-around",
@@ -492,11 +506,7 @@ export function planWechatHrSvgLayout(
 	const rawSemanticWidth = semanticComputed?.getPropertyValue("width").trim() ?? "";
 	const rawWidthToken =
 		rawSemanticWidth || computed.getPropertyValue("width").trim();
-	const pctMatch = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(rawWidthToken);
-	const parsedWidthPercent =
-		pctMatch?.[1] && Number.isFinite(Number(pctMatch[1]))
-			? Number(pctMatch[1])
-			: null;
+	const parsedWidthPercent = parseNonNegativePercent(rawWidthToken);
 	if (0 === parsedWidthPercent) return null;
 	const widthPercent =
 		null !== parsedWidthPercent ? Math.min(100, parsedWidthPercent) : null;
@@ -640,15 +650,6 @@ export function planWechatHrSvgLayout(
 		return mobileContentWidthCache;
 	};
 
-	if (singleTileOnX) {
-		const estimatedMobileContentWidth = getMobileContentWidth();
-		if (
-			null === estimatedMobileContentWidth ||
-			tile.slotWidth > estimatedMobileContentWidth + TILE_DIMENSION_EPSILON_PX
-		) {
-			return null;
-		}
-	}
 	const horizontalSingleTileAlign = horizontalExtendedOrClipped
 		? resolveAxisSingleTileFlexAlign(
 				horizontal,

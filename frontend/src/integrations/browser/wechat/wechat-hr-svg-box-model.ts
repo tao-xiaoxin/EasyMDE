@@ -580,45 +580,33 @@ function hasMultiColumnLayout(computed: CSSStyleDeclaration): boolean {
 	);
 }
 
+export function isProvableNormalFlowHorizontalBlock(
+	computed: CSSStyleDeclaration,
+): boolean {
+	return (
+		isNormalFlowHorizontalBlock(computed) && !hasMultiColumnLayout(computed)
+	);
+}
+
 function parseRootPortableHorizontalPaddingPx(
 	rootExport: CSSStyleDeclaration,
-	rootSemantic: CSSStyleDeclaration | null,
 	property: "padding-left" | "padding-right",
 	tokenProperty:
 		| "--easymde-portable-padding-left"
 		| "--easymde-portable-padding-right",
 ): number | null {
 	const rawExport = rootExport.getPropertyValue(property).trim().toLowerCase();
-	let exportPx: number;
+	let resolved: number;
 	if (!rawExport || "0" === rawExport) {
-		exportPx = 0;
+		resolved = 0;
 	} else {
 		const pct = parseNonNegativePercent(rawExport);
 		if (null !== pct) {
-			exportPx = (MOBILE_ARTICLE_WIDTH_PX * pct) / 100;
+			resolved = (MOBILE_ARTICLE_WIDTH_PX * pct) / 100;
 		} else {
 			const px = finitePixelValue(rawExport);
 			if (null === px || px < 0) return null;
-			exportPx = Math.min(MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX, px);
-		}
-	}
-
-	let resolved = exportPx;
-	if (rootSemantic && rootSemantic !== rootExport) {
-		const rawSemantic = rootSemantic
-			.getPropertyValue(property)
-			.trim()
-			.toLowerCase();
-		if (rawSemantic && "0" !== rawSemantic) {
-			const pct = parseNonNegativePercent(rawSemantic);
-			if (null !== pct) {
-				if (exportPx > 0) {
-					resolved = Math.max(resolved, (MOBILE_ARTICLE_WIDTH_PX * pct) / 100);
-				}
-			} else {
-				const semanticPx = finitePixelValue(rawSemantic);
-				if (null === semanticPx || semanticPx < 0) return null;
-			}
+			resolved = Math.min(MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX, px);
 		}
 	}
 
@@ -668,7 +656,7 @@ export function resolveHrMobileContainingBlockWidth(
 	dimensionSemantics: WechatDimensionSemanticsContext | null,
 ): number | null {
 	const sourceComputed = getComputedStyle(source);
-	if (!sourceComputed || !isNormalFlowHorizontalBlock(sourceComputed)) {
+	if (!sourceComputed || !isProvableNormalFlowHorizontalBlock(sourceComputed)) {
 		return null;
 	}
 
@@ -688,28 +676,16 @@ export function resolveHrMobileContainingBlockWidth(
 		liveRootComputed,
 		dimensionSemantics,
 	);
-	const rootDisplay = rootExport.getPropertyValue("display").trim().toLowerCase();
-	const rootWritingMode = rootExport
-		.getPropertyValue("writing-mode")
-		.trim()
-		.toLowerCase();
-	if (
-		!PROVABLE_CONTAINING_BLOCK_DISPLAYS.has(rootDisplay) ||
-		(rootWritingMode && "horizontal-tb" !== rootWritingMode) ||
-		hasMultiColumnLayout(rootExport)
-	) {
+	if (!isProvableNormalFlowHorizontalBlock(rootExport)) {
 		return null;
 	}
-	const rootSemantic = dimensionSemantics?.getComputedStyle(previewRoot) ?? null;
 	const rootPadLeft = parseRootPortableHorizontalPaddingPx(
 		rootExport,
-		rootSemantic,
 		"padding-left",
 		"--easymde-portable-padding-left",
 	);
 	const rootPadRight = parseRootPortableHorizontalPaddingPx(
 		rootExport,
-		rootSemantic,
 		"padding-right",
 		"--easymde-portable-padding-right",
 	);
@@ -737,10 +713,7 @@ export function resolveHrMobileContainingBlockWidth(
 		const elComputed = getComputedStyle(ancestor);
 		const elSemantic = dimensionSemantics?.getComputedStyle(ancestor) ?? null;
 		if (!elComputed || !elSemantic) return null;
-		if (
-			!isNormalFlowHorizontalBlock(elComputed) ||
-			hasMultiColumnLayout(elComputed)
-		) {
+		if (!isProvableNormalFlowHorizontalBlock(elComputed)) {
 			return null;
 		}
 		const boxSizing = parseHrBoxSizing(elComputed);
@@ -786,6 +759,8 @@ export function resolveHrMobileContainingBlockWidth(
 
 const HR_ROOT_FRESHNESS_PROPERTIES = [
 	"display",
+	"position",
+	"float",
 	"writing-mode",
 	"column-count",
 	"column-width",
@@ -852,14 +827,9 @@ export function hrContainingBlockFreshnessSignature(
 		liveRootComputed,
 		dimensionSemantics,
 	);
-	const rootSemantic = dimensionSemantics?.getComputedStyle(previewRoot) ?? null;
-	const rootPart = [
-		...HR_ROOT_FRESHNESS_PROPERTIES.map(
-			(property) => `${property}=${rootExport.getPropertyValue(property)}`,
-		),
-		`raw-pl=${rootSemantic?.getPropertyValue("padding-left") ?? ""}`,
-		`raw-pr=${rootSemantic?.getPropertyValue("padding-right") ?? ""}`,
-	].join(";");
+	const rootPart = HR_ROOT_FRESHNESS_PROPERTIES.map(
+		(property) => `${property}=${rootExport.getPropertyValue(property)}`,
+	).join(";");
 
 	ancestors.reverse();
 	const ancestorParts = ancestors.map((ancestor) => {

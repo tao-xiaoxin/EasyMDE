@@ -283,6 +283,8 @@ export const ROOT_EXPORT_STYLE_PROPERTIES = new Set(
 		[
 			"content",
 			"direction",
+			"position",
+			"float",
 			"writing-mode",
 			"column-count",
 			"column-width",

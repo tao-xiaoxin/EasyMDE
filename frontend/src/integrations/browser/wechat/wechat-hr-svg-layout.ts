@@ -640,10 +640,7 @@ export function planWechatHrSvgLayout(
 		return mobileContentWidthCache;
 	};
 
-	if (
-		(horizontalExtendedOrClipped || verticalExtendedOrClipped) &&
-		singleTileOnX
-	) {
+	if (singleTileOnX) {
 		const estimatedMobileContentWidth = getMobileContentWidth();
 		if (
 			null === estimatedMobileContentWidth ||

@@ -1,14 +1,109 @@
 {
-  "files": {
-    "includes": ["**", "!assets/build/**"]
-  },
-  "javascript": {
-    "jsxRuntime": "reactClassic"
-  },
-  "linter": {
-    "enabled": true,
-    "rules": {
-      "recommended": true
-    }
-  }
+	"files": {
+		"includes": ["**", "!assets/build/**"]
+	},
+	"javascript": {
+		"jsxRuntime": "reactClassic"
+	},
+	"linter": {
+		"enabled": true,
+		"domains": {
+			"react": "recommended"
+		},
+		"rules": {
+			"recommended": true,
+			"security": {
+				"noDangerouslySetInnerHtml": "error"
+			},
+			"style": {
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"paths": {
+							"jquery": "jQuery is banned; EasyMDE uses React 18 via WordPress wp.element and focused browser adapters.",
+							"vue": "Alternative frontend frameworks are banned; EasyMDE uses React 18 via WordPress wp.element.",
+							"svelte": "Alternative frontend frameworks are banned; EasyMDE uses React 18 via WordPress wp.element.",
+							"easymde": "The upstream EasyMDE JS library is banned; EasyMDE is a standalone CodeMirror/React WordPress editor."
+						},
+						"patterns": [
+							{
+								"group": ["@angular/*"],
+								"message": "Alternative frontend frameworks are banned; EasyMDE uses React 18 via WordPress wp.element."
+							}
+						]
+					}
+				}
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": [
+				"frontend/src/**",
+				"!frontend/src/features/immersive-visual/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/*.spec.ts",
+				"!**/*.spec.tsx"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"jquery": "jQuery is banned; EasyMDE uses React 18 via WordPress wp.element and focused browser adapters.",
+									"vue": "Alternative frontend frameworks are banned; EasyMDE uses React 18 via WordPress wp.element.",
+									"svelte": "Alternative frontend frameworks are banned; EasyMDE uses React 18 via WordPress wp.element.",
+									"easymde": "The upstream EasyMDE JS library is banned; EasyMDE is a standalone CodeMirror/React WordPress editor.",
+									"markdown-it": "markdown-it is restricted to frontend/src/features/immersive-visual/**; PHP MarkdownRenderer is the sole formal renderer."
+								},
+								"patterns": [
+									{
+										"group": ["@angular/*"],
+										"message": "Alternative frontend frameworks are banned; EasyMDE uses React 18 via WordPress wp.element."
+									},
+									{
+										"group": ["prosemirror-*"],
+										"message": "prosemirror-* packages are restricted to frontend/src/features/immersive-visual/** (ADR-002)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"frontend/src/features/**",
+				"frontend/src/domain/**",
+				"frontend/src/contracts/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/*.spec.ts",
+				"!**/*.spec.tsx"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"localStorage": "Access storage only through typed Ports and browser Adapters under frontend/src/integrations/.",
+									"sessionStorage": "Access storage only through typed Ports and browser Adapters under frontend/src/integrations/.",
+									"fetch": "Perform network/REST requests only through typed Ports and Adapters under frontend/src/integrations/.",
+									"$": "jQuery globals are banned in EasyMDE.",
+									"jQuery": "jQuery globals are banned in EasyMDE.",
+									"EasyMDE": "Legacy EasyMDE globals are banned in EasyMDE."
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	]
 }

@@ -1,0 +1,243 @@
+import { normalizeHexColor } from './immersive-custom-css-presets';
+
+export type CssTopLevelBlock =
+  | Readonly<{ kind: 'at-rule'; header: string; body: string; raw: string }>
+  | Readonly<{ kind: 'rule'; selector: string; body: string; raw: string }>;
+
+export type CssDeclaration = Readonly<{ property: string; value: string }>;
+
+type CssScanState = Readonly<{
+  braceDepthBefore: number;
+  braceDepthAfter: number;
+  parenDepth: number;
+  bracketDepth: number;
+}>;
+
+type CssScannerVisitor = Readonly<{
+  onComment?: (start: number, end: number) => void;
+  onChar?: (ch: string, index: number, state: CssScanState) => void;
+}>;
+
+/** Walk unquoted, uncommented CSS characters while tracking brace, paren, and bracket depth. */
+function scanCss(css: string, visitor: CssScannerVisitor): void {
+  let index = 0;
+  let quote: '"' | "'" | null = null;
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+
+  while (index < css.length) {
+    const ch = css[index] ?? '';
+    if (quote) {
+      if ('\\' === ch) {
+        index += index + 1 < css.length ? 2 : 1;
+        continue;
+      }
+      if (quote === ch) {
+        quote = null;
+      }
+      index += 1;
+      continue;
+    }
+
+    if ('"' === ch || "'" === ch) {
+      quote = ch;
+      index += 1;
+      continue;
+    }
+
+    if ('/' === ch && '*' === css[index + 1]) {
+      const commentStart = index;
+      index += 2;
+      while (index < css.length && !('*' === css[index] && '/' === css[index + 1])) {
+        index += 1;
+      }
+      const commentEnd = index < css.length ? index + 2 : css.length;
+      index = commentEnd;
+      visitor.onComment?.(commentStart, commentEnd);
+      continue;
+    }
+
+    if ('(' === ch) {
+      parenDepth += 1;
+    } else if (')' === ch) {
+      parenDepth = Math.max(0, parenDepth - 1);
+    } else if ('[' === ch) {
+      bracketDepth += 1;
+    } else if (']' === ch) {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+    } else {
+      const braceDepthBefore = braceDepth;
+      if (0 === parenDepth && '{' === ch) {
+        braceDepth += 1;
+      } else if (0 === parenDepth && '}' === ch && braceDepth > 0) {
+        braceDepth -= 1;
+      }
+      visitor.onChar?.(ch, index, {
+        braceDepthBefore,
+        braceDepthAfter: braceDepth,
+        parenDepth,
+        bracketDepth
+      });
+    }
+    index += 1;
+  }
+}
+
+export function stripCssComments(css: string): string {
+  let output = '';
+  let keepFrom = 0;
+  scanCss(css, {
+    onComment: (start, end) => {
+      output += css.slice(keepFrom, start);
+      keepFrom = end;
+    }
+  });
+  output += css.slice(keepFrom);
+  return output;
+}
+
+export function splitTopLevelCssSegments(css: string): ReadonlyArray<string> {
+  const segments: string[] = [];
+  let statementStart = 0;
+
+  const pushSegment = (end: number) => {
+    const segment = css.slice(statementStart, end).trim();
+    if (segment) segments.push(segment);
+    statementStart = end;
+  };
+
+  scanCss(css, {
+    onChar: (ch, index, state) => {
+      if (0 !== state.parenDepth) return;
+      if (
+        ('}' === ch && state.braceDepthBefore > 0 && 0 === state.braceDepthAfter)
+        || (';' === ch && 0 === state.braceDepthAfter)
+      ) {
+        pushSegment(index + 1);
+      }
+    }
+  });
+
+  const trailing = css.slice(statementStart).trim();
+  if (trailing) {
+    segments.push(trailing);
+  }
+  return segments;
+}
+
+export function splitTopLevelCssBlocks(css: string): ReadonlyArray<CssTopLevelBlock> {
+  const clean = stripCssComments(css);
+  const blocks: CssTopLevelBlock[] = [];
+  let statementStart = 0;
+  let openBraceIndex = -1;
+
+  scanCss(clean, {
+    onChar: (ch, index, state) => {
+      if (0 !== state.parenDepth) return;
+      if ('{' === ch && 0 === state.braceDepthBefore) {
+        openBraceIndex = index;
+        return;
+      }
+      if (
+        '}' === ch
+        && state.braceDepthBefore > 0
+        && 0 === state.braceDepthAfter
+        && -1 !== openBraceIndex
+      ) {
+        const header = clean.slice(statementStart, openBraceIndex).trim();
+        const body = clean.slice(openBraceIndex + 1, index).trim();
+        const raw = clean.slice(statementStart, index + 1).trim();
+        if (header) {
+          blocks.push(
+            header.startsWith('@')
+              ? { kind: 'at-rule', header, body, raw }
+              : { kind: 'rule', selector: header, body, raw }
+          );
+        }
+        statementStart = index + 1;
+        openBraceIndex = -1;
+        return;
+      }
+      if (';' === ch && 0 === state.braceDepthAfter) {
+        statementStart = index + 1;
+      }
+    }
+  });
+
+  return blocks;
+}
+
+export function parseCssDeclarations(body: string): ReadonlyArray<CssDeclaration> {
+  const declarations: CssDeclaration[] = [];
+  let start = 0;
+
+  const pushSlice = (end: number) => {
+    const chunk = body.slice(start, end).trim();
+    if (!chunk) return;
+    const colon = chunk.indexOf(':');
+    if (-1 === colon) return;
+    const rawProperty = chunk.slice(0, colon).trim();
+    const property = rawProperty.startsWith('--')
+      ? rawProperty
+      : rawProperty.toLowerCase();
+    const value = chunk.slice(colon + 1).trim();
+    if (property && value) {
+      declarations.push({ property, value });
+    }
+  };
+
+  scanCss(body, {
+    onChar: (ch, index, state) => {
+      if (0 === state.parenDepth && ';' === ch) {
+        pushSlice(index);
+        start = index + 1;
+      }
+    }
+  });
+  pushSlice(body.length);
+  return declarations;
+}
+
+export function splitTopLevelCommas(selectorList: string): ReadonlyArray<string> {
+  const parts: string[] = [];
+  let start = 0;
+
+  scanCss(selectorList, {
+    onChar: (ch, index, state) => {
+      if (0 === state.parenDepth && 0 === state.bracketDepth && ',' === ch) {
+        const part = selectorList.slice(start, index).trim();
+        if (part) parts.push(part);
+        start = index + 1;
+      }
+    }
+  });
+  const tail = selectorList.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+export function normalizeCssValueForCompare(value: string): string {
+  return value
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/#([0-9a-f]{3}|[0-9a-f]{6})\b/gi, (match) => {
+      const normalized = normalizeHexColor(match);
+      return normalized ? normalized.toLowerCase() : match.toLowerCase();
+    });
+}
+
+export function normalizeSelectorForCompare(selector: string): string {
+  return selector
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function formatBlock(
+  selector: string,
+  declarations: ReadonlyArray<CssDeclaration>
+): string {
+  const lines = declarations.map(({ property, value }) => `  ${property}: ${value};`);
+  return `${selector} {\n${lines.join('\n')}\n}`;
+}

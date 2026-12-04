@@ -17,7 +17,7 @@ import {
   DEFAULT_CUSTOM_ARTICLE_SWATCH,
   deriveCustomCssCodeSwatch,
   deriveCustomCssSwatch
-} from './immersive-custom-css-helpers';
+} from './immersive-custom-css-presets';
 
 export type ImmersiveThemeOption = Readonly<{
   group?: 'built-in' | 'custom';

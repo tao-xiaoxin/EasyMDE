@@ -408,6 +408,7 @@ export function resolveHorizontalTilePlan(
 		spacedColumnCount: number;
 		singleTileOnX: boolean;
 		exactSingleColumn: boolean;
+		canProjectRoundMultiTile: boolean;
 		positionalJustify: HrFlexJustify;
 	}>,
 ): HrHorizontalTilePlan | null {
@@ -419,6 +420,7 @@ export function resolveHorizontalTilePlan(
 		spacedColumnCount,
 		singleTileOnX,
 		exactSingleColumn,
+		canProjectRoundMultiTile,
 		positionalJustify,
 	} = params;
 
@@ -482,6 +484,16 @@ export function resolveHorizontalTilePlan(
 		);
 		if (tileCount <= 0) return null;
 		if (1 === tileCount && !exactSingleColumn) return null;
+		if (
+			"round" === repeatX &&
+			tileCount > 1 &&
+			(!canProjectRoundMultiTile ||
+				tile.graphicWidth >
+					mobileWidth / mobileSlotCap + TILE_DIMENSION_EPSILON_PX ||
+				tile.graphicWidth > containerWidth / desired + TILE_DIMENSION_EPSILON_PX)
+		) {
+			return null;
+		}
 		return {
 			tileCount,
 			justifyContent: "space-around",
@@ -719,6 +731,17 @@ export function planWechatHrSvgLayout(
 		return null;
 	}
 
+	const canProjectRoundMultiTile =
+		!position.xOffset &&
+		("start" === positionX ||
+			"end" === positionX ||
+			0 === finitePixelValue(positionX)) &&
+		(!horizontalPadding ||
+			null === svg.preserveAspectRatio ||
+			svg.preserveAspectRatio.startsWith("xMid")) &&
+		(!verticalPadding ||
+			null === svg.preserveAspectRatio ||
+			svg.preserveAspectRatio.includes("YMid"));
 	const alignItems =
 		verticalSingleTileAlign ?? mapPositionAxisToFlex(position.y, "y", "center");
 	const positionalJustify =
@@ -732,6 +755,7 @@ export function planWechatHrSvgLayout(
 		spacedColumnCount,
 		singleTileOnX,
 		exactSingleColumn,
+		canProjectRoundMultiTile,
 		positionalJustify,
 	});
 	if (!horizontalPlan) return null;

@@ -310,6 +310,7 @@ describe("prepared Clipboard quote snapshot freshness", () => {
 		maxInlineSize: string;
 		maxWidth: string;
 		measurement: boolean;
+		rawMirror: boolean;
 		source: boolean;
 	}>;
 
@@ -424,6 +425,9 @@ describe("prepared Clipboard quote snapshot freshness", () => {
 							measurement: Boolean(
 								element.closest(".easymde-wechat-preview-measurement"),
 							),
+							rawMirror: Boolean(
+								element.closest(".easymde-wechat-raw-dimension-context"),
+							),
 							source: element === sourceNested,
 						});
 						return declaration(nestedOwner);
@@ -490,8 +494,9 @@ describe("prepared Clipboard quote snapshot freshness", () => {
 				text: expect.stringContaining("Nested text"),
 			});
 			expect(prepared.payload).not.toBeNull();
-			expect(reads.some((read) => read.source)).toBe(true);
+			expect(reads.some((read) => read.rawMirror)).toBe(true);
 			expect(reads.some((read) => read.measurement)).toBe(true);
+			expect(reads.some((read) => read.source)).toBe(false);
 			expect(reads.length).toBeGreaterThan(0);
 			expect(
 				reads.every(
@@ -527,6 +532,9 @@ describe("prepared Clipboard quote snapshot freshness", () => {
 			cleanupMeasurement();
 			expect(
 				document.querySelectorAll(".easymde-wechat-preview-measurement"),
+			).toHaveLength(0);
+			expect(
+				document.querySelectorAll(".easymde-wechat-raw-dimension-context"),
 			).toHaveLength(0);
 			expect(root.innerHTML).toBe(sourceMarkup);
 		},

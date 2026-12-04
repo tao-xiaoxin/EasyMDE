@@ -17,12 +17,15 @@ import {
 	SIGNATURE_ORDINARY_ROOT_PSEUDO_PROPERTIES,
 	SIGNATURE_SPECIAL_PROPERTIES,
 	SIGNATURE_SPECIAL_PSEUDO_PROPERTIES,
+	SIGNATURE_SVG_GEOMETRY_NON_STOP_PROPERTIES,
+	SIGNATURE_SVG_GEOMETRY_PROPERTIES,
 	SIGNATURE_SVG_PROPERTIES,
 	SIGNATURE_SVG_PSEUDO_PROPERTIES,
 	WECHAT_EXPORT_STYLE_CONTEXT_ATTRIBUTE,
 } from "./wechat-style-policy-catalog";
 import {
 	hasSpecialLayoutAncestor,
+	isInteriorSvgGeometryElement,
 	isSvgElement,
 	supportsSpecialLayout,
 	type WechatTreePredicateCache,
@@ -84,6 +87,25 @@ export function semanticMarginValueForEligibleStyle(
 	if (!percentage || !Number.isFinite(Number(percentage[0].slice(0, -1))))
 		return null;
 	return semantic;
+}
+
+/**
+ * Returns a positive bounded percentage width/height from the raw semantic
+ * mirror for a normal-flow pseudo-element so responsive percentage bars
+ * (such as `width: 90%`) are preserved instead of being frozen to desktop
+ * pixels or dropped by the fixed-pixel pseudo dimension cap.
+ */
+export function semanticPseudoPercentageDimension(
+	property: string,
+	semanticStyle: CSSStyleDeclaration | null,
+): string | null {
+	if ("width" !== property && "height" !== property) return null;
+	const semantic = semanticStyle?.getPropertyValue(property).trim();
+	if (!semantic || !CSS_PERCENTAGE_TOKEN.test(semantic)) return null;
+	const parsed = Number.parseFloat(semantic.slice(0, -1));
+	return Number.isFinite(parsed) && parsed > 0 && parsed <= 100
+		? semantic
+		: null;
 }
 
 export function semanticMarginValue(
@@ -283,7 +305,14 @@ export function signatureStyleProperties(
 			? SIGNATURE_ORDINARY_ROOT_PSEUDO_PROPERTIES
 			: SIGNATURE_ORDINARY_PSEUDO_PROPERTIES;
 	}
-	if (svg) return SIGNATURE_SVG_PROPERTIES;
+	if (svg) {
+		if (isInteriorSvgGeometryElement(source)) {
+			return "stop" === source.localName.toLowerCase()
+				? SIGNATURE_SVG_GEOMETRY_PROPERTIES
+				: SIGNATURE_SVG_GEOMETRY_NON_STOP_PROPERTIES;
+		}
+		return SIGNATURE_SVG_PROPERTIES;
+	}
 	if (special) return SIGNATURE_SPECIAL_PROPERTIES;
 	return root
 		? SIGNATURE_ORDINARY_ROOT_PROPERTIES

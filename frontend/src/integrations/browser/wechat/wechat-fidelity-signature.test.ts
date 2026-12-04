@@ -549,7 +549,7 @@ describe("wechat-fidelity-signature", () => {
 				true,
 			);
 			if (!layoutYield || !geometryYield) throw new Error("yield unavailable");
-			const { layout: layout, dimension: layoutDimension } = collectPreparedSignatures({
+			const { layout, dimension: layoutDimension } = collectPreparedSignatures({
 				preview: fixtureValue.preview,
 				runtime: fixtureValue.runtime,
 			});
@@ -972,7 +972,7 @@ describe("wechat-fidelity-signature", () => {
 				true,
 			);
 			if (!layoutYield || !geometryYield) throw new Error("yield unavailable");
-			const { layout: layout, dimension: layoutDimension } = collectPreparedSignatures({
+			const { layout, dimension: layoutDimension } = collectPreparedSignatures({
 				preview: fixtureValue.preview,
 				runtime: fixtureValue.runtime,
 			});

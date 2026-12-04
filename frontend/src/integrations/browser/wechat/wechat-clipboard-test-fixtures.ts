@@ -11,11 +11,11 @@ import type { createBrowserWechatClipboard } from './create-browser-wechat-clipb
 import { splitCssDeclarations, type CssDeclaration } from './wechat-css-list';
 
 
-export function dispatchSuccessfulLegacyCopy(): void {
+export function dispatchSuccessfulLegacyCopy(setData: (type: string, value: string) => void = () => undefined): void {
   const event = new Event('copy', { bubbles: true, cancelable: true });
   Object.defineProperty(event, 'clipboardData', {
     configurable: true,
-    value: { setData: (): void => undefined }
+    value: { setData }
   });
   document.dispatchEvent(event);
 }

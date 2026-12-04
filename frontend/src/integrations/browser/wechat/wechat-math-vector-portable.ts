@@ -365,18 +365,19 @@ export function bindWechatMathVectorScenes(
 	});
 }
 
-function generatedSceneStyle(
+function inlineFlowSceneStyle(
 	scene: SVGSVGElement,
 	left: number,
 	top: number,
+	right: number,
 ): void {
 	replaceDeclarations(
 		scene,
 		[
 			"display:block",
-			"position:absolute",
-			`left:${Object.is(left, -0) ? 0 : left}px`,
-			`top:${Object.is(top, -0) ? 0 : top}px`,
+			`margin-left:${left}px`,
+			`margin-top:${top}px`,
+			`margin-right:${right}px`,
 			"max-width:none",
 		],
 		true,
@@ -456,6 +457,7 @@ function inlineSceneWrapper(
 	scene: SVGSVGElement,
 	layout: WechatVisualInlineLayout,
 	edges: WechatMathVectorCapturedScene["allocation"]["edges"],
+	visualWidth: number,
 ): void {
 	const targetStyle = (target as Element & { style?: CSSStyleDeclaration })
 		.style;
@@ -480,13 +482,13 @@ function inlineSceneWrapper(
 	);
 	const preservesViewport = usesInlineOverflowViewport(overflowX, overflowY);
 	const wrapper = document.createElement("span");
+	// Keep the decorated viewport in flow. Complementary physical margins
+	// preserve the measured left edge in both LTR and RTL block layout.
 	replaceDeclarations(
 		target,
 		[
-			"display:block",
-			"position:absolute",
-			`left:${Object.is(viewport.offsetX, -0) ? 0 : viewport.offsetX}px`,
-			`top:${Object.is(viewport.offsetY, -0) ? 0 : viewport.offsetY}px`,
+			"display:flow-root",
+			"position:static",
 			`width:${viewport.width}px`,
 			`height:${viewport.height}px`,
 			"box-sizing:border-box",
@@ -494,10 +496,10 @@ function inlineSceneWrapper(
 			"min-height:0",
 			"max-width:none",
 			"max-height:none",
-			"margin-top:0",
-			"margin-right:0",
-			"margin-bottom:0",
-			"margin-left:0",
+			`margin-top:${viewport.offsetY}px`,
+			`margin-right:${layout.width - viewport.offsetX - viewport.width}px`,
+			`margin-bottom:${layout.height - viewport.offsetY - viewport.height}px`,
+			`margin-left:${viewport.offsetX}px`,
 			`overflow-x:${preservesViewport ? overflowX : "visible"}`,
 			`overflow-y:${preservesViewport ? overflowY : "visible"}`,
 		],
@@ -507,7 +509,7 @@ function inlineSceneWrapper(
 		wrapper,
 		[
 			"display:inline-block",
-			"position:relative",
+			"contain:layout",
 			"overflow-x:visible",
 			"overflow-y:visible",
 			`width:${layout.width}px`,
@@ -527,10 +529,26 @@ function inlineSceneWrapper(
 		],
 		true,
 	);
-	generatedSceneStyle(
+	// A normal-flow child starts at the content edge. Subtract both edges
+	// so the SVG still paints at the frozen offset inside the border box.
+	const paintLeft =
+		layout.paintOffsetX -
+		viewport.offsetX -
+		edges.borderLeft -
+		edges.paddingLeft;
+	const paintTop =
+		layout.paintOffsetY - viewport.offsetY - edges.borderTop - edges.paddingTop;
+	const contentWidth =
+		viewport.width -
+		edges.borderLeft -
+		edges.borderRight -
+		edges.paddingLeft -
+		edges.paddingRight;
+	inlineFlowSceneStyle(
 		scene,
-		layout.paintOffsetX - viewport.offsetX - edges.borderLeft,
-		layout.paintOffsetY - viewport.offsetY - edges.borderTop,
+		paintLeft,
+		paintTop,
+		contentWidth - paintLeft - visualWidth,
 	);
 	target.replaceChildren(scene);
 	const parent = target.parentNode;
@@ -648,6 +666,7 @@ export function materializeWechatMathVectorScenes(
 					scene,
 					inlineLayout,
 					entry.scene.allocation.edges,
+					entry.scene.allocation.visualRect.width,
 				);
 			} else {
 				blockSceneWrapper(

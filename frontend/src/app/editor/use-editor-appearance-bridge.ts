@@ -10,7 +10,8 @@ import type { CSSProperties } from 'react';
 
 import type {
   AppearanceBootstrap,
-  AppearanceState
+  AppearanceState,
+  CustomCssItem
 } from '../../contracts/bootstrap/appearance-bootstrap';
 import type { FontControlsBootstrap } from '../../contracts/bootstrap/font-controls-bootstrap';
 import type { AppearancePort } from '../../contracts/ports/appearance-port';
@@ -84,6 +85,15 @@ export type UseEditorAppearanceBridgeOptions = Readonly<{
   wechatCopyStatus: WechatCopyStatusStore;
 }>;
 
+function activeCustomCssSignature(
+  customCss: ReadonlyArray<CustomCssItem>,
+  state: AppearanceState
+): string | null {
+  if ('custom' !== state.markdownTheme) return null;
+  const item = customCss.find(({ id }) => id === state.customCssId);
+  return item ? `${item.id}\0${item.scopedCss}\0${item.css}` : state.customCssId;
+}
+
 export function useEditorAppearanceBridge({
   appearance,
   appearancePort: rawAppearancePort,
@@ -127,6 +137,9 @@ export function useEditorAppearanceBridge({
   }> | null>(null);
   const codeThemeExplicitRef = useRef(appearance.codeThemeExplicit);
   const committedCodeThemeRef = useRef(appearance.state.codeTheme);
+  const committedCustomCssSignatureRef = useRef(
+    activeCustomCssSignature(appearance.customCss, appearance.state)
+  );
 
   const [appearanceSnapshot, setAppearanceSnapshot] = useState(() => ({
     customCss: appearance.customCss,
@@ -197,10 +210,17 @@ export function useEditorAppearanceBridge({
           committedCodeThemeRef.current !== state.codeTheme;
         const shouldPrepareCodeTheme =
           codeThemeChanged || codeThemeStylesheetDirty;
+        const nextCustomCssSignature = activeCustomCssSignature(
+          appearanceSnapshotRef.current.customCss,
+          state
+        );
+        const customCssContentChanged =
+          committedCustomCssSignatureRef.current !== nextCustomCssSignature;
         const appearanceChanged =
           previousState.markdownTheme !== state.markdownTheme
           || shouldPrepareCodeTheme
-          || previousState.customCssId !== state.customCssId;
+          || previousState.customCssId !== state.customCssId
+          || customCssContentChanged;
         const markupChanged =
           articleMarkupProfile(appearance, previousState)
           !== articleMarkupProfile(appearance, state);
@@ -444,6 +464,7 @@ export function useEditorAppearanceBridge({
         };
         documentSession?.replaceSubmissionState(submissionStateRef.current);
         previewAppearanceRef.current = state;
+        committedCustomCssSignatureRef.current = nextCustomCssSignature;
         const defaults = appearance.articleThemes.find(
           ({ id }) => id === state.markdownTheme
         )?.fontDefaults;
@@ -452,6 +473,7 @@ export function useEditorAppearanceBridge({
         }
         const customCssChanged =
           previousState.customCssId !== state.customCssId
+          || customCssContentChanged
           || ('custom' === state.markdownTheme
             && 'custom' !== previousState.markdownTheme);
         if (visualPreviewEditingRef.current) {
@@ -505,6 +527,19 @@ export function useEditorAppearanceBridge({
               nextSnapshot,
               codeThemeExplicitRef.current
             );
+            const nextActiveCustomCssSignature = activeCustomCssSignature(
+              result.snapshot.customCss,
+              previewAppearanceRef.current
+            );
+            if (
+              committedCustomCssSignatureRef.current
+              !== nextActiveCustomCssSignature
+            ) {
+              committedCustomCssSignatureRef.current =
+                nextActiveCustomCssSignature;
+              cancelWechatBackgroundPreparation();
+              cancelWechatCopyForThemeChange();
+            }
           }
         }
         return result;

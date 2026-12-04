@@ -14,6 +14,8 @@ import {
 	SAFE_DISPLAY_VALUES,
 	SEMANTIC_MARGIN_PROPERTIES,
 	SPECIAL_LAYOUT_PROPERTIES,
+	SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES,
+	SVG_GEOMETRY_STYLE_PROPERTIES,
 	SVG_STYLE_PROPERTIES,
 	TASK_LIST_CHECKBOX_STYLE_PROPERTIES,
 	TRANSIENT_ATTRIBUTE,
@@ -35,6 +37,7 @@ import {
 	semanticMarginSource,
 	semanticMarginValueForEligibleStyle,
 	semanticPaddingValueForEligibleStyle,
+	semanticPseudoPercentageDimension,
 	transportableTransformOriginSemantics,
 } from "./wechat-style-policy-semantics";
 import {
@@ -45,8 +48,12 @@ import {
 import {
 	fontWithoutZeroLineHeight,
 	shouldOmitZeroLineHeight,
+	taskCheckboxPortableGlyphFont,
 } from "./wechat-task-checkbox-style";
-import type { WechatTreePredicateCache } from "./wechat-tree-predicates";
+import {
+	isInteriorSvgGeometryElement,
+	type WechatTreePredicateCache,
+} from "./wechat-tree-predicates";
 
 export { splitSelectorList } from "../../../shared/css/selector-list";
 export {
@@ -78,9 +85,14 @@ export {
 	SIGNATURE_ORDINARY_ROOT_PSEUDO_PROPERTIES,
 	SIGNATURE_SPECIAL_PROPERTIES,
 	SIGNATURE_SPECIAL_PSEUDO_PROPERTIES,
+	SIGNATURE_SVG_GEOMETRY_NON_STOP_PROPERTIES,
+	SIGNATURE_SVG_GEOMETRY_PROPERTIES,
 	SIGNATURE_SVG_PROPERTIES,
 	SIGNATURE_SVG_PSEUDO_PROPERTIES,
 	SPECIAL_LAYOUT_PROPERTIES,
+	SVG_GEOMETRY_LAYOUT_PROPERTIES,
+	SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES,
+	SVG_GEOMETRY_STYLE_PROPERTIES,
 	SVG_STYLE_PROPERTIES,
 	TASK_LIST_CHECKBOX_STYLE_PROPERTIES,
 	TRANSIENT_ATTRIBUTE,
@@ -116,6 +128,7 @@ export {
 	semanticMarginValueForEligibleStyle,
 	semanticPaddingSignature,
 	semanticPaddingValue,
+	semanticPseudoPercentageDimension,
 	semanticTransformOriginSignature,
 	signatureStyleProperties,
 	transportableTransformOriginSemantics,
@@ -150,14 +163,39 @@ export function portableStyleValue(
 	computedContent = "",
 	specialLayout?: boolean,
 ): string {
-	if ("font" === property)
-		return fontWithoutZeroLineHeight(
+	if ("font" === property) {
+		const decodedPseudoContent = pseudoElement
+			? (pseudoContent(computedContent) ?? "")
+			: "";
+		const withoutZeroLineHeight = fontWithoutZeroLineHeight(
 			source,
 			value,
 			pseudoElement,
-			taskCheckboxPseudoHasTextContent(pseudoElement, computedContent),
+			"" !== decodedPseudoContent,
 			{ computed },
 		);
+		return taskCheckboxPortableGlyphFont(
+			source,
+			"font",
+			withoutZeroLineHeight,
+			pseudoElement,
+			decodedPseudoContent,
+			{ computed },
+		);
+	}
+	if ("font-family" === property) {
+		const decodedPseudoContent = pseudoElement
+			? (pseudoContent(computedContent) ?? "")
+			: "";
+		return taskCheckboxPortableGlyphFont(
+			source,
+			"font-family",
+			value,
+			pseudoElement,
+			decodedPseudoContent,
+			{ computed },
+		);
+	}
 	if (
 		"box-sizing" === property &&
 		!(specialLayout ?? supportsSpecialLayout(source)) &&
@@ -193,6 +231,30 @@ export type KeepStyleOptions = Readonly<{
 	sourceValue?: string | undefined;
 	svgElement?: boolean | undefined;
 }>;
+
+const ROOT_DISPLAY_VALUES = new Set(["block", "inline", "table"]);
+const SAFE_CONTAINER_TYPES = new Set([
+	"normal",
+	"size",
+	"inline-size",
+	"style",
+]);
+const SAFE_FLOAT_VALUES = new Set([
+	"none",
+	"left",
+	"right",
+	"inline-start",
+	"inline-end",
+]);
+const SAFE_CLEAR_VALUES = new Set([
+	"none",
+	"left",
+	"right",
+	"both",
+	"inline-start",
+	"inline-end",
+]);
+const SAFE_POSITION_VALUES = new Set(["static", "relative", "absolute"]);
 
 export function keepStyle(
 	property: string,
@@ -237,11 +299,7 @@ export function keepStyle(
 			!isTransparentBorderColor)
 	)
 		return false;
-	if (
-		root &&
-		"display" === property &&
-		!["block", "inline", "table"].includes(value)
-	)
+	if (root && "display" === property && !ROOT_DISPLAY_VALUES.has(value))
 		return false;
 	const isSvg =
 		svgElement ??
@@ -256,28 +314,11 @@ export function keepStyle(
 	}
 	if ("display" === property && true !== SAFE_DISPLAY_VALUES[value])
 		return false;
-	if (
-		"container-type" === property &&
-		!["normal", "size", "inline-size", "style"].includes(value)
-	)
+	if ("container-type" === property && !SAFE_CONTAINER_TYPES.has(value))
 		return false;
-	if (
-		"float" === property &&
-		!["none", "left", "right", "inline-start", "inline-end"].includes(value)
-	)
-		return false;
-	if (
-		"clear" === property &&
-		!["none", "left", "right", "both", "inline-start", "inline-end"].includes(
-			value,
-		)
-	)
-		return false;
-	if (
-		"position" === property &&
-		!["static", "relative", "absolute"].includes(value)
-	)
-		return false;
+	if ("float" === property && !SAFE_FLOAT_VALUES.has(value)) return false;
+	if ("clear" === property && !SAFE_CLEAR_VALUES.has(value)) return false;
+	if ("position" === property && !SAFE_POSITION_VALUES.has(value)) return false;
 	const preservesInheritedDefault =
 		PRESERVE_INHERITED_DEFAULT_STYLE_PROPERTIES.has(property);
 	if (
@@ -294,7 +335,7 @@ export function keepStyle(
 	) {
 		return false;
 	}
-	if (pseudoElement && ["width", "height"].includes(property)) {
+	if (pseudoElement && ("width" === property || "height" === property)) {
 		const sourceMatch =
 			/^(\d+(?:\.\d+)?)(?:px|em|rem|%|cqi|cqw|cqb|cqh|cqmin|cqmax)$/.exec(
 				sourceValue,
@@ -498,12 +539,13 @@ export type PortableStyleDeclarationContext = Readonly<{
 const PORTABLE_ORDINARY_ROOT_PROPERTIES = COPY_STYLE_PROPERTIES;
 const PORTABLE_ORDINARY_ROOT_PSEUDO_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
-	["width", "height"],
+	["width", "height", "transform", "rotate"],
 );
 const PORTABLE_ORDINARY_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	ORDINARY_LAYOUT_PROPERTIES,
 );
+const PORTABLE_ORDINARY_PSEUDO_PROPERTIES = uniqueStyleProperties(PORTABLE_ORDINARY_PROPERTIES, ["rotate"]);
 const PORTABLE_ORDINARY_TASK_CHECKBOX_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	TASK_LIST_CHECKBOX_STYLE_PROPERTIES,
@@ -513,6 +555,7 @@ const PORTABLE_SPECIAL_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	SPECIAL_LAYOUT_PROPERTIES,
 );
+const PORTABLE_SPECIAL_PSEUDO_PROPERTIES = uniqueStyleProperties(PORTABLE_SPECIAL_PROPERTIES, ["rotate"]);
 const PORTABLE_SVG_SPECIAL_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	SVG_STYLE_PROPERTIES,
@@ -539,13 +582,18 @@ export function portableStyleProperties(
 	const specialLayout =
 		precomputed?.specialLayout ?? supportsSpecialLayout(source);
 	if (!taskCheckbox && !svg) {
-		if (specialLayout) return PORTABLE_SPECIAL_PROPERTIES;
-		if (!root) return PORTABLE_ORDINARY_PROPERTIES;
+		if (specialLayout) return pseudoElement ? PORTABLE_SPECIAL_PSEUDO_PROPERTIES : PORTABLE_SPECIAL_PROPERTIES;
+		if (!root) return pseudoElement ? PORTABLE_ORDINARY_PSEUDO_PROPERTIES : PORTABLE_ORDINARY_PROPERTIES;
 		return pseudoElement
 			? PORTABLE_ORDINARY_ROOT_PSEUDO_PROPERTIES
 			: PORTABLE_ORDINARY_ROOT_PROPERTIES;
 	}
 	const isStop = svg && "stop" === source.localName.toLowerCase();
+	if (svg && !taskCheckbox && !pseudoElement && isInteriorSvgGeometryElement(source)) {
+		return isStop
+			? SVG_GEOMETRY_STYLE_PROPERTIES
+			: SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES;
+	}
 	if (svg && specialLayout && !taskCheckbox) {
 		return isStop
 			? PORTABLE_SVG_SPECIAL_PROPERTIES
@@ -695,6 +743,16 @@ export function appendPortableStyleDeclaration(
 					context.dimensionSemantics,
 				)
 			: null;
+	const semanticPseudoDimensionCandidate =
+		context.pseudoElement &&
+		!context.root &&
+		!context.specialLayout &&
+		context.semanticMarginEligible
+			? semanticPseudoPercentageDimension(
+					property,
+					context.semanticMarginComputed,
+				)
+			: null;
 	// Ordinary `transform-origin` transports the raw percentage/pixel/keyword
 	// semantics when the raw context still exposes them, so the origin stays
 	// relative to the paste target's own box instead of the source measurement
@@ -709,6 +767,7 @@ export function appendPortableStyleDeclaration(
 			? semanticCandidate
 			: (semanticPaddingCandidate ??
 				semanticMarginCandidate ??
+				semanticPseudoDimensionCandidate ??
 				(isOrdinaryDimension && semanticCandidate
 					? semanticCandidate
 					: materializedValue)));
@@ -733,7 +792,7 @@ export function appendPortableStyleDeclaration(
 			pseudoElement: context.pseudoElement,
 			pseudoElementContent,
 			root: context.root,
-			sourceValue: value,
+			sourceValue: semanticPseudoDimensionCandidate ?? value,
 			svgElement: context.svg,
 		})
 	) {

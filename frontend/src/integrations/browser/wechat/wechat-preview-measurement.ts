@@ -1,5 +1,8 @@
-import { type BrowserWechatClipboardRuntime, withTimeout } from './wechat-clipboard-runtime';
-import { THEME_IMAGE_FETCH_TIMEOUT_MS } from './wechat-background-images';
+import {
+  type BrowserWechatClipboardRuntime,
+  THEME_IMAGE_FETCH_TIMEOUT_MS,
+  withTimeout
+} from './wechat-clipboard-runtime';
 import { stripRawDimensionContextIdentityAttributes } from './wechat-dimension-semantics';
 import { clipboardSourceMarkup } from './wechat-source-freshness';
 import {

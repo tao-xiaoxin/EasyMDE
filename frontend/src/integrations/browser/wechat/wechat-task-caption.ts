@@ -711,6 +711,9 @@ export function taskCheckboxCaptionRegisteredGenerated(
   }
   const metadata = THEME_IMAGE_CLONE_OWNERS.get(element);
   if (!metadata || !THEME_IMAGE_CLONES.has(element)) return false;
+  if (metadata.carrier) {
+    return metadata.carrier.contains(element) && taskCheckboxCaptionRegisteredGenerated(run, metadata.carrier);
+  }
   return (
     taskCheckboxCaptionGeneratedOwnerBelongs(run, metadata.owner) &&
     taskCheckboxCaptionThemeImageSlotMatches(element, metadata)

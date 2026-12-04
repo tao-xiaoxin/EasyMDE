@@ -60,6 +60,7 @@ export {
 	type PreparedClipboardFallback,
 	type PreparedClipboardPayload,
 	type PreparedClipboardPayloadCache,
+	type PreparedClipboardPayloadOwner,
 	type PreparedClipboardSerializationOwnerCleanupRegistration,
 	type PreparedClipboardSerializationReady,
 	type PreparedMermaidContentBoxEvidence,
@@ -108,11 +109,9 @@ export async function preparedClipboardPayloadAfterWrite(
 			if (existing.sourceMarkup !== clipboardSourceMarkup(preview)) {
 				existing = undefined;
 			} else if (
-				"live" === existing.layoutOwner &&
-				existing.backgroundCancel &&
-				isPreviewHidden(preview, runtime)
+				("live" === existing.layoutOwner) === isPreviewHidden(preview, runtime)
 			) {
-				existing.backgroundCancel();
+				existing.backgroundCancel?.();
 				assertPortableCopyCurrent(preview, guard, sourceFreshness);
 				existing = undefined;
 			} else {
@@ -356,6 +355,7 @@ export async function preparedClipboardPayloadAfterWrite(
 			contentBoxes,
 			onContentBoxesAdopted,
 		);
+		prepared.owner = "copy";
 		contentBoxesTransferred = true;
 		if (!activeOwnerCleanupAccepted) dimensionSemantics = null;
 		transition = null;

@@ -1,6 +1,8 @@
+import { preserveAnchorTextLeafStyles } from "./wechat-anchor-text-leaf-style";
 import {
 	EXPORT_TEXT_NORMALIZATIONS,
 	GENERATED_EMPTY_HEADING_SUFFIX_CLONES,
+	GENERATED_TEXT_LEAF_WRAPPERS,
 	HEADING_EMPTY_PSEUDO_FLOW_CLONES,
 	HIDDEN_NODES,
 	INLINE_TEXT_MARKER_CLONES,
@@ -11,13 +13,23 @@ import {
 	MERMAID_SVG_ROOTS,
 	TASK_LIST_CHECKBOX_CLONES,
 	THEME_HEADING_SUFFIX_CLONES,
+	THEME_IMAGE_BACKDROP_CARRIERS,
 	THEME_IMAGE_CLONES,
 	WECHAT_MATH_EMPTY_TRANSPORT_CARRIERS,
 	WECHAT_PNG_GENERATED_IMAGES,
 	WECHAT_PNG_VISUAL_CLONES,
 	WECHAT_STRUCTURE_REPLACEMENTS,
 } from "./wechat-clone-metadata";
+import {
+	formatCssDeclaration,
+	splitCssDeclarations,
+} from "./wechat-css-list";
+import {
+	applyWechatHrSvgBackgroundProjections,
+	type WechatHrSvgBackgroundCapture,
+} from "./wechat-hr-svg-background";
 import { normalizePortableTables } from "./wechat-list-table-layout";
+import { applyNativeListMarkerPaint } from "./wechat-native-list-marker-paint";
 import {
 	applyNestedOrdinaryListProjection,
 	type WechatNestedListProjectionCapture,
@@ -36,12 +48,14 @@ import {
 	wrapMermaidLabelContents,
 } from "./wechat-portable-content";
 import { normalizePortableMedia } from "./wechat-portable-media";
+import { finiteCssPixelValue } from "./wechat-preview-measurement";
 import { generatedHeadingAfterContentIsEmpty } from "./wechat-pseudo-elements";
 import { replaceDeclarations } from "./wechat-style-declarations";
 import {
 	appendDeclarations,
 	markWechatGradientDarkmodeExemptions,
 } from "./wechat-style-policy";
+import { MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX } from "./wechat-style-policy-catalog";
 import type { WechatSvgPortableIntegration } from "./wechat-svg-portable-integration";
 import {
 	applyWechatTableNativeGridForSerialization,
@@ -191,8 +205,12 @@ export function wrapTextLeaves(root: HTMLElement): void {
 				previousSibling.parentElement === parent,
 		);
 		if (directTaskCaptionText) return;
+		const isListItemOwner =
+			"LI" === parent.tagName ||
+			("SECTION" === parent.tagName &&
+				"listitem" === parent.getAttribute("role"));
 		const inlineMarkerLeaf = Boolean(
-			"LI" === parent.tagName &&
+			isListItemOwner &&
 				parent.childNodes.length === 2 &&
 				previousSibling instanceof Element &&
 				INLINE_TEXT_MARKER_CLONES.has(previousSibling) &&
@@ -207,6 +225,7 @@ export function wrapTextLeaves(root: HTMLElement): void {
 			leaf.setAttribute("leaf", "");
 		else leaf.style.setProperty("display", "inline");
 		leaf.textContent = value;
+		GENERATED_TEXT_LEAF_WRAPPERS.add(leaf);
 		parent.replaceChild(leaf, textNode);
 		if (taskCheckboxCaptionBinding) {
 			TASK_LIST_CHECKBOX_CAPTION_LEAF_WRAPPERS.add(leaf);
@@ -266,12 +285,96 @@ export function removeOmittedNodes(
 	}
 }
 
+export { MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX };
+
+const PORTABLE_ROOT_PADDING_LONGHANDS = [
+	"padding-top",
+	"padding-right",
+	"padding-bottom",
+	"padding-left",
+] as const;
+
+const PORTABLE_ROOT_PADDING_PROPERTIES = new Set<string>([
+	"padding",
+	...PORTABLE_ROOT_PADDING_LONGHANDS,
+]);
+
+/**
+ * Caps excessive desktop horizontal padding on the serialized root `<section>`
+ * so wide theme side margins (such as 50px on desktop preview panes) do not
+ * crush narrow mobile WeChat Reader columns, while leaving themes at or below
+ * the cap, vertical padding, borders, backgrounds, and descendants untouched.
+ */
+export function clampPortableRootHorizontalPadding(root: HTMLElement): void {
+	const style = root.style;
+	if (!style) return;
+	const leftPixels = finiteCssPixelValue(
+		style.getPropertyValue("padding-left"),
+	);
+	const rightPixels = finiteCssPixelValue(
+		style.getPropertyValue("padding-right"),
+	);
+	const clampLeft =
+		null !== leftPixels && leftPixels > MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX;
+	const clampRight =
+		null !== rightPixels &&
+		rightPixels > MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX;
+	if (!clampLeft && !clampRight) return;
+
+	// Emit effective padding longhands in strict TRBL order while removing any
+	// competing shorthand or stale longhands so browsers and CSSOM agree.
+	const updatedPaddingDeclarations: string[] = [];
+	for (const property of PORTABLE_ROOT_PADDING_LONGHANDS) {
+		const rawValue = style.getPropertyValue(property).trim();
+		if (!rawValue) continue;
+		const clampedValue =
+			("padding-left" === property && clampLeft) ||
+			("padding-right" === property && clampRight)
+				? `${MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX}px`
+				: rawValue;
+		const important =
+			"important" === style.getPropertyPriority(property) ? "!important" : "";
+		updatedPaddingDeclarations.push(`${property}:${clampedValue}${important}`);
+	}
+	const existing = root.getAttribute("style") ?? "";
+	const retained = splitCssDeclarations(existing)
+		.filter(
+			(declaration) =>
+				!PORTABLE_ROOT_PADDING_PROPERTIES.has(declaration.property),
+		)
+		.map(formatCssDeclaration);
+	root.setAttribute(
+		"style",
+		[...retained, ...updatedPaddingDeclarations].filter(Boolean).join(";"),
+	);
+
+	// Synchronize negative horizontal bleed margins on direct root backdrop
+	// carriers so clamping desktop root padding never leaves them overflowing.
+	const syncedCarrierMargins: string[] = [];
+	if (clampLeft) {
+		syncedCarrierMargins.push(
+			`margin-left:-${MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX}px`,
+		);
+	}
+	if (clampRight) {
+		syncedCarrierMargins.push(
+			`margin-right:-${MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX}px`,
+		);
+	}
+	for (const child of Array.from(root.children)) {
+		if (!THEME_IMAGE_BACKDROP_CARRIERS.has(child)) continue;
+		replaceDeclarations(child, syncedCarrierMargins);
+	}
+}
+
 export function finalizeMarkup(
 	clone: HTMLElement,
 	fragmentIds: Set<string>,
 	tableNativeGridPlans: readonly WechatTableNativeGridSerializationPlan[] = [],
 	nestedListProjectionCaptures: readonly WechatNestedListProjectionCapture[] = [],
 	cloneIdentity: ReadonlyMap<Element, Element> = new Map(),
+	hrSvgBackgroundCaptures: readonly WechatHrSvgBackgroundCapture[] = [],
+	inlinePseudoPaintLinkClones: ReadonlySet<Element> = new Set(),
 ): HTMLElement {
 	wrapKaTeXVisualRoots(clone);
 	const themeHeadingSuffixClones: Element[] = [];
@@ -295,6 +398,7 @@ export function finalizeMarkup(
 	projectCompleteTaskListStructures(normalized);
 	retainReferencedFragmentIds(normalized, fragmentIds);
 	appendDeclarations(normalized, ["max-width:100%", "margin:0 auto"]);
+	clampPortableRootHorizontalPadding(normalized);
 	normalized.querySelectorAll("img, video").forEach((element) => {
 		const generatedVisualOwner =
 			element.parentElement?.getAttribute("data-ignore-width") === "";
@@ -371,6 +475,8 @@ export function finalizeMarkup(
 	wrapCodeLines(normalized);
 	preserveCodeLineWhitespace(normalized);
 	wrapTextLeaves(normalized);
+	applyNativeListMarkerPaint(normalized);
+	preserveAnchorTextLeafStyles(normalized, inlinePseudoPaintLinkClones);
 	normalizeCodeWhitespace(normalized);
 	wrapCodeRows(normalized);
 	themeHeadingSuffixClones.forEach((element) => {
@@ -404,6 +510,11 @@ export function finalizeMarkup(
 	if (exportTextNormalizations)
 		EXPORT_TEXT_NORMALIZATIONS.set(normalized, exportTextNormalizations);
 	assertTaskCheckboxCaptionRuns(normalized, exportTextNormalizations);
+	applyWechatHrSvgBackgroundProjections(
+		normalized,
+		hrSvgBackgroundCaptures,
+		cloneIdentity,
+	);
 	markWechatGradientDarkmodeExemptions(normalized);
 	return normalized;
 }

@@ -74,6 +74,7 @@ export function createBrowserWechatClipboard(
 ): BrowserWechatClipboardPort {
 	const backgroundAssetCache: BackgroundAssetCache = new Map();
 	const preparedPayloads: PreparedClipboardPayloadCache = new WeakMap();
+	const activeForegroundCopies = new WeakMap<HTMLElement, number>();
 	const backgroundPreparations: BackgroundPreparationCache = new WeakMap();
 	const geometryMeasurements: PreviewGeometryMeasurementCache = new WeakMap();
 	const mathVectorAtlasCache = createWechatMathVectorAtlasCache();
@@ -94,6 +95,17 @@ export function createBrowserWechatClipboard(
 		nextPreparationSequence,
 		preparedPayloads,
 		runtime,
+	};
+	const trackForegroundPreview = (target: HTMLElement): void => {
+		activeForegroundCopies.set(
+			target,
+			(activeForegroundCopies.get(target) ?? 0) + 1,
+		);
+	};
+	const untrackForegroundPreview = (target: HTMLElement): void => {
+		const remaining = (activeForegroundCopies.get(target) ?? 1) - 1;
+		if (remaining > 0) activeForegroundCopies.set(target, remaining);
+		else activeForegroundCopies.delete(target);
 	};
 
 	const runCopy = async (
@@ -169,6 +181,12 @@ export function createBrowserWechatClipboard(
 
 		if (isModernClipboardRuntime(runtime)) {
 			let readyPreview: ReadyPreviewResolution | null = null;
+			let copySettled = false;
+			const trackedPreviews: HTMLElement[] = [];
+			if (!pngConversionEnabled) {
+				trackedPreviews.push(preview);
+				trackForegroundPreview(preview);
+			}
 			try {
 				// Claim a matching hidden geometry lease synchronously with the user
 				// activation. Theme/mode layout work may make the Preview visible
@@ -186,6 +204,17 @@ export function createBrowserWechatClipboard(
 					options,
 					requiresPreviewResolution,
 				);
+				if (!pngConversionEnabled && requiresPreviewResolution) {
+					void readyPreview.promise.then(
+						(resolved) => {
+							if (!copySettled && resolved !== preview) {
+								trackedPreviews.push(resolved);
+								trackForegroundPreview(resolved);
+							}
+						},
+						() => undefined,
+					);
+				}
 				const transaction = pngConversionEnabled
 					? createPngCopyTransaction({
 							copyGuard,
@@ -224,6 +253,9 @@ export function createBrowserWechatClipboard(
 				prestartedWrite?.disposeColdSourceFreshness?.();
 				prestartedWrite?.reject(error);
 				throw error;
+			} finally {
+				copySettled = true;
+				trackedPreviews.forEach(untrackForegroundPreview);
 			}
 		}
 
@@ -250,9 +282,30 @@ export function createBrowserWechatClipboard(
 			const prepared = preparedPayloads.get(preview);
 			if (!prepared) return;
 			preparedPayloads.delete(preview);
-			prepared.backgroundCancel?.();
-			prepared.cancel?.();
-			prepared.contentBoxes?.cleanup();
+			const hasActiveCopy = (activeForegroundCopies.get(preview) ?? 0) > 0;
+			const isCopyOwned = "copy" === prepared.owner && hasActiveCopy;
+			const deferContentBoxesCleanup = (): void => {
+				const cleanupContentBoxes = (): void => {
+					if (preparedPayloads.get(preview) !== prepared) {
+						prepared.contentBoxes?.cleanup();
+					}
+				};
+				void prepared.promise.then(cleanupContentBoxes, cleanupContentBoxes);
+			};
+			if (isCopyOwned) {
+				if (prepared.payload) {
+					prepared.contentBoxes?.cleanup();
+				} else {
+					deferContentBoxesCleanup();
+				}
+			} else if (hasActiveCopy && !prepared.payload) {
+				prepared.backgroundCancel?.();
+				deferContentBoxesCleanup();
+			} else {
+				prepared.backgroundCancel?.();
+				prepared.cancel?.();
+				prepared.contentBoxes?.cleanup();
+			}
 			if (prepared.fallback?.contentBoxes !== prepared.contentBoxes) {
 				prepared.fallback?.contentBoxes?.cleanup();
 			}

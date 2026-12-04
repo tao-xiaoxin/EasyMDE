@@ -1,10 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { createBrowserWechatClipboard } from './create-browser-wechat-clipboard';
 import {
+  blobText,
   declaration,
+  declaredStylePixels,
+  declaredStyleValue,
+  dispatchSuccessfulLegacyCopy,
   installClipboardTestEnvironment
 } from './wechat-clipboard-test-fixtures';
 import { keepStyle, portableStyleValue } from './wechat-style-policy';
+import { TASK_CHECKBOX_PORTABLE_CHECKMARK_FONT_FAMILY } from './wechat-task-checkbox-style';
 import { expectTaskStaticAllocation } from './wechat-task-static-flow-test-fixtures';
 
 describe('task checkbox style policy', () => {
@@ -259,4 +265,228 @@ describe('createBrowserWechatClipboard', () => {
   it('keeps the physical task allocation for a right to left formatting context', async () => {
     await expectTaskStaticAllocation({ direction: 'rtl', width: 335 });
   });
+
+  it.each([false, true] as const)(
+    'normalizes webfont/serif checkmark pseudo font while preserving inset checkbox static-flow geometry (%s path)',
+    async (synchronousCopy) => {
+      const writes: unknown[] = [];
+      let legacyHtml = '';
+      const originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
+      class ClipboardItemStub {
+        constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {
+          if (synchronousCopy) throw new Error('synchronous-clipboard-item-failure');
+        }
+      }
+      if (synchronousCopy) {
+        Object.defineProperty(document, 'execCommand', {
+          configurable: true,
+          value: vi.fn(() => {
+            legacyHtml = document.querySelector('.easymde-copy-sandbox')?.innerHTML ?? '';
+            dispatchSuccessfulLegacyCopy();
+            return true;
+          })
+        });
+      }
+      const preview = document.createElement('article');
+      preview.setAttribute('data-easymde-preview-html-sink', '1');
+      preview.innerHTML =
+        '<ul class="task-list"><li class="task-list-item"><input class="easymde-task-checkbox" type="checkbox" checked>Done task</li></ul>';
+      document.body.appendChild(preview);
+      const sourceHtml = preview.innerHTML;
+      const rect = (left: number, top: number, boxWidth: number, boxHeight: number): DOMRect =>
+        ({
+          bottom: top + boxHeight,
+          height: boxHeight,
+          left,
+          right: left + boxWidth,
+          top,
+          width: boxWidth,
+          x: left,
+          y: top
+        }) as DOMRect;
+      const originalRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect');
+      const originalRangeClientRects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+      Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+        configurable: true,
+        value: function (this: HTMLElement): DOMRect {
+          if (this.matches('article, ul.task-list')) return rect(0, 0, 655, 40);
+          if (this.matches('li.task-list-item')) return rect(3.75, 4, 651.25, 27.75);
+          if (this.matches('input.easymde-task-checkbox')) return rect(3.75, 10, 13, 13);
+          return originalRect?.value?.call(this) ?? rect(0, 0, 0, 0);
+        }
+      });
+      Object.defineProperty(Range.prototype, 'getClientRects', {
+        configurable: true,
+        value: (): DOMRect[] => [rect(24.25, 8, 60, 17.5)]
+      });
+      const webfontSerifStack = '"Local Web Serif", Lora, Georgia, "Times New Roman", serif';
+      const baseStyle = {
+        background: 'none',
+        'background-color': 'rgba(0, 0, 0, 0)',
+        'background-image': 'none',
+        'border-bottom-style': 'none',
+        'border-bottom-width': '0px',
+        'border-left-style': 'none',
+        'border-left-width': '0px',
+        'border-right-style': 'none',
+        'border-right-width': '0px',
+        'border-top-style': 'none',
+        'border-top-width': '0px',
+        'box-shadow': 'none',
+        'box-sizing': 'border-box',
+        clear: 'none',
+        color: 'rgb(15, 23, 42)',
+        display: 'block',
+        filter: 'none',
+        float: 'none',
+        font: `15px / 27.75px ${webfontSerifStack}`,
+        'font-family': webfontSerifStack,
+        'font-size': '15px',
+        'font-weight': '400',
+        height: 'auto',
+        'line-height': '27.75px',
+        'list-style-image': 'none',
+        'list-style-position': 'outside',
+        'list-style-type': 'none',
+        'margin-bottom': '0px',
+        'margin-left': '0px',
+        'margin-right': '0px',
+        'margin-top': '0px',
+        'max-height': 'none',
+        'max-width': 'none',
+        'min-height': '0px',
+        'min-width': '0px',
+        opacity: '1',
+        overflow: 'visible',
+        'overflow-x': 'visible',
+        'overflow-y': 'visible',
+        'padding-bottom': '0px',
+        'padding-left': '0px',
+        'padding-right': '0px',
+        'padding-top': '0px',
+        position: 'static',
+        transform: 'none',
+        'transform-origin': '50% 50%',
+        visibility: 'visible',
+        width: 'auto',
+        'z-index': 'auto'
+      };
+      try {
+        const clipboard = createBrowserWechatClipboard({
+          blob: Blob,
+          clipboardItem: ClipboardItemStub as unknown as typeof ClipboardItem,
+          document,
+          getComputedStyle: (element, pseudo) => {
+            if (pseudo) {
+              if (element.matches('input.easymde-task-checkbox') && '::after' === pseudo) {
+                return declaration({
+                  ...baseStyle,
+                  bottom: '0px',
+                  color: 'rgb(255, 255, 255)',
+                  content: '"✓"',
+                  display: 'block',
+                  font: `600 11px / 11px ${webfontSerifStack}`,
+                  'font-family': webfontSerifStack,
+                  'font-size': '11px',
+                  'font-weight': '600',
+                  height: '11px',
+                  left: '0px',
+                  'line-height': '11px',
+                  position: 'absolute',
+                  right: '0px',
+                  'text-align': 'center',
+                  top: '0px',
+                  width: '11px'
+                });
+              }
+              return declaration({ content: 'none', display: 'none' });
+            }
+            if (element.matches('input.easymde-task-checkbox')) {
+              return declaration({
+                ...baseStyle,
+                '-webkit-appearance': 'none',
+                appearance: 'none',
+                background: 'rgb(231, 76, 60)',
+                'background-color': 'rgb(231, 76, 60)',
+                'border-bottom-color': 'rgb(231, 76, 60)',
+                'border-bottom-style': 'solid',
+                'border-bottom-width': '1px',
+                'border-left-color': 'rgb(231, 76, 60)',
+                'border-left-style': 'solid',
+                'border-left-width': '1px',
+                'border-radius': '2px',
+                'border-right-color': 'rgb(231, 76, 60)',
+                'border-right-style': 'solid',
+                'border-right-width': '1px',
+                'border-top-color': 'rgb(231, 76, 60)',
+                'border-top-style': 'solid',
+                'border-top-width': '1px',
+                'box-shadow': 'rgb(255, 255, 255) 0px 0px 0px 2px inset',
+                color: 'rgb(231, 76, 60)',
+                display: 'inline-block',
+                font: `600 11px / 11px ${webfontSerifStack}`,
+                'font-family': webfontSerifStack,
+                'font-size': '11px',
+                'font-weight': '600',
+                height: '13px',
+                'line-height': '11px',
+                'margin-right': '7.5px',
+                'margin-top': '3px',
+                'max-width': '13px',
+                'min-width': '13px',
+                position: 'relative',
+                'text-align': 'center',
+                width: '13px'
+              });
+            }
+            if (element.matches('li.task-list-item')) {
+              return declaration({ ...baseStyle, display: 'list-item' });
+            }
+            return declaration(baseStyle);
+          },
+          getSelection: () => window.getSelection(),
+          pageOffset: () => ({ x: 0, y: 0 }),
+          scrollTo: vi.fn(),
+          write: vi.fn(async (items: unknown[]) => {
+            writes.push(...items);
+          })
+        });
+        await clipboard.copy(preview);
+        const modernHtmlBlob = (writes[0] as ClipboardItemStub | undefined)?.payload['text/html'];
+        if (!synchronousCopy && !modernHtmlBlob) throw new Error('missing-html-blob');
+        const html = synchronousCopy ? legacyHtml : await blobText(modernHtmlBlob as Blob | PromiseLike<Blob>);
+        const parsed = new DOMParser().parseFromString(html, 'text/html');
+        const checkbox = parsed.querySelector('[role="checkbox"][aria-checked="true"]');
+        expect(checkbox).toBeTruthy();
+        const marker = checkbox?.querySelector('span[aria-hidden="true"]');
+        if (!marker) throw new Error('missing-checkmark-marker');
+        expect(marker.textContent).toBe('✓');
+        expect(declaredStyleValue(marker, 'font-family')).toBe(
+          TASK_CHECKBOX_PORTABLE_CHECKMARK_FONT_FAMILY
+        );
+        expect(declaredStyleValue(marker, 'font')).toBe(
+          `600 11px / 11px ${TASK_CHECKBOX_PORTABLE_CHECKMARK_FONT_FAMILY}`
+        );
+        expect(declaredStylePixels(marker, 'width')).toBe(11);
+        expect(declaredStylePixels(marker, 'height')).toBe(11);
+        expect(declaredStyleValue(marker, 'float')).toBe('left');
+        expect(declaredStyleValue(marker, 'position')).toBe('static');
+        expect(declaredStylePixels(marker, 'margin-left')).toBe(0);
+        expect(declaredStylePixels(marker, 'margin-right')).toBe(-11);
+        expect(declaredStylePixels(marker, 'margin-top')).toBe(0);
+        expect(declaredStylePixels(marker, 'margin-bottom')).toBe(-11);
+        expect(preview.innerHTML).toBe(sourceHtml);
+      } finally {
+        preview.remove();
+        if (originalRect) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', originalRect);
+        if (originalRangeClientRects) {
+          Object.defineProperty(Range.prototype, 'getClientRects', originalRangeClientRects);
+        } else {
+          delete (Range.prototype as Partial<Range>).getClientRects;
+        }
+        if (originalExecCommand) Object.defineProperty(document, 'execCommand', originalExecCommand);
+        else delete (document as Partial<Document>).execCommand;
+      }
+    }
+  );
 });

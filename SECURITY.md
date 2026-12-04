@@ -18,7 +18,7 @@ Sites should update to the latest EasyMDE release before reporting a vulnerabili
 
 EasyMDE security work should preserve the current boundaries:
 
-- EasyMDE is opt-in per post/page and must not take over unrelated admin pages.
+- EasyMDE loads for post types explicitly supported by `easymde_supported_post_types` (post and page by default) with zero writes on open, and does not take over unrelated admin pages.
 - State-changing admin saves require the EasyMDE nonce and `current_user_can( 'edit_post', $post_id )`.
 - REST requests with `post_id` require edit access to that post.
 - Custom CSS write/delete operations require `unfiltered_html` and access only the current user's library.

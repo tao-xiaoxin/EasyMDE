@@ -240,6 +240,7 @@ export const DEFAULT_STYLE_VALUES: Record<string, Set<string>> = {
 	"row-gap": new Set(["normal", "0px"]),
 	top: new Set(["auto"]),
 	transform: new Set(["none"]),
+	rotate: new Set(["none"]),
 	"transform-box": new Set(["view-box"]),
 	"vector-effect": new Set(["none"]),
 	"vertical-align": new Set(["baseline"]),
@@ -271,6 +272,8 @@ export function uniqueStyleProperties(
 	return [...new Set(groups.flat())];
 }
 
+export const MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX = 16;
+
 export const ROOT_EXPORT_STYLE_PROPERTIES = new Set(
 	uniqueStyleProperties(
 		COPY_STYLE_PROPERTIES,
@@ -280,6 +283,13 @@ export const ROOT_EXPORT_STYLE_PROPERTIES = new Set(
 		[
 			"content",
 			"direction",
+			"position",
+			"float",
+			"writing-mode",
+			"column-count",
+			"column-width",
+			"--easymde-portable-padding-left",
+			"--easymde-portable-padding-right",
 			"box-sizing",
 			"visibility",
 			"content-visibility",
@@ -400,6 +410,32 @@ export const SIGNATURE_SPECIAL_PROPERTIES = uniqueStyleProperties(
 	["direction"],
 );
 
+export const SVG_GEOMETRY_LAYOUT_PROPERTIES = [
+	"display",
+	"width",
+	"height",
+	"font-family",
+	"font-size",
+	...SEMANTIC_MARGIN_PROPERTIES,
+	"opacity",
+	"color",
+	"transform",
+	"transform-origin",
+	"overflow",
+	"overflow-x",
+	"overflow-y",
+] as const;
+
+export const SVG_GEOMETRY_STYLE_PROPERTIES = uniqueStyleProperties(
+	SVG_GEOMETRY_LAYOUT_PROPERTIES,
+	SVG_STYLE_PROPERTIES,
+);
+
+export const SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES =
+	SVG_GEOMETRY_STYLE_PROPERTIES.filter(
+		(property) => "stop-color" !== property && "stop-opacity" !== property,
+	);
+
 export const SIGNATURE_SVG_PROPERTIES = uniqueStyleProperties(
 	COPY_STYLE_PROPERTIES,
 	SVG_STYLE_PROPERTIES,
@@ -407,19 +443,29 @@ export const SIGNATURE_SVG_PROPERTIES = uniqueStyleProperties(
 	["direction"],
 );
 
+export const SIGNATURE_SVG_GEOMETRY_PROPERTIES = uniqueStyleProperties(
+	SVG_GEOMETRY_STYLE_PROPERTIES,
+	["direction"],
+);
+
+export const SIGNATURE_SVG_GEOMETRY_NON_STOP_PROPERTIES = uniqueStyleProperties(
+	SVG_GEOMETRY_NON_STOP_STYLE_PROPERTIES,
+	["direction"],
+);
+
 export const SIGNATURE_ORDINARY_ROOT_PSEUDO_PROPERTIES = uniqueStyleProperties(
 	SIGNATURE_ORDINARY_ROOT_PROPERTIES,
-	["content", "width", "height", "box-sizing"],
+	["content", "width", "height", "box-sizing", "transform", "rotate"],
 );
 
 export const SIGNATURE_ORDINARY_PSEUDO_PROPERTIES = uniqueStyleProperties(
 	SIGNATURE_ORDINARY_PROPERTIES,
-	["content", "width", "height"],
+	["content", "width", "height", "rotate"],
 );
 
 export const SIGNATURE_SPECIAL_PSEUDO_PROPERTIES = uniqueStyleProperties(
 	SIGNATURE_SPECIAL_PROPERTIES,
-	["content", "width", "height"],
+	["content", "width", "height", "rotate"],
 );
 
 export const SIGNATURE_SVG_PSEUDO_PROPERTIES = uniqueStyleProperties(

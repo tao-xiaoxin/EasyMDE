@@ -306,58 +306,64 @@ export function useEditorMediaUploadBridge({
 
   wechatSessionRef.current = wechatSession;
 
-  const requestWechatCopy = useCallback(() => {
-    if (
-      !rootActiveRef.current
-      || wechatCopyPendingRef.current
-      || null !== appearanceTransitionPendingRef.current
-    ) {
-      return Promise.resolve(false);
-    }
-    const sequence = ++wechatCopySequenceRef.current;
-    wechatCopyPendingRef.current = true;
-    clearScheduledWechatPreparation();
-    let operation: ReturnType<typeof wechatSession.copy>;
-    try {
-      // Keep the session call in the originating click/key activation task. The
-      // Clipboard adapter owns the activation-sensitive browser write.
-      operation = wechatSession.copy();
-      wechatCopyStatus.setPending(true);
-    } catch (error) {
-      if (wechatCopySequenceRef.current === sequence) {
-        wechatCopyPendingRef.current = false;
+  const requestWechatCopy = useCallback(
+    (origin: 'ordinary' | 'immersive' = 'ordinary') => {
+      if (
+        !rootActiveRef.current
+        || wechatCopyPendingRef.current
+        || null !== appearanceTransitionPendingRef.current
+      ) {
+        return Promise.resolve(false);
       }
-      throw error;
-    }
-    return operation
-      .then(
-        (result) =>
-          rootActiveRef.current
-          && wechatCopySequenceRef.current === sequence
-          && 'copied' === result.status
-      )
-      .finally(() => {
-        if (
-          rootActiveRef.current
-          && wechatCopySequenceRef.current === sequence
-        ) {
+      const sequence = ++wechatCopySequenceRef.current;
+      wechatCopyPendingRef.current = true;
+      if ('ordinary' === origin) {
+        wechatCopyStatus.clearCopied();
+      }
+      clearScheduledWechatPreparation();
+      let operation: ReturnType<typeof wechatSession.copy>;
+      try {
+        // Keep the session call in the originating click/key activation task. The
+        // Clipboard adapter owns the activation-sensitive browser write.
+        operation = wechatSession.copy();
+        wechatCopyStatus.setPending(true);
+      } catch (error) {
+        if (wechatCopySequenceRef.current === sequence) {
           wechatCopyPendingRef.current = false;
-          wechatCopyStatus.setPending(false);
-          scheduleWechatPreparationAfterCopyRef.current?.();
         }
-      });
-  }, [
-    appearanceTransitionPendingRef,
-    clearScheduledWechatPreparation,
-    rootActiveRef,
-    wechatCopyPendingRef,
-    wechatCopySequenceRef,
-    wechatCopyStatus,
-    wechatSession
-  ]);
+        throw error;
+      }
+      return operation
+        .then(
+          (result) =>
+            rootActiveRef.current
+            && wechatCopySequenceRef.current === sequence
+            && 'copied' === result.status
+        )
+        .finally(() => {
+          if (
+            rootActiveRef.current
+            && wechatCopySequenceRef.current === sequence
+          ) {
+            wechatCopyPendingRef.current = false;
+            wechatCopyStatus.setPending(false);
+            scheduleWechatPreparationAfterCopyRef.current?.();
+          }
+        });
+    },
+    [
+      appearanceTransitionPendingRef,
+      clearScheduledWechatPreparation,
+      rootActiveRef,
+      wechatCopyPendingRef,
+      wechatCopySequenceRef,
+      wechatCopyStatus,
+      wechatSession
+    ]
+  );
 
   const copyWechatFromImmersive = useCallback(
-    () => requestWechatCopy(),
+    () => requestWechatCopy('immersive'),
     [requestWechatCopy]
   );
 
@@ -503,6 +509,7 @@ export function useEditorMediaUploadBridge({
       wechatCopySequenceRef.current += 1;
       wechatCopyPendingRef.current = false;
       wechatCopyStatus.setPending(false);
+      wechatCopyStatus.clearCopied();
       if (wechatSessionRef.current === wechatSession) {
         wechatSessionRef.current = null;
       }

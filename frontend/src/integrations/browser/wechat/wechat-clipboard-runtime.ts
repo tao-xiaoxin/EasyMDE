@@ -3,6 +3,7 @@ import type { MermaidContentBox, MermaidContentBoxLease } from './wechat-mermaid
 import { assertPngConversionCurrent, type WechatPngConversionContext } from './wechat-png-conversion-policy';
 
 export const BACKGROUND_SERIALIZATION_YIELD_BUDGET_MS = 8;
+export const THEME_IMAGE_FETCH_TIMEOUT_MS = 10_000;
 
 export type ClipboardItemConstructor = new (payload: Record<string, Blob | PromiseLike<Blob>>) => unknown;
 
@@ -26,6 +27,106 @@ export type BrowserWechatClipboardRuntime = Readonly<{
 }>;
 
 export type SerializationYield = (() => Promise<void>) & { shouldYield: () => boolean };
+
+export type SlicePseudoStyleMemo<T> = Readonly<{
+  clear: () => void;
+  read: (element: Element, pseudoElement?: string) => T;
+}>;
+
+export type SliceGetComputedStyleCache = Readonly<{
+  clear: () => void;
+  getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'];
+}>;
+
+export type SliceComputedStyleCache = Readonly<{
+  clear: () => void;
+  getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle'];
+  runtime: BrowserWechatClipboardRuntime;
+}>;
+
+/**
+ * Memoizes `(element, pseudoElement)` lookups within a single synchronous work
+ * slice. Callers MUST invoke `clear()` across every browser yield or async
+ * suspension so mid-walk style mutations are never missed.
+ */
+export function createSlicePseudoStyleMemo<T>(
+  read: (element: Element, pseudoElement?: string) => T
+): SlicePseudoStyleMemo<T> {
+  let elementValues = new WeakMap<Element, T>();
+  let beforeValues = new WeakMap<Element, T>();
+  let afterValues = new WeakMap<Element, T>();
+  let otherPseudoValues = new WeakMap<Element, Map<string, T>>();
+
+  const cachedRead = (element: Element, pseudoElement?: string): T => {
+    if (!pseudoElement) {
+      if (elementValues.has(element)) return elementValues.get(element) as T;
+      const value = read(element);
+      elementValues.set(element, value);
+      return value;
+    }
+    if ('::before' === pseudoElement) {
+      if (beforeValues.has(element)) return beforeValues.get(element) as T;
+      const value = read(element, pseudoElement);
+      beforeValues.set(element, value);
+      return value;
+    }
+    if ('::after' === pseudoElement) {
+      if (afterValues.has(element)) return afterValues.get(element) as T;
+      const value = read(element, pseudoElement);
+      afterValues.set(element, value);
+      return value;
+    }
+    let map = otherPseudoValues.get(element);
+    if (map) {
+      if (map.has(pseudoElement)) return map.get(pseudoElement) as T;
+    } else {
+      map = new Map<string, T>();
+      otherPseudoValues.set(element, map);
+    }
+    const value = read(element, pseudoElement);
+    map.set(pseudoElement, value);
+    return value;
+  };
+
+  return {
+    clear: () => {
+      elementValues = new WeakMap<Element, T>();
+      beforeValues = new WeakMap<Element, T>();
+      afterValues = new WeakMap<Element, T>();
+      otherPseudoValues = new WeakMap<Element, Map<string, T>>();
+    },
+    read: cachedRead
+  };
+}
+
+/**
+ * Memoizes `getComputedStyle(element, pseudoElement)` within a single
+ * synchronous work slice. Callers MUST invoke `clear()` across every browser
+ * yield or async suspension so mid-walk style mutations are never missed.
+ */
+export function createSliceGetComputedStyleCache(
+  getComputedStyle: BrowserWechatClipboardRuntime['getComputedStyle']
+): SliceGetComputedStyleCache {
+  const memo = createSlicePseudoStyleMemo(getComputedStyle);
+  return {
+    clear: memo.clear,
+    getComputedStyle: memo.read
+  };
+}
+
+export function createSliceComputedStyleCache(
+  runtime: BrowserWechatClipboardRuntime
+): SliceComputedStyleCache {
+  const baseCache = createSliceGetComputedStyleCache(runtime.getComputedStyle);
+  return {
+    clear: baseCache.clear,
+    getComputedStyle: baseCache.getComputedStyle,
+    runtime: {
+      ...runtime,
+      getComputedStyle: baseCache.getComputedStyle
+    }
+  };
+}
 
 export const WECHAT_COPY_TIMING_NAMES = {
   candidateCapture: 'easymde.wechat.copy.candidate.capture',

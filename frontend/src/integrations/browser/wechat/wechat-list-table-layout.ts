@@ -5,9 +5,13 @@ import {
   type TableScrollOwnerMetadata
 } from './wechat-clone-metadata';
 import type { BrowserWechatClipboardRuntime } from './wechat-clipboard-runtime';
+import { parseCssColorAlpha } from './wechat-css-color';
+import { splitCssWhitespace } from './wechat-css-list';
 import { finiteCssPixelValue } from './wechat-preview-measurement';
 import { replaceDeclarations } from './wechat-style-declarations';
 import { appendDeclarations, sourceDirection, supportsSpecialLayout } from './wechat-style-policy';
+
+export { parseCssColorAlpha as cssColorAlpha };
 
 export const FULL_WIDTH_TABLE_SOURCE_LAYOUT = new WeakMap<Element, boolean>();
 export const FULL_WIDTH_TABLE_ROOT_LAYOUT = new WeakMap<HTMLElement, Map<number, boolean>>();
@@ -284,14 +288,279 @@ export function isFullWidthTable(source: Element, computed: CSSStyleDeclaration)
   return tableWidth > 0 && parentWidth > 0 && tableWidth >= parentWidth - 1;
 }
 
-export function positiveTableRadius(value: string): boolean {
+const TABLE_BORDER_CORNERS = [
+  ['top-left', 'top', 'left'],
+  ['top-right', 'top', 'right'],
+  ['bottom-right', 'bottom', 'right'],
+  ['bottom-left', 'bottom', 'left']
+] as const;
+const TABLE_BORDER_PAINT_PROPERTIES = ['top', 'right', 'bottom', 'left'].flatMap((side) =>
+  ['width', 'style', 'color'].map((property) => `border-${side}-${property}`)
+);
+
+type LinearTableRadius = Readonly<{
+  percent: number;
+  px: number;
+}>;
+
+type CalcRadiusValue =
+  | Readonly<{ kind: 'number'; value: number }>
+  | Readonly<{ kind: 'length-percentage'; percent: number; px: number }>;
+
+const PLAIN_TABLE_RADIUS_TOKEN = /^\+?((?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(px|%)$/iu;
+const CALC_RADIUS_OPERAND = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(px|%)?/iu;
+const MAX_CALC_RADIUS_DEPTH = 16;
+
+function scaleCalcValue(value: CalcRadiusValue, factor: number, divide = false): CalcRadiusValue | null {
+  if (divide && 0 === factor) return null;
+  const apply = (operand: number): number => (divide ? operand / factor : operand * factor);
+  if ('number' === value.kind) {
+    const next = apply(value.value);
+    return Number.isFinite(next) ? { kind: 'number', value: next } : null;
+  }
+  const px = apply(value.px);
+  const percent = apply(value.percent);
+  return Number.isFinite(px) && Number.isFinite(percent)
+    ? { kind: 'length-percentage', percent, px }
+    : null;
+}
+
+function combineCalcProduct(
+  left: CalcRadiusValue,
+  op: '*' | '/',
+  right: CalcRadiusValue
+): CalcRadiusValue | null {
+  if ('/' === op) return 'number' === right.kind ? scaleCalcValue(left, right.value, true) : null;
+  if ('number' === right.kind) return scaleCalcValue(left, right.value);
+  return 'number' === left.kind ? scaleCalcValue(right, left.value) : null;
+}
+
+function combineCalcSum(
+  left: CalcRadiusValue,
+  sign: 1 | -1,
+  right: CalcRadiusValue
+): CalcRadiusValue | null {
+  if ('length-percentage' === left.kind && 'length-percentage' === right.kind) {
+    const px = left.px + sign * right.px;
+    const percent = left.percent + sign * right.percent;
+    return Number.isFinite(px) && Number.isFinite(percent)
+      ? { kind: 'length-percentage', percent, px }
+      : null;
+  }
+  if ('number' === left.kind && 'number' === right.kind) {
+    const value = left.value + sign * right.value;
+    return Number.isFinite(value) ? { kind: 'number', value } : null;
+  }
+  return null;
+}
+
+function parseCalcRadiusExpression(raw: string): LinearTableRadius | null {
+  const input = raw.trim();
+  if (!input.toLowerCase().startsWith('calc(') || !input.endsWith(')')) return null;
+  let pos = 0;
+  function skipWhitespace(): void {
+    while (pos < input.length && /[ \t\r\n\f]/u.test(input[pos] ?? '')) pos += 1;
+  }
+  function parsePrimary(depth: number): CalcRadiusValue | null {
+    if (depth > MAX_CALC_RADIUS_DEPTH) return null;
+    skipWhitespace();
+    const isCalcGroup = 'calc(' === input.slice(pos, pos + 5).toLowerCase();
+    if (isCalcGroup || '(' === input[pos]) {
+      pos += isCalcGroup ? 5 : 1;
+      const inner = parseSum(depth + 1);
+      skipWhitespace();
+      if (!inner || ')' !== input[pos]) return null;
+      pos += 1;
+      return inner;
+    }
+    const match = CALC_RADIUS_OPERAND.exec(input.slice(pos));
+    if (!match?.[1]) return null;
+    const nextPos = pos + match[0].length;
+    const nextChar = input[nextPos];
+    if (nextChar && /[a-z0-9_.%-]/iu.test(nextChar)) return null;
+    const value = Number(match[1]);
+    if (!Number.isFinite(value)) return null;
+    pos = nextPos;
+    const unit = match[2]?.toLowerCase() ?? '';
+    if ('px' === unit) return { kind: 'length-percentage', percent: 0, px: value };
+    if ('%' === unit) return { kind: 'length-percentage', percent: value, px: 0 };
+    return { kind: 'number', value };
+  }
+  function parseProduct(depth: number): CalcRadiusValue | null {
+    let left: CalcRadiusValue | null = parsePrimary(depth);
+    if (!left) return null;
+    while (pos < input.length) {
+      const beforeSpace = pos;
+      skipWhitespace();
+      const op = input[pos];
+      if ('*' !== op && '/' !== op) {
+        pos = beforeSpace;
+        break;
+      }
+      pos += 1;
+      const right = parsePrimary(depth);
+      if (!right) return null;
+      left = combineCalcProduct(left, op, right);
+      if (!left) return null;
+    }
+    return left;
+  }
+  function parseSum(depth: number): CalcRadiusValue | null {
+    let left: CalcRadiusValue | null = parseProduct(depth);
+    if (!left) return null;
+    while (pos < input.length) {
+      const beforeSpace = pos;
+      skipWhitespace();
+      const op = input[pos];
+      if ('+' !== op && '-' !== op) {
+        pos = beforeSpace;
+        break;
+      }
+      if (pos === beforeSpace) return null;
+      pos += 1;
+      const afterOp = pos;
+      skipWhitespace();
+      if (pos === afterOp) return null;
+      const right = parseProduct(depth);
+      if (!right) return null;
+      left = combineCalcSum(left, '+' === op ? 1 : -1, right);
+      if (!left) return null;
+    }
+    return left;
+  }
+  const parsed = parsePrimary(0);
+  skipWhitespace();
+  if (!parsed || pos !== input.length || 'length-percentage' !== parsed.kind) return null;
+  return { percent: parsed.percent, px: parsed.px };
+}
+
+function parseTableRadiusToken(token: string): LinearTableRadius | null {
+  const plain = PLAIN_TABLE_RADIUS_TOKEN.exec(token);
+  if (plain?.[1] && plain[2]) {
+    const value = Number(plain[1]);
+    if (!Number.isFinite(value) || value < 0) return null;
+    return 'px' === plain[2].toLowerCase() ? { percent: 0, px: value } : { percent: value, px: 0 };
+  }
+  return parseCalcRadiusExpression(token);
+}
+
+function isPositiveLinearTableRadius(radius: LinearTableRadius, axisSize: () => number | null): boolean {
+  if (radius.px <= 0 && radius.percent <= 0) return false;
+  if (radius.px >= 0 && radius.percent >= 0) return true;
+  const size = axisSize();
+  if (null === size || !Number.isFinite(size) || size <= 0) return false;
+  const resolved = (radius.percent / 100) * size + radius.px;
+  return Number.isFinite(resolved) && resolved > 0;
+}
+
+export function hasPositiveTableRadiusToken(
+  token: string,
+  axisSize: () => number | null = () => null
+): boolean {
+  const parsed = parseTableRadiusToken(token);
+  return null !== parsed && isPositiveLinearTableRadius(parsed, axisSize);
+}
+
+function splitTopLevelSlash(value: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const ch = value[index];
+    if ('(' === ch) depth += 1;
+    else if (')' === ch) depth = Math.max(0, depth - 1);
+    else if (0 === depth && '/' === ch) {
+      parts.push(value.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  parts.push(value.slice(start).trim());
+  return parts;
+}
+
+function expandCornerRadii(tokens: readonly string[]): readonly [string, string, string, string] | null {
+  if (1 === tokens.length) {
+    const [a] = tokens as [string];
+    return [a, a, a, a];
+  }
+  if (2 === tokens.length) {
+    const [a, b] = tokens as [string, string];
+    return [a, b, a, b];
+  }
+  if (3 === tokens.length) {
+    const [a, b, c] = tokens as [string, string, string];
+    return [a, b, c, b];
+  }
+  if (4 === tokens.length) return tokens as [string, string, string, string];
+  return null;
+}
+
+function hasPositiveCornerRadius(
+  value: string,
+  axisSize: (axis: 'x' | 'y') => number | null = () => null
+): boolean {
+  const tokens = splitCssWhitespace(value.trim());
+  if (0 === tokens.length || tokens.length > 2) return false;
+  const horizontal = tokens[0] as string;
+  const vertical = tokens[1] ?? horizontal;
   return (
-    value
-      .split('/')[0]
-      ?.trim()
-      .split(/\s+/u)
-      .some((token) => Number.parseFloat(token) > 0) ?? false
+    hasPositiveTableRadiusToken(horizontal, () => axisSize('x')) &&
+    hasPositiveTableRadiusToken(vertical, () => axisSize('y'))
   );
+}
+
+export function positiveTableRadius(
+  value: string,
+  axisSize: (axis: 'x' | 'y') => number | null = () => null
+): boolean {
+  const parts = splitTopLevelSlash(value.trim());
+  if (parts.length > 2) return false;
+  const horizontal = expandCornerRadii(splitCssWhitespace(parts[0] ?? ''));
+  if (!horizontal) return false;
+  const vertical = 2 === parts.length ? expandCornerRadii(splitCssWhitespace(parts[1] ?? '')) : horizontal;
+  if (!vertical) return false;
+  return horizontal.some(
+    (token, index) =>
+      hasPositiveTableRadiusToken(token, () => axisSize('x')) &&
+      hasPositiveTableRadiusToken(vertical[index] as string, () => axisSize('y'))
+  );
+}
+
+function createTableAxisSizeResolver(
+  source: Element,
+  computed: CSSStyleDeclaration
+): (axis: 'x' | 'y') => number | null {
+  let cachedRect: DOMRect | undefined;
+  return (axis) => {
+    if (undefined === cachedRect) cachedRect = source.getBoundingClientRect();
+    const rectSize = 'x' === axis ? cachedRect.width : cachedRect.height;
+    if (Number.isFinite(rectSize) && rectSize > 0) return rectSize;
+    const cssSize = finiteCssPixelValue(computed.getPropertyValue('x' === axis ? 'width' : 'height'));
+    return null !== cssSize && cssSize > 0 ? cssSize : null;
+  };
+}
+
+function hasPaintedTableCorner(
+  computed: CSSStyleDeclaration,
+  tableAxisSize: (axis: 'x' | 'y') => number | null
+): boolean {
+  const borderImageSource = computed.getPropertyValue('border-image-source').trim().toLowerCase();
+  if ('' !== borderImageSource && 'none' !== borderImageSource) return false;
+  return TABLE_BORDER_CORNERS.some(([corner, ...sides]) => {
+    if (!hasPositiveCornerRadius(computed.getPropertyValue(`border-${corner}-radius`), tableAxisSize)) {
+      return false;
+    }
+    return sides.some((side) => {
+      const width = finiteCssPixelValue(computed.getPropertyValue(`border-${side}-width`));
+      const style = computed.getPropertyValue(`border-${side}-style`).trim().toLowerCase();
+      const alpha = parseCssColorAlpha(computed.getPropertyValue(`border-${side}-color`));
+      return null !== width && width > 0 && !['', 'none', 'hidden'].includes(style) && null !== alpha && alpha > 0;
+    });
+  });
+}
+
+function isTableClipOverflow(value: string): value is 'hidden' | 'clip' {
+  return 'hidden' === value || 'clip' === value;
 }
 
 export function tableScrollOwnerMetadata(source: Element, computed: CSSStyleDeclaration): TableScrollOwnerMetadata | null {
@@ -300,47 +569,26 @@ export function tableScrollOwnerMetadata(source: Element, computed: CSSStyleDecl
     supportsSpecialLayout(source) ||
     'table' !== computed.getPropertyValue('display').trim().toLowerCase() ||
     'separate' !== computed.getPropertyValue('border-collapse').trim().toLowerCase() ||
-    !/^0px(?:\s+0px)?$/u.test(computed.getPropertyValue('border-spacing').trim().toLowerCase()) ||
+    !isZeroBorderSpacing(computed.getPropertyValue('border-spacing')) ||
     'auto' !== computed.getPropertyValue('table-layout').trim().toLowerCase()
   )
     return null;
   const overflowX = computed.getPropertyValue('overflow-x').trim().toLowerCase();
   const overflowY = computed.getPropertyValue('overflow-y').trim().toLowerCase();
-  if (!['hidden', 'clip'].includes(overflowX) || !['hidden', 'clip'].includes(overflowY)) return null;
-  const radii = [
-    computed.getPropertyValue('border-radius'),
-    computed.getPropertyValue('border-top-left-radius'),
-    computed.getPropertyValue('border-top-right-radius'),
-    computed.getPropertyValue('border-bottom-right-radius'),
-    computed.getPropertyValue('border-bottom-left-radius')
-  ];
-  if (!radii.some(positiveTableRadius)) return null;
-  return {
-    borderCollapse: 'separate',
-    overflowX: overflowX as 'hidden' | 'clip',
-    overflowY: overflowY as 'hidden' | 'clip',
-    radiusEligible: true
-  };
-}
-
-export function cssColorAlpha(value: string): number | null {
-  const normalized = value.trim().toLowerCase();
-  if ('transparent' === normalized) return 0;
-  const functionMatch = /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\((.*)\)$/u.exec(normalized);
-  if (!functionMatch) return null;
-  const body = functionMatch[1] ?? '';
-  let alphaToken = '';
-  if (body.includes('/')) {
-    alphaToken = body.slice(body.lastIndexOf('/') + 1).trim();
-  } else if (/^(?:rgba|hsla)\(/u.test(normalized)) {
-    const components = body.split(',');
-    alphaToken = (components[components.length - 1] ?? '').trim();
+  const tableAxisSize = createTableAxisSizeResolver(source, computed);
+  if ('visible' === overflowX && 'visible' === overflowY) {
+    // Native collapsed borders ignore the table's radius even when its cells
+    // still paint rounded corners. Keep the source model for real outer ink.
+    return hasPaintedTableCorner(computed, tableAxisSize) ? { borderCollapse: 'separate', overflowX, overflowY } : null;
   }
-  if (!alphaToken) return 1;
-  const alpha = alphaToken.endsWith('%')
-    ? Number.parseFloat(alphaToken.slice(0, -1)) / 100
-    : Number.parseFloat(alphaToken);
-  return Number.isFinite(alpha) && alpha >= 0 && alpha <= 1 ? alpha : null;
+  if (!isTableClipOverflow(overflowX) || !isTableClipOverflow(overflowY)) return null;
+  const hasPositiveRadius =
+    positiveTableRadius(computed.getPropertyValue('border-radius'), tableAxisSize) ||
+    TABLE_BORDER_CORNERS.some(([corner]) =>
+      hasPositiveCornerRadius(computed.getPropertyValue(`border-${corner}-radius`), tableAxisSize)
+    );
+  if (!hasPositiveRadius) return null;
+  return { borderCollapse: 'separate', overflowX, overflowY };
 }
 
 export function hasTablePaintImage(computed: CSSStyleDeclaration): boolean {
@@ -350,8 +598,14 @@ export function hasTablePaintImage(computed: CSSStyleDeclaration): boolean {
 }
 
 export function transparentTablePaint(computed: CSSStyleDeclaration): boolean {
-  const alpha = cssColorAlpha(computed.getPropertyValue('background-color'));
+  const alpha = parseCssColorAlpha(computed.getPropertyValue('background-color'));
   return 0 === alpha && !hasTablePaintImage(computed);
+}
+
+export function isZeroBorderSpacing(value: string): boolean {
+  const tokens = value.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  if (tokens.length < 1 || tokens.length > 2) return false;
+  return tokens.every((token) => /^0(?:\.0+)?(?:px)?$/u.test(token));
 }
 
 export function tableHeaderBackgroundMetadata(source: Element, runtime: BrowserWechatClipboardRuntime): string | null {
@@ -369,10 +623,13 @@ export function tableHeaderBackgroundMetadata(source: Element, runtime: BrowserW
 
   const tableComputed = runtime.getComputedStyle(table);
   const theadComputed = runtime.getComputedStyle(thead);
+  const borderCollapse = tableComputed.getPropertyValue('border-collapse').trim().toLowerCase();
+  const hasZeroGap =
+    'collapse' === borderCollapse || isZeroBorderSpacing(tableComputed.getPropertyValue('border-spacing'));
   if (
     'table' !== tableComputed.getPropertyValue('display').trim().toLowerCase() ||
     'table-header-group' !== theadComputed.getPropertyValue('display').trim().toLowerCase() ||
-    '0px' !== tableComputed.getPropertyValue('border-spacing').trim().toLowerCase() ||
+    !hasZeroGap ||
     hasTablePaintImage(theadComputed)
   )
     return null;
@@ -409,7 +666,7 @@ export function tableHeaderBackgroundMetadata(source: Element, runtime: BrowserW
     return null;
 
   const headerColor = theadComputed.getPropertyValue('background-color').trim();
-  const alpha = cssColorAlpha(headerColor);
+  const alpha = parseCssColorAlpha(headerColor);
   if (!headerColor || 1 !== alpha) return null;
   return headerColor;
 }
@@ -422,7 +679,14 @@ export function tableHeaderBackgroundProjection(clone: Element): string | null {
 export function tableHeaderPaintFreshnessSignature(source: Element, runtime: BrowserWechatClipboardRuntime): string {
   if (!['TABLE', 'THEAD', 'TR', 'TH'].includes(source.tagName)) return '';
   const computed = runtime.getComputedStyle(source);
-  const properties = ['display', 'background', 'background-color', 'background-image', 'border-spacing'];
+  const properties = [
+    'display',
+    'background',
+    'background-color',
+    'background-image',
+    'border-collapse',
+    'border-spacing'
+  ];
   const attributes = ['rowspan', 'colspan']
     .map((attribute) => `${attribute}=${source.getAttribute(attribute) ?? ''}`)
     .join(';');
@@ -437,10 +701,9 @@ export function tableScrollOwnerFreshnessSignature(source: Element, runtime: Bro
     'border-collapse',
     'border-spacing',
     'border-radius',
-    'border-top-left-radius',
-    'border-top-right-radius',
-    'border-bottom-right-radius',
-    'border-bottom-left-radius',
+    ...TABLE_BORDER_CORNERS.map(([corner]) => `border-${corner}-radius`),
+    'border-image-source',
+    ...TABLE_BORDER_PAINT_PROPERTIES,
     'overflow-x',
     'overflow-y',
     'table-layout'
@@ -563,7 +826,7 @@ export function wrapTableScrollOwners(root: HTMLElement): void {
       ],
       true
     );
-    if (metadata) appendDeclarations(table, tableScrollOwnerDeclarations(metadata), true);
+    if (metadata) replaceDeclarations(table, tableScrollOwnerDeclarations(metadata), true);
   });
 }
 

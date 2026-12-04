@@ -2,9 +2,16 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { installClipboardTestEnvironment } from './wechat-clipboard-test-fixtures';
+import { createBrowserWechatClipboard } from './create-browser-wechat-clipboard';
+import {
+  blobText,
+  dispatchSuccessfulLegacyCopy,
+  installClipboardTestEnvironment,
+  prepareClipboard
+} from './wechat-clipboard-test-fixtures';
 import type { BrowserWechatClipboardRuntime } from './wechat-clipboard-runtime';
 import { WECHAT_STRUCTURE_REPLACEMENTS } from './wechat-clone-metadata';
+import { createDimensionSemanticsContext } from './wechat-dimension-semantics';
 import { collectPreparedSignatures, preparedDimensionGeometrySignature } from './wechat-fidelity-signature';
 import {
   createMarkup,
@@ -336,6 +343,7 @@ describe('wechat quote pseudo flow', () => {
         pseudoComputed: runtime.getComputedStyle(source, '::before'),
         source
       });
+      if (!snapshot) throw new Error('quote snapshot missing');
       const frozen = snapshot.plan(marker);
       expect(frozen).toMatchObject({ height: 24, width: 30 });
     } finally {
@@ -371,6 +379,7 @@ describe('wechat quote pseudo flow', () => {
         pseudoComputed: runtime.getComputedStyle(source, '::before'),
         source
       });
+      if (!snapshot) throw new Error('quote snapshot missing');
       const frozen = snapshot.plan(marker);
       const mutated = style({ ...PSEUDO_DEFAULTS, left: '80px', width: '50px' });
       expect(mutated.getPropertyValue('width')).toBe('50px');
@@ -411,6 +420,7 @@ describe('wechat quote pseudo flow', () => {
       ] as const) {
         rawBefore[property] = value;
       }
+      if (!snapshot) throw new Error('quote snapshot missing');
       expect(snapshot.plan(marker)).toMatchObject({ height: 20, width: 21.1016 });
     } finally {
       preview.remove();
@@ -527,6 +537,7 @@ describe('wechat quote pseudo flow', () => {
         pseudoComputed: runtime.getComputedStyle(source, '::before'),
         source
       });
+      if (!snapshot) throw new Error('quote snapshot missing');
       expect(snapshot.plan(marker)).not.toBeNull();
       expect(collectPreparedSignatures({ preview, runtime, includeDimension: false }).layout).toBe(layoutBefore);
       expect(preparedDimensionGeometrySignature(preview, runtime, null)).toBe(geometryBefore);
@@ -642,11 +653,124 @@ describe('wechat quote pseudo flow', () => {
     ['visibility:hidden', { visibility: 'hidden' }],
     ['masked paint', { 'mask-image': 'url(https://example.test/mask.svg)' }],
     ['filtered paint', { filter: 'blur(2px)' }],
-    ['counter paint', { 'counter-increment': 'quotes 1' }],
-    ['RTL owner', { direction: 'rtl' }]
+    ['counter paint', { 'counter-increment': 'quotes 1' }]
   ])('rejects unsupported %s', (_label, overrides) => {
-    const ownerOverride = 'direction' in overrides ? overrides : {};
-    expect(() => plan(ownerOverride, overrides)).toThrow();
+    expect(() => plan({}, overrides)).toThrow();
+  });
+
+  it('returns null instead of throwing for RTL quote owners', () => {
+    const previousDir = document.documentElement.getAttribute('dir');
+    const preview = quotePreview();
+    const source = preview.querySelector('blockquote');
+    const clone = source?.cloneNode(true);
+    if (!(source instanceof Element) || !(clone instanceof Element)) throw new Error('quote fixture missing');
+    const marker = document.createElement('span');
+    marker.textContent = '✨';
+    try {
+      const computedRtl = plan({ direction: 'rtl' });
+      expect(computedRtl.plan).toBeNull();
+      computedRtl.preview.remove();
+
+      const runtimeComputedRtl = runtimeFor({ direction: 'rtl' });
+      expect(
+        captureQuotePseudoFlowSnapshot({
+          clone,
+          dimensionSemantics: null,
+          getComputedStyle: runtimeComputedRtl.getComputedStyle,
+          pseudo: '::before',
+          pseudoComputed: runtimeComputedRtl.getComputedStyle(source, '::before'),
+          source
+        })
+      ).toBeNull();
+
+      document.documentElement.setAttribute('dir', 'rtl');
+      const runtimeDocumentRtl = runtimeFor({ direction: '' });
+      expect(
+        captureQuotePseudoFlowSnapshot({
+          clone,
+          dimensionSemantics: null,
+          getComputedStyle: runtimeDocumentRtl.getComputedStyle,
+          pseudo: '::before',
+          pseudoComputed: runtimeDocumentRtl.getComputedStyle(source, '::before'),
+          source
+        })
+      ).toBeNull();
+      expect(
+        planQuotePseudoFlow({
+          clone,
+          dimensionSemantics: null,
+          getComputedStyle: runtimeDocumentRtl.getComputedStyle,
+          marker,
+          pseudo: '::before',
+          pseudoComputed: runtimeDocumentRtl.getComputedStyle(source, '::before'),
+          source
+        })
+      ).toBeNull();
+    } finally {
+      if (null === previousDir) document.documentElement.removeAttribute('dir');
+      else document.documentElement.setAttribute('dir', previousDir);
+      preview.remove();
+    }
+  });
+
+  it('falls back to ordinary pseudo serialization and copies phycat-style quotes under RTL direction', async () => {
+    const previousDir = document.documentElement.getAttribute('dir');
+    document.documentElement.setAttribute('dir', 'rtl');
+    const preview = quotePreview();
+    const sourceMarkup = preview.innerHTML;
+    const rtlRuntime = runtimeFor({ direction: 'rtl' });
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const modernWrites: ClipboardItemStub[] = [];
+    const originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
+    let legacyHtml = '';
+    try {
+      const modern = createBrowserWechatClipboard({
+        ...rtlRuntime,
+        clipboardItem: ClipboardItemStub,
+        write: async (items) => {
+          modernWrites.push(items[0] as ClipboardItemStub);
+        }
+      });
+      await expect(modern.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+      const htmlBlob = modernWrites[0]?.payload['text/html'];
+      if (!htmlBlob) throw new Error('RTL quote html payload missing');
+      const modernHtml = await blobText(htmlBlob);
+
+      Object.defineProperty(document, 'execCommand', {
+        configurable: true,
+        value: vi.fn(() => {
+          legacyHtml = document.querySelector('.easymde-copy-sandbox')?.innerHTML ?? '';
+          dispatchSuccessfulLegacyCopy();
+          return true;
+        })
+      });
+      const legacy = createBrowserWechatClipboard({
+        ...rtlRuntime,
+        clipboardItem: null,
+        write: null
+      });
+      await prepareClipboard(legacy, preview);
+      await expect(legacy.copy(preview)).resolves.toEqual({ method: 'legacy', status: 'copied' });
+      expect(legacyHtml).toBe(modernHtml);
+
+      const holder = document.createElement('div');
+      holder.innerHTML = modernHtml;
+      const quoteSection = holder.querySelector('section > section');
+      const marker = quoteSection?.querySelector(':scope > span[aria-hidden="true"]');
+      expect(quoteSection).not.toBeNull();
+      expect(quoteSection?.querySelector(':scope > section')).toBeNull();
+      expect(marker?.textContent).toBe('✨');
+      expect(marker?.getAttribute('style')).not.toContain('float:left');
+      expect(preview.innerHTML).toBe(sourceMarkup);
+    } finally {
+      if (originalExecCommand) Object.defineProperty(document, 'execCommand', originalExecCommand);
+      else delete (document as unknown as { execCommand?: unknown }).execCommand;
+      if (null === previousDir) document.documentElement.removeAttribute('dir');
+      else document.documentElement.setAttribute('dir', previousDir);
+      preview.remove();
+    }
   });
 
   it('keeps the nonempty-text absolute requirement', () => {
@@ -1060,6 +1184,190 @@ describe('wechat quote pseudo flow', () => {
       expect(preview.innerHTML).toBe(source);
     } finally {
       preview.remove();
+    }
+  });
+
+  it('reads quote raw anchors from the non-laid-out raw mirror when source reveals from display:none with diverged layoutRoot', () => {
+    const wrap = document.createElement('div');
+    const sourceRoot = quotePreview(
+      '<blockquote class="outer-quote"><p>Example.</p><blockquote class="nested-quote"><p>Nested example.</p></blockquote></blockquote>'
+    );
+    sourceRoot.style.display = 'none';
+    const layoutRoot = sourceRoot.cloneNode(true) as HTMLElement;
+    layoutRoot.style.display = 'block';
+    const measureHost = document.createElement('div');
+    measureHost.className = 'easymde-wechat-preview-measurement';
+    measureHost.append(layoutRoot);
+    wrap.append(sourceRoot);
+    document.body.append(wrap, measureHost);
+
+    let sourceHidden = true;
+    const rawBeforeReads: Array<{ inRawMirror: boolean; inSource: boolean; right: string }> = [];
+    const runtime: BrowserWechatClipboardRuntime = {
+      ...runtimeFor(),
+      getComputedStyle: (element, pseudoElement) => {
+        if ('BLOCKQUOTE' === element.tagName && '::before' === pseudoElement) {
+          const inRawMirror = Boolean(element.closest('.easymde-wechat-raw-dimension-context'));
+          const inSource = sourceRoot.contains(element);
+          const nested = element.classList.contains('nested-quote');
+          // Simulate Chromium resolving `right:auto` to layout pixels on any
+          // laid-out tree (both measurement host and a newly visible live source),
+          // while the `display:none` raw mirror keeps authored `right:auto`.
+          const laidOut = !inRawMirror && (!inSource || !sourceHidden);
+          const right = laidOut ? (nested ? '636.891px' : '704.891px') : 'auto';
+          const bottom = laidOut ? (nested ? '33.5938px' : '145.188px') : 'auto';
+          if (inRawMirror || inSource) rawBeforeReads.push({ inRawMirror, inSource, right });
+          return style({ ...PSEUDO_DEFAULTS, bottom, right });
+        }
+        return runtimeFor().getComputedStyle(element, pseudoElement);
+      }
+    };
+
+    const dimensionSemantics = createDimensionSemanticsContext(layoutRoot, sourceRoot, runtime);
+    try {
+      // Reveal live source from display:none before reading quote raw anchors.
+      sourceRoot.style.display = '';
+      sourceHidden = false;
+      dimensionSemantics.refresh();
+
+      const layoutQuotes = Array.from(layoutRoot.querySelectorAll('blockquote'));
+      expect(layoutQuotes).toHaveLength(2);
+      layoutQuotes.forEach((quote) => {
+        expect(dimensionSemantics.getComputedStyle(quote, '::before')?.getPropertyValue('right')).toBe('auto');
+        const clone = quote.cloneNode(true) as Element;
+        const marker = document.createElement('span');
+        marker.textContent = '✨';
+        const result = planQuotePseudoFlow({
+          clone,
+          dimensionSemantics,
+          getComputedStyle: runtime.getComputedStyle,
+          marker,
+          pseudo: '::before',
+          pseudoComputed: runtime.getComputedStyle(quote, '::before'),
+          source: quote
+        });
+        expect(result).toMatchObject({ height: 20, marginLeft: 16, marginTop: 18, width: 21.1016 });
+      });
+      expect(rawBeforeReads.length).toBeGreaterThanOrEqual(2);
+      expect(rawBeforeReads.every((read) => read.inRawMirror && !read.inSource && 'auto' === read.right)).toBe(true);
+    } finally {
+      dimensionSemantics.cleanup();
+      wrap.remove();
+      measureHost.remove();
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+    }
+  });
+
+  it('still rejects an explicit authored right:11px anchor through the raw mirror when layoutRoot diverges', () => {
+    const wrap = document.createElement('div');
+    const sourceRoot = quotePreview('<blockquote><p>Explicit right anchor.</p></blockquote>');
+    const layoutRoot = sourceRoot.cloneNode(true) as HTMLElement;
+    const measureHost = document.createElement('div');
+    measureHost.className = 'easymde-wechat-preview-measurement';
+    measureHost.append(layoutRoot);
+    wrap.append(sourceRoot);
+    document.body.append(wrap, measureHost);
+
+    const runtime: BrowserWechatClipboardRuntime = {
+      ...runtimeFor(),
+      getComputedStyle: (element, pseudoElement) => {
+        if ('BLOCKQUOTE' === element.tagName && '::before' === pseudoElement) {
+          const inRawMirror = Boolean(element.closest('.easymde-wechat-raw-dimension-context'));
+          return style({
+            ...PSEUDO_DEFAULTS,
+            bottom: inRawMirror ? 'auto' : '145.188px',
+            right: '11px'
+          });
+        }
+        return runtimeFor().getComputedStyle(element, pseudoElement);
+      }
+    };
+
+    const dimensionSemantics = createDimensionSemanticsContext(layoutRoot, sourceRoot, runtime);
+    try {
+      const quote = layoutRoot.querySelector('blockquote');
+      if (!(quote instanceof Element)) throw new Error('explicit right quote missing');
+      const marker = document.createElement('span');
+      marker.textContent = '✨';
+      expect(() =>
+        planQuotePseudoFlow({
+          clone: quote.cloneNode(true) as Element,
+          dimensionSemantics,
+          getComputedStyle: runtime.getComputedStyle,
+          marker,
+          pseudo: '::before',
+          pseudoComputed: runtime.getComputedStyle(quote, '::before'),
+          source: quote
+        })
+      ).toThrow('wechat-quote-pseudo-right-anchoring-unsupported');
+    } finally {
+      dimensionSemantics.cleanup();
+      wrap.remove();
+      measureHost.remove();
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
+    }
+  });
+
+  it('preserves ancestor RTL direction in the raw mirror without misreporting right anchoring', () => {
+    const wrap = document.createElement('div');
+    wrap.dir = 'rtl';
+    const sourceRoot = quotePreview('<blockquote><p>RTL quote.</p></blockquote>');
+    const layoutRoot = sourceRoot.cloneNode(true) as HTMLElement;
+    const measureHost = document.createElement('div');
+    measureHost.className = 'easymde-wechat-preview-measurement';
+    measureHost.dir = 'rtl';
+    measureHost.append(layoutRoot);
+    wrap.append(sourceRoot);
+    document.body.append(wrap, measureHost);
+
+    let sawRtlInRawMirror = false;
+    const runtime: BrowserWechatClipboardRuntime = {
+      ...runtimeFor(),
+      getComputedStyle: (element, pseudoElement) => {
+        const direction = element.closest('[dir="rtl"]') ? 'rtl' : 'ltr';
+        if ('BLOCKQUOTE' === element.tagName && '::before' === pseudoElement) {
+          const inRawMirror = Boolean(element.closest('.easymde-wechat-raw-dimension-context'));
+          if (inRawMirror && 'rtl' === direction) sawRtlInRawMirror = true;
+          return style({
+            ...PSEUDO_DEFAULTS,
+            bottom: inRawMirror ? 'auto' : '145.188px',
+            direction,
+            right: inRawMirror ? 'auto' : '704.891px'
+          });
+        }
+        if ('BLOCKQUOTE' === element.tagName && !pseudoElement) {
+          return style({ ...OWNER_DEFAULTS, direction });
+        }
+        return runtimeFor().getComputedStyle(element, pseudoElement);
+      }
+    };
+
+    const dimensionSemantics = createDimensionSemanticsContext(layoutRoot, sourceRoot, runtime);
+    try {
+      const quote = layoutRoot.querySelector('blockquote');
+      if (!(quote instanceof Element)) throw new Error('RTL quote missing');
+      const rawBefore = dimensionSemantics.getComputedStyle(quote, '::before');
+      expect(rawBefore?.getPropertyValue('direction')).toBe('rtl');
+      expect(rawBefore?.getPropertyValue('right')).toBe('auto');
+      expect(sawRtlInRawMirror).toBe(true);
+      const marker = document.createElement('span');
+      marker.textContent = '✨';
+      expect(
+        planQuotePseudoFlow({
+          clone: quote.cloneNode(true) as Element,
+          dimensionSemantics,
+          getComputedStyle: runtime.getComputedStyle,
+          marker,
+          pseudo: '::before',
+          pseudoComputed: runtime.getComputedStyle(quote, '::before'),
+          source: quote
+        })
+      ).toBeNull();
+    } finally {
+      dimensionSemantics.cleanup();
+      wrap.remove();
+      measureHost.remove();
+      expect(document.querySelectorAll('.easymde-wechat-raw-dimension-context')).toHaveLength(0);
     }
   });
 });

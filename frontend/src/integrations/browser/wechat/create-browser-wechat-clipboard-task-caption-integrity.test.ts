@@ -309,7 +309,7 @@ describe('createBrowserWechatClipboard', () => {
         return declaration({
           'background-image': `url("${imageUrl}")`,
           content: '"★"',
-          display: 'inline',
+          display: 'inline-block',
           position: 'static',
           'white-space': 'normal'
         });
@@ -541,7 +541,7 @@ describe('createBrowserWechatClipboard', () => {
         return declaration({
           'background-image': `url("${imageUrl}")`,
           content: '"★"',
-          display: 'inline',
+          display: 'inline-block',
           position: 'static',
           'white-space': 'normal'
         });

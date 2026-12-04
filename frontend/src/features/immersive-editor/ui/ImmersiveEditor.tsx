@@ -38,7 +38,10 @@ import type {
   ImmersiveSettings,
   ImmersiveStrings
 } from './immersive-editor-ui-types';
-import type { WechatCopyStatusStore } from '../../wechat-export/wechat-copy-status';
+import {
+  useWechatCopyStatus,
+  type WechatCopyStatusStore
+} from '../../wechat-export/wechat-copy-status';
 import { LazyImmersivePublishDialog } from './LazyImmersivePublishDialog';
 import { useImmersiveDocumentDerivations } from './use-immersive-document-derivations';
 
@@ -127,7 +130,8 @@ export function ImmersiveEditor({
   const [activeOutline, setActiveOutline] = useState<number | null>(null);
   const [tableOpen, setTableOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [wechatCopied, setWechatCopied] = useState(false);
+  const { copied: wechatCopied, copiedRevision: wechatCopiedRevision } =
+    useWechatCopyStatus(wechatCopyStatus);
   const [publishSnapshot, setPublishSnapshot] =
     useState<NativePublishSnapshot | null>(null);
   const [initialPublishSnapshot] = useState(readPublishSnapshot);
@@ -212,8 +216,13 @@ export function ImmersiveEditor({
 
   useEffect(() => {
     if (!wechatCopied) return undefined;
-    return environment.schedule(() => setWechatCopied(false), 1800);
-  }, [environment, wechatCopied]);
+    return environment.schedule(
+      () => wechatCopyStatus.clearCopied(wechatCopiedRevision),
+      1800
+    );
+  }, [environment, wechatCopied, wechatCopiedRevision, wechatCopyStatus]);
+
+  useEffect(() => () => wechatCopyStatus.clearCopied(), [wechatCopyStatus]);
 
   useEffect(
     () =>
@@ -332,9 +341,9 @@ export function ImmersiveEditor({
   const copyWechat = () => {
     const { pending, unavailable } = wechatCopyStatus.getSnapshot();
     if (pending || unavailable) return;
-    setWechatCopied(false);
+    const attemptEpoch = wechatCopyStatus.beginAttempt();
     void onCopyWechat().then((success) => {
-      if (success) setWechatCopied(true);
+      if (success) wechatCopyStatus.markCopied(attemptEpoch);
     });
   };
   const openPublish = () => {
@@ -413,7 +422,6 @@ export function ImmersiveEditor({
         styleControls={styleControls}
         toolbar={toolbar}
         wechatCopyStatus={wechatCopyStatus}
-        wechatCopied={wechatCopied}
         onCopyWechat={copyWechat}
         onExit={onExit}
         onHistory={() => {

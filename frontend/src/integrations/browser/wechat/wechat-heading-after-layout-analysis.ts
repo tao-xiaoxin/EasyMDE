@@ -49,6 +49,7 @@ const COLLAPSIBLE_BLOCK_DISPLAY_VALUES = new Set([
   'grid'
 ]);
 const MARGIN_PASSTHROUGH_BLOCK_DISPLAYS = new Set(['block', 'list-item']);
+const LEADING_INLINE_DISPLAY_VALUES = new Set(['inline', 'inline-block']);
 const MARGIN_STOP_CONTAIN_TOKENS = new Set(['layout', 'paint', 'size', 'strict', 'content']);
 const HEADING_NATURAL_BOX_CSS_PROPERTIES = [
   'writing-mode',
@@ -319,7 +320,10 @@ export function headingAfterPseudoFlowFreshnessSignature(
       typedPart = 'typed:error';
     }
   }
-  return [...cssParts, parentPart, typedPart].join(';');
+  const adjoiningMargin = resolveAdjoiningAfterMargin(element, runtime.getComputedStyle);
+  return [...cssParts, parentPart, typedPart, `adjoining=${null === adjoiningMargin ? 'null' : adjoiningMargin}`].join(
+    ';'
+  );
 }
 
 function isVisibleOverflow(computed: CSSStyleDeclaration): boolean {
@@ -485,10 +489,31 @@ export function resolveAdjoiningAfterMargin(
       'absolute' === position ||
       'fixed' === position ||
       (floatValue && 'none' !== floatValue) ||
-      (clearValue && 'none' !== clearValue) ||
-      !COLLAPSIBLE_BLOCK_DISPLAY_VALUES.has(display)
+      (clearValue && 'none' !== clearValue)
     ) {
       return null;
+    }
+    if (!COLLAPSIBLE_BLOCK_DISPLAY_VALUES.has(display)) {
+      if (
+        current === next.element ||
+        !LEADING_INLINE_DISPLAY_VALUES.has(display) ||
+        ('static' !== position && 'relative' !== position)
+      ) {
+        return null;
+      }
+      // A real leading inline box terminates the block's margin chain, like
+      // direct text. An empty fragment can still precede a collapsing block.
+      const firstBox = current.getClientRects()[0];
+      if (
+        !firstBox ||
+        !Number.isFinite(firstBox.width) ||
+        !Number.isFinite(firstBox.height) ||
+        firstBox.width <= 0 ||
+        firstBox.height <= 0
+      ) {
+        return null;
+      }
+      break;
     }
     const marginTop = optionalFinitePixel(computed, 'margin-top');
     if (null === marginTop || marginTop < 0) return null;

@@ -204,8 +204,11 @@ describe('immersive-custom-css-helpers', () => {
       parsed.preservedOrder
     );
     expect(rebuilt).toContain('--BrandColor: #123456;');
-    expect(rebuilt.indexOf('pre, pre > code.hljs { border-radius: 12px; }'))
-      .toBeLessThan(rebuilt.indexOf('code:not(.hljs):not([class*="language-"])'));
+    const overrideIndex = rebuilt.indexOf('pre, pre > code.hljs { border-radius: 12px; }');
+    const codeCssIndex = rebuilt.indexOf('code:not(.hljs):not([class*="language-"])');
+    expect(overrideIndex).toBeGreaterThanOrEqual(0);
+    expect(codeCssIndex).toBeGreaterThanOrEqual(0);
+    expect(overrideIndex).toBeLessThan(codeCssIndex);
   });
 
   it('preserves case-sensitive --EasyMDE-* names and treats 28-var handwritten CSS without canonical rules as legacy raw CSS', () => {
@@ -245,5 +248,55 @@ describe('immersive-custom-css-helpers', () => {
     expect(parsed.articleCustomCss).toContain('a[title="a,b\\"c;d"]');
     expect(parsed.articleCustomCss).toContain('content: "x/*not-comment*/y"');
     expect(parsed.codeCustomCss).toContain('code[data-x="1,2"], pre > code');
+  });
+
+  it('handles unquoted backslash escapes, NBSP selectors, nested braces in declarations, custom :root overrides, trailing after-code appends, and exact swatch var matching', () => {
+    // Unquoted backslash escape does not trap brace depth.
+    const escapedParsed = parseImmersiveCustomCss(
+      '.tag\\{ { color: red; }\n\np { color: blue; }'
+    );
+    expect(escapedParsed.articleCustomCss).toContain('.tag\\{ { color: red; }');
+    expect(escapedParsed.articleCustomCss).toContain('p { color: blue; }');
+
+    // U+00A0 NBSP is preserved in selectors instead of being stripped/collapsed.
+    const nbspParsed = parseImmersiveCustomCss(
+      'h1\u00A0 { color: red; }\n\n.a\u00A0b { color: blue; }'
+    );
+    expect(nbspParsed.articleCustomCss).toContain('h1\u00A0');
+    expect(nbspParsed.articleCustomCss).toContain('.a\u00A0b');
+
+    // Nested braces/semicolons in custom property values do not split declarations.
+    const customRootOverrides = buildImmersiveCustomCss(
+      DEFAULT_THEME_VARIABLES,
+      ':root { --extra: {a;b}; }\n\n:root { color: red; }\n\n:root { color: #1F2937; }',
+      ''
+    );
+    const parsedOverrides = parseImmersiveCustomCss(customRootOverrides);
+    expect(parsedOverrides.hasVariableSystem).toBe(true);
+    expect(parsedOverrides.articleCustomCss).toContain('--extra: {a;b};');
+    expect(parsedOverrides.articleCustomCss).toContain('color: red;');
+    expect(parsedOverrides.articleCustomCss).toContain('color: #1F2937;');
+
+    // Appending a new Article rule after an after-code Article rule stays after-code.
+    const interleaved = 'pre span { color: red; }\n\ndiv span { color: blue; }';
+    const parsedOrder = parseImmersiveCustomCss(interleaved);
+    const rebuiltAfterAppend = buildImmersiveCustomCss(
+      parsedOrder.variables,
+      `${parsedOrder.articleCustomCss}\n\np { color: green; }`,
+      parsedOrder.codeCustomCss,
+      false,
+      parsedOrder.preservedOrder
+    );
+    expect(rebuiltAfterAppend).toBe(
+      'pre span { color: red; }\n\ndiv span { color: blue; }\n\np { color: green; }'
+    );
+
+    // Swatch extraction ignores suffix matches and wrong-case custom properties.
+    expect(
+      deriveCustomCssSwatch(':root { --my--easymde-primary-color: #abc; --EasyMDE-primary-color: #123; }')
+    ).toBe(DEFAULT_CUSTOM_ARTICLE_SWATCH);
+    expect(
+      deriveCustomCssCodeSwatch(':root { --my--easymde-code-block-background: #111; --EasyMDE-code-keyword-color: #222; }')
+    ).toEqual(DEFAULT_CUSTOM_CODE_SWATCH);
   });
 });

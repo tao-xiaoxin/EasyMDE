@@ -43,13 +43,14 @@ type PendingArticleTheme = Readonly<{
   cancel: () => void;
 }>;
 
-const CUSTOM_CSS_PREVIEW_ERROR_CODES: Readonly<
-  Record<string, CustomCssPreviewErrorCode>
-> = {
-  easymde_blocked_custom_css: 'blocked',
-  easymde_custom_css_too_large: 'too-large',
-  easymde_invalid_custom_css: 'invalid'
-};
+const CUSTOM_CSS_PREVIEW_ERROR_CODES: ReadonlyMap<
+  string,
+  CustomCssPreviewErrorCode
+> = new Map([
+  ['easymde_blocked_custom_css', 'blocked'],
+  ['easymde_custom_css_too_large', 'too-large'],
+  ['easymde_invalid_custom_css', 'invalid']
+]);
 const ARTICLE_THEME_STYLESHEET_LOAD_TIMEOUT_MS = 15_000;
 
 function restErrorCode(error: unknown): string {
@@ -745,7 +746,7 @@ export function createWordPressAppearancePort({
         });
       } catch (error) {
         const previewErrorCode =
-          CUSTOM_CSS_PREVIEW_ERROR_CODES[restErrorCode(error)];
+          CUSTOM_CSS_PREVIEW_ERROR_CODES.get(restErrorCode(error));
         if (previewErrorCode) {
           return { code: previewErrorCode, status: 'invalid' };
         }

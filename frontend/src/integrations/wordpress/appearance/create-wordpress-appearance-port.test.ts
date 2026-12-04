@@ -1004,4 +1004,14 @@ describe('createWordPressAppearancePort', () => {
     expect(() => createWordPressAppearancePort({ ...fixture(), ...override }))
       .toThrowError();
   });
+
+  it('ignores Object.prototype error codes when mapping previewCustomCss errors', async () => {
+    const options = fixture();
+    options.apiFetch.mockRejectedValue({ code: 'toString' });
+    const port = createWordPressAppearancePort(options);
+
+    await expect(
+      port.previewCustomCss('p { color: red; }', new AbortController().signal)
+    ).rejects.toEqual({ code: 'toString' });
+  });
 });

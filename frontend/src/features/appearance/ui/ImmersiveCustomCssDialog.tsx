@@ -386,6 +386,8 @@ export function ImmersiveCustomCssDialog({
     hasInvalidColor || hasMissingName || hasEmptyCss || 'invalid' === previewStatus;
 
   useEffect(() => {
+    setPreviewStatus('ready');
+    setPreviewErrorCode(undefined);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
       void onPreview(previewCss, controller.signal)

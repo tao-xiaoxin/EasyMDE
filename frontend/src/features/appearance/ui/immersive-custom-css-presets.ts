@@ -273,7 +273,9 @@ export function themeVariableDeclarations(variables: ThemeVariables): string {
 function extractVariableColor(css: string, variableName: string): string | null {
   const escaped = variableName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = css.match(
-    new RegExp(`${escaped}\\s*:\\s*(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\\b`, 'i')
+    new RegExp(
+      `(?:^|[;{ \\t\\r\\n\\f]|\\*/)${escaped}[ \\t\\r\\n\\f]*:[ \\t\\r\\n\\f]*(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)\\b`
+    )
   );
   return match?.[1] ? normalizeHexColor(match[1]) : null;
 }

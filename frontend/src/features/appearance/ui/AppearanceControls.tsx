@@ -548,6 +548,7 @@ export function AppearanceControls({
               (item) => item.id === desiredStateRef.current.customCssId
             ));
         replaceSnapshot(nextLibrarySnapshot);
+        let fallbackApplied = true;
         if (deletingActiveTheme && !hasOtherPendingIntent) {
           const nextExplicit = desiredCodeThemeExplicitRef.current;
           const fallbackState: AppearanceState = {
@@ -557,12 +558,14 @@ export function AppearanceControls({
               : associatedCodeTheme(bootstrap, 'default'),
             customCssId: ''
           };
-          await applyState(fallbackState, nextExplicit, true);
+          fallbackApplied = await applyState(fallbackState, nextExplicit, true);
         }
         onNotification?.({
           id: 'appearance-custom-css',
-          message: bootstrap.strings.themeDeleted,
-          type: 'success'
+          message: fallbackApplied
+            ? bootstrap.strings.themeDeleted
+            : bootstrap.strings.themeApplyFailed,
+          type: fallbackApplied ? 'success' : 'error'
         });
       } else {
         setConfirmDeleteId(null);

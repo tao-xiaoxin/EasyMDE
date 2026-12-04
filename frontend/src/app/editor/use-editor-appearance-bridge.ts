@@ -616,10 +616,22 @@ export function useEditorAppearanceBridge({
           }
           if ((deletingActive && !validOtherPending) || deletingPending) {
             const explicit = codeThemeExplicitRef.current;
-            const targetState = deletingActive
-              ? defaultFallbackState(nextSnapshot.state)
-              : nextSnapshot.state;
-            await applyState(targetState, explicit, false);
+            const targetState =
+              deletingActive || !isCustomCssAvailable(nextSnapshot.state)
+                ? defaultFallbackState(nextSnapshot.state)
+                : nextSnapshot.state;
+            const applied = await applyState(targetState, explicit, false);
+            if (
+              !applied
+              && rootActiveRef.current
+              && null === pendingApplyTargetRef.current
+            ) {
+              setAppearanceNotification({
+                id: 'appearance-custom-css',
+                message: appearance.strings.themeApplyFailed,
+                type: 'error'
+              });
+            }
           }
         }
         return result;

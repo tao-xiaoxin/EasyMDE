@@ -81,15 +81,9 @@
 
 ## 技术文档
 
-- [文档索引](docs/README.md)
 - [用户指南](docs/USER_GUIDE.md)
-- [开发设置](docs/DEVELOPMENT.md)
-- [测试与发布](docs/TESTING_AND_RELEASE.md)
-- [架构](docs/ARCHITECTURE.md)
-- [Plugin Check 说明](docs/PLUGIN_CHECK.md)
 - [升级说明](UPGRADING.md)
 - [安全策略](SECURITY.md)
-- [贡献指南](CONTRIBUTING.md)
 - [WordPress 软件包 readme](readme.txt)
 - [第三方声明](THIRD-PARTY-NOTICES.md)
 
@@ -102,8 +96,6 @@ composer install
 npm install
 npm run assets:check
 ```
-
-更多请参阅 [开发设置](docs/DEVELOPMENT.md) 和 [测试与发布](docs/TESTING_AND_RELEASE.md)。
 
 ## 支持 EasyMDE
 

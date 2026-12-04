@@ -630,6 +630,124 @@ final class FrontendAssetsTest extends WP_UnitTestCase
         }
     }
 
+    public function test_public_frontend_assets_never_enqueue_admin_react_handles_or_wp_element()
+    {
+        $forbidden_admin_script_handles = array(
+            'easymde-admin-editor-toolbar',
+            'easymde-admin-settings-center',
+            'easymde-media-picker-bridge',
+            'easymde-editor-block-index-worker',
+        );
+        $forbidden_admin_style_handles = array(
+            'easymde-admin',
+            'easymde-admin-toolbar',
+            'easymde-admin-popover',
+            'easymde-admin-message-alert',
+            'easymde-admin-menu',
+            'easymde-admin-settings-center',
+        );
+        $forbidden_wp_react_handles = array(
+            'wp-element',
+            'react',
+            'react-dom',
+            'wp-api-fetch',
+            'wp-hooks',
+            'wp-i18n',
+        );
+
+        foreach ($forbidden_admin_script_handles as $handle) {
+            wp_dequeue_script($handle);
+            wp_deregister_script($handle);
+        }
+        foreach ($forbidden_admin_style_handles as $handle) {
+            wp_dequeue_style($handle);
+            wp_deregister_style($handle);
+        }
+        foreach ($forbidden_wp_react_handles as $handle) {
+            wp_dequeue_script($handle);
+        }
+
+        $post_id = self::factory()->post->create(
+            array(
+                'post_type' => 'post',
+                'post_status' => 'publish',
+            )
+        );
+        update_post_meta($post_id, PostDocument::META_ENABLED, '1');
+        update_post_meta(
+            $post_id,
+            PostDocument::META_MARKDOWN,
+            "[TOC]\n\n# Public Post\n\n```php\necho 'public';\n```\n\nInline \$a+b\$.\n\n```mermaid\ngraph TD; A-->B;\n```"
+        );
+
+        $assets = new FrontendAssets(
+            new PostDocument(),
+            new ThemeStateRepository(new ArticleThemeRegistry(), new CodeThemeRegistry(), new CustomCssPolicy()),
+            null,
+            $this->settings_center_repository()
+        );
+
+        $this->go_to(get_permalink($post_id));
+        $assets->enqueue_frontend_assets();
+
+        $this->assertTrue(wp_script_is('easymde-frontend', 'enqueued'));
+        $this->assertTrue(wp_script_is('easymde-enhancements', 'enqueued'));
+        $this->assertTrue(wp_script_is('easymde-code-copy', 'enqueued'));
+        $this->assertTrue(wp_script_is('easymde-highlight', 'enqueued'));
+        $this->assertTrue(wp_script_is('easymde-katex', 'enqueued'));
+        $this->assertTrue(wp_script_is('easymde-mermaid', 'enqueued'));
+
+        foreach ($forbidden_admin_script_handles as $handle) {
+            $this->assertFalse(wp_script_is($handle, 'registered'), $handle);
+            $this->assertFalse(wp_script_is($handle, 'enqueued'), $handle);
+        }
+
+        foreach ($forbidden_admin_style_handles as $handle) {
+            $this->assertFalse(wp_style_is($handle, 'registered'), $handle);
+            $this->assertFalse(wp_style_is($handle, 'enqueued'), $handle);
+        }
+
+        foreach ($forbidden_wp_react_handles as $handle) {
+            $this->assertFalse(wp_script_is($handle, 'enqueued'), $handle);
+        }
+
+        $forbidden_dependency_set = array_merge(
+            $forbidden_admin_script_handles,
+            $forbidden_wp_react_handles,
+            array('jquery', 'jquery-core', 'jquery-migrate')
+        );
+        $scripts = wp_scripts();
+        $queue = array_values(
+            array_filter(
+                (array) $scripts->queue,
+                static function ($handle) {
+                    return 0 === strpos((string) $handle, 'easymde-');
+                }
+            )
+        );
+        $visited = array();
+
+        while (! empty($queue)) {
+            $current = array_shift($queue);
+            if (isset($visited[$current])) {
+                continue;
+            }
+            $visited[$current] = true;
+
+            $this->assertNotContains(
+                $current,
+                $forbidden_dependency_set,
+                sprintf('Public frontend script graph must never depend on "%s".', $current)
+            );
+
+            if (isset($scripts->registered[$current]) && is_array($scripts->registered[$current]->deps)) {
+                foreach ($scripts->registered[$current]->deps as $dep) {
+                    $queue[] = (string) $dep;
+                }
+            }
+        }
+    }
+
     public function test_feature_manifest_distinguishes_plain_code_math_and_mermaid()
     {
         $assets = new FrontendAssets(

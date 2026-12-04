@@ -25,7 +25,13 @@
   "include": [
     "vite.config.ts",
     "vite.production.config.ts",
+    "vite.admin-editor-loader.config.ts",
+    "vite.bootstrap.config.ts",
     "vite.code-copy.config.ts",
+    "vite.editor-block-index-worker.config.ts",
+    "vite.enhancements.config.ts",
+    "vite.media-picker.config.ts",
+    "vite.mermaid.config.ts",
     "vite.settings.config.ts",
     "vitest.config.ts",
     "wordpress-classic-metadata.ts",

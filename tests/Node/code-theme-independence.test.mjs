@@ -364,12 +364,13 @@ function assertTyporaCodePalettesMatch(css, baseline, associations) {
 function codeThemeMetadata() {
   return Array.from(
     source('src/Theme/CodeThemeRegistry.php').matchAll(
-      /=>\s*\$this->theme\(\s*'([^']+)'\s*,\s*__\(\s*'((?:\\.|[^'])*)'\s*,\s*'easymde'\s*\)\s*,\s*'([^']+\.css)'/g
+      /=>\s*\$this->theme\(\s*'([^']+)'\s*,\s*__\(\s*'((?:\\.|[^'])*)'\s*,\s*'easymde'\s*\)\s*,\s*'([^']+\.css)'\s*,\s*'([^']+)'\s*\)/g
     ),
-    ([, id, label, assetPath]) => ({
+    ([, id, label, assetPath, origin]) => ({
       id,
       label: label.replaceAll(/\\(['\\])/g, '$1'),
-      assetPath
+      assetPath,
+      origin
     })
   );
 }
@@ -995,6 +996,204 @@ test('every EasyMDE-owned code-theme selector is rooted in a theme served by its
   for (const [assetPath, themes] of themesByAsset) {
     assertOwnedCodeThemeAsset(source(assetPath), themes);
   }
+});
+
+const LEGACY_RUNTIME_SYNCED_CODE_THEMES = new Set([
+  'wechat-inspired',
+  'fullstack-blue',
+  'inkwell-code',
+  'animal-island-code',
+  'phycat-code',
+  'mdmdt-code',
+  'dogschoice-pink-code',
+  'bloom-petal-code',
+  'bloom-mist-code',
+  'bloom-verdant-code',
+  'bloom-stone-code',
+  'bloom-wheat-code',
+  'bloom-ink-code',
+  'bloom-amber-code',
+  'bloom-lapis-code',
+  'bloom-ripple-code',
+  'bloom-cinnabar-code',
+  'bloom-sage-code',
+  'bloom-spring-code',
+  'spring-code'
+]);
+
+function selectorSubjectAfterThemeRoot(selector) {
+  const normalized = normalizeSelector(selector);
+  let cursor = 0;
+
+  if (normalized.toLowerCase().startsWith(':is(')) {
+    let depth = 1;
+    let quote = null;
+    let escaped = false;
+    cursor = 4;
+    for (; cursor < normalized.length && depth > 0; cursor += 1) {
+      const ch = normalized[cursor];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+    }
+    const tail = normalized.slice(cursor).trim();
+    if (!tail) return { isRootSubject: true, isPreSubject: false };
+    const finalCompound = tail.split(/[\s>+~]+/).filter(Boolean).at(-1) ?? '';
+    return {
+      isRootSubject: false,
+      isPreSubject: /^pre(?=$|[.#:[\]])/i.test(finalCompound)
+    };
+  }
+
+  const rootMatch = normalized.match(
+    /^\.easymde-rendered-content\.easymde-code-theme-[a-z0-9-]+(?:[.#:[\]\w="''-]|(?:\([^)]*\)))*/i
+  );
+  if (!rootMatch) return { isRootSubject: false, isPreSubject: false };
+
+  const tail = normalized.slice(rootMatch[0].length).trim();
+  if (!tail) return { isRootSubject: true, isPreSubject: false };
+
+  const finalCompound = tail.split(/[\s>+~]+/).filter(Boolean).at(-1) ?? '';
+  return {
+    isRootSubject: false,
+    isPreSubject: /^pre(?=$|[.#:[\]])/i.test(finalCompound)
+  };
+}
+
+function ownedCodeThemeFrameBackgroundViolations(
+  css,
+  themes,
+  { legacyRuntimeSyncedIds = new Set() } = {}
+) {
+  const allowedIds = new Set(themes.map(({ id }) => id));
+  const declaredFrameBgIds = new Set();
+  const preBackgroundWithoutVar = [];
+
+  for (const rule of cssRules(css)) {
+    const declarations = cssDeclarations(rule.body);
+    const declaresFrameBg = declarations.some(
+      ({ property, value }) => property === '--easymde-code-frame-background' && value.length > 0
+    );
+    const setsPreBackground = declarations.some(
+      ({ property }) => property === 'background' || property === 'background-color'
+    );
+
+    for (const selector of rule.selectors) {
+      const themeIds = leadingOwnedCodeThemeIds(selector).filter((id) => id && allowedIds.has(id));
+      if (themeIds.length === 0) continue;
+
+      const { isRootSubject, isPreSubject } = selectorSubjectAfterThemeRoot(selector);
+      if (declaresFrameBg && (isRootSubject || isPreSubject)) {
+        for (const id of themeIds) declaredFrameBgIds.add(id);
+      }
+      if (isPreSubject && setsPreBackground && !declaresFrameBg) {
+        preBackgroundWithoutVar.push(
+          `${themes[0]?.assetPath ?? 'code-theme'}: pre background rule omits --easymde-code-frame-background (${normalizeSelector(selector)})`
+        );
+      }
+    }
+  }
+
+  const violations = [...preBackgroundWithoutVar];
+  const observedLegacyIds = new Set();
+
+  for (const theme of themes) {
+    if (declaredFrameBgIds.has(theme.id)) continue;
+    if (legacyRuntimeSyncedIds.has(theme.id)) {
+      observedLegacyIds.add(theme.id);
+      continue;
+    }
+    violations.push(
+      `${theme.id} (${theme.assetPath}) must declare --easymde-code-frame-background on its theme root or pre rule`
+    );
+  }
+
+  return { observedLegacyIds, violations };
+}
+
+test('every EasyMDE-owned code theme declares --easymde-code-frame-background (ratcheted for legacy runtime-synced themes)', () => {
+  const ownedThemes = codeThemeMetadata().filter(({ origin }) => origin === 'owned');
+  assert.ok(ownedThemes.length >= 21, 'expected all registered owned code themes');
+
+  const themesByAsset = new Map();
+  for (const theme of ownedThemes) {
+    themesByAsset.set(theme.assetPath, [...(themesByAsset.get(theme.assetPath) ?? []), theme]);
+  }
+
+  const violations = [];
+  const observedLegacyIds = new Set();
+  for (const [assetPath, themes] of themesByAsset) {
+    const result = ownedCodeThemeFrameBackgroundViolations(source(assetPath), themes, {
+      legacyRuntimeSyncedIds: LEGACY_RUNTIME_SYNCED_CODE_THEMES
+    });
+    violations.push(...result.violations);
+    for (const id of result.observedLegacyIds) observedLegacyIds.add(id);
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Owned code-theme --easymde-code-frame-background violations:\n${violations.join('\n')}`
+  );
+  assert.deepEqual(
+    [...LEGACY_RUNTIME_SYNCED_CODE_THEMES].filter((id) => !observedLegacyIds.has(id)),
+    [],
+    'Stale entries remain in LEGACY_RUNTIME_SYNCED_CODE_THEMES; prune migrated owned code themes.'
+  );
+
+  // Self-test: overriding pre background without --easymde-code-frame-background or omitting it on a new owned theme must fail.
+  const preOverrideWithoutVar = `
+    .easymde-rendered-content.easymde-code-theme-cobalt-slate.easymde-code-mac pre {
+      background: #0f172a;
+    }
+    .easymde-rendered-content.easymde-code-theme-cobalt-slate .hljs {
+      color: #e2e8f0;
+      background: #0f172a;
+    }
+  `;
+  assert.ok(
+    ownedCodeThemeFrameBackgroundViolations(preOverrideWithoutVar, [
+      { id: 'cobalt-slate', assetPath: 'assets/themes/code/cobalt-slate.css', origin: 'owned' }
+    ]).violations.length >= 2,
+    'owned code theme overriding pre background without --easymde-code-frame-background must fail'
+  );
+
+  const varOnCodeOnly = `
+    .easymde-rendered-content.easymde-code-theme-cobalt-slate .hljs {
+      --easymde-code-frame-background: #0f172a;
+      color: #e2e8f0;
+      background: #0f172a;
+    }
+  `;
+  assert.equal(
+    ownedCodeThemeFrameBackgroundViolations(varOnCodeOnly, [
+      { id: 'cobalt-slate', assetPath: 'assets/themes/code/cobalt-slate.css', origin: 'owned' }
+    ]).violations.length,
+    1,
+    '--easymde-code-frame-background declared only on .hljs cannot reach pre and must fail'
+  );
+
+  const validRootVar = `
+    .easymde-rendered-content.easymde-code-theme-cobalt-slate {
+      --easymde-code-frame-background: #0f172a;
+    }
+    .easymde-rendered-content.easymde-code-theme-cobalt-slate .hljs {
+      color: #e2e8f0;
+      background: #0f172a;
+    }
+  `;
+  assert.deepEqual(
+    ownedCodeThemeFrameBackgroundViolations(validRootVar, [
+      { id: 'cobalt-slate', assetPath: 'assets/themes/code/cobalt-slate.css', origin: 'owned' }
+    ]).violations,
+    []
+  );
 });
 
 test('owned code-theme selector gate ignores comment-only scope claims', () => {

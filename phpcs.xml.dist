@@ -28,6 +28,31 @@
 
 	<rule ref="WordPress-Extra"/>
 
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="easymde"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="easymde"/>
+			</property>
+		</properties>
+	</rule>
+
+	<!--
+		templates/admin/settings-center.php is required inside SettingsPage method scope (not PHP global scope),
+		and scripts/verify-wordpress-i18n.php is a standalone CLI verification script.
+	-->
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound">
+		<exclude-pattern>*/templates/admin/settings-center.php</exclude-pattern>
+		<exclude-pattern>*/scripts/verify-wordpress-i18n.php</exclude-pattern>
+	</rule>
+
 	<!-- The project uses PSR-4-style PascalCase class files under src/. -->
 	<rule ref="WordPress.Files.FileName">
 		<exclude name="WordPress.Files.FileName.InvalidClassFileName"/>

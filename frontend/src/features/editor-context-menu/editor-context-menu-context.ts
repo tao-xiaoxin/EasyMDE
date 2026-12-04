@@ -51,6 +51,7 @@ export type OpenState = Readonly<{
 	imageUploadDisabled: boolean;
 	readiness: EditorContextMenuContextReadiness;
 	releasePending: (reason?: EditorContextMenuPendingReleaseReason) => void;
+	restingPointer?: Readonly<{ x: number; y: number }>;
 	restoreFocus: () => void;
 	selectionOutsideTarget: boolean;
 	surfaceElement: HTMLElement;

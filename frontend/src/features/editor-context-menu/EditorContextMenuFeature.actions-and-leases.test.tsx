@@ -1471,4 +1471,70 @@ describe('EditorContextMenuFeature', () => {
     );
     expect(window.getSelection()?.anchorNode).toBe(secondParagraph);
   });
+
+  it('preserves resting pointer guard across surface generation updates and repeated Shift+F10 opens', async () => {
+    const surface = document.createElement('div');
+    surface.contentEditable = 'true';
+    layoutSurface(surface);
+    document.body.append(surface);
+
+    const buildSurface = (generation: number) => ({
+      boundaryElement: surface,
+      element: surface,
+      generation,
+      getSnapshot: () => ({
+        selection: { direction: 'none' as const, end: 3, start: 0 },
+        value: 'hello world'
+      }),
+      isEditable: () => true,
+      kind: 'visual' as const
+    });
+
+    const view = render(
+      <EditorContextMenuFeature
+        clipboard={clipboard()}
+        direction="ltr"
+        labels={labels}
+        onAction={vi.fn()}
+        onFailure={vi.fn()}
+        source={null}
+        visual={buildSurface(1)}
+      />
+    );
+
+    // Click inside surface, then recreate surface with a new generation.
+    fireEvent.pointerDown(surface, { button: 0, clientX: 442.5, clientY: 683.25 });
+    fireEvent.mouseDown(surface, { button: 0, clientX: 442.5, clientY: 683.25 });
+    view.rerender(
+      <EditorContextMenuFeature
+        clipboard={clipboard()}
+        direction="ltr"
+        labels={labels}
+        onAction={vi.fn()}
+        onFailure={vi.fn()}
+        source={null}
+        visual={buildSurface(2)}
+      />
+    );
+
+    // First Shift+F10: portal mounts over cursor (emitting mouseleave on surface + mouseenter on Insert).
+    fireEvent.keyDown(surface, { key: 'F10', shiftKey: true });
+    const firstInsert = await screen.findByRole('menuitem', { name: 'Insert' });
+    fireEvent.mouseLeave(surface);
+    fireEvent.mouseEnter(firstInsert, { clientX: 442, clientY: 683 });
+    expect(screen.queryByRole('menu', { name: 'Insert' })).toBeNull();
+
+    // Dismiss via Escape and reopen via Shift+F10 without moving the pointer.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    fireEvent.keyDown(surface, { key: 'F10', shiftKey: true });
+    const secondInsert = await screen.findByRole('menuitem', { name: 'Insert' });
+    fireEvent.mouseEnter(secondInsert, { clientX: 442, clientY: 683 });
+    expect(screen.queryByRole('menu', { name: 'Insert' })).toBeNull();
+
+    // Moving the pointer unlocks hover and opens the submenu.
+    fireEvent.mouseMove(secondInsert, { clientX: 454, clientY: 683 });
+    expect(screen.getByRole('menu', { name: 'Insert' })).toBeTruthy();
+    view.unmount();
+  });
 });

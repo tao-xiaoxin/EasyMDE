@@ -2379,4 +2379,151 @@ describe('AppearanceControls', () => {
       css: verbatimCss
     }));
   });
+
+  it('restores legacy raw variable-layer toggle and initial CSS on panel reset in edit and duplicate modes', async () => {
+    const user = userEvent.setup();
+    const rawCss = 'h1 { color: red; }\n\npre { color: blue; }';
+    const saveCustomCss = vi.fn().mockResolvedValue({
+      status: 'saved',
+      snapshot: {
+        customCss: [{
+          id: 'writer-css',
+          articleThemeName: 'Writer Article',
+          codeThemeName: 'Writer Code',
+          css: rawCss,
+          scopedCss: '.easymde-rendered-content h1 { color: red; }'
+        }],
+        state: {
+          markdownTheme: 'custom',
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css'
+        }
+      }
+    });
+
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [{
+            id: 'writer-css',
+            articleThemeName: 'Writer Article',
+            codeThemeName: 'Writer Code',
+            css: rawCss,
+            scopedCss: '.easymde-rendered-content h1 { color: red; }'
+          }],
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({ saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit current theme: Writer Article' })
+    );
+    const editDialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    await user.click(
+      within(editDialog).getByRole('button', { name: 'Theme variables' })
+    );
+    const variableLayerCheckbox = within(editDialog).getByRole('checkbox', {
+      name: 'Enable visual variable layer'
+    }) as HTMLInputElement;
+    expect(variableLayerCheckbox.checked).toBe(false);
+
+    await user.click(variableLayerCheckbox);
+    expect(variableLayerCheckbox.checked).toBe(true);
+
+    await user.click(within(editDialog).getByRole('button', { name: 'Reset' }));
+    expect(variableLayerCheckbox.checked).toBe(false);
+
+    await user.click(
+      within(editDialog).getByRole('button', { name: 'Save changes' })
+    );
+    expect(saveCustomCss).toHaveBeenCalledWith(expect.objectContaining({
+      css: rawCss
+    }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Edit custom CSS theme' })).toBeNull();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Duplicate theme: Writer Article' })
+    );
+    const duplicateDialog = await screen.findByRole('dialog', {
+      name: 'Duplicate custom CSS theme'
+    });
+    const editor = within(duplicateDialog).getByRole('textbox', {
+      name: 'Custom CSS code'
+    });
+    updateCodeMirrorValue(editor, 'h1 { color: green; }');
+    expect(readCodeMirrorValue(editor)).toBe('h1 { color: green; }');
+
+    await user.click(within(duplicateDialog).getByRole('button', { name: 'Reset' }));
+    expect(readCodeMirrorValue(editor)).toBe('h1 { color: red; }');
+  });
+
+  it('disables Apply/Save and shows an error notice when legacy raw CSS is cleared to empty', async () => {
+    const user = userEvent.setup();
+    const saveCustomCss = vi.fn();
+
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [{
+            id: 'writer-css',
+            articleThemeName: 'Writer Article',
+            codeThemeName: 'Writer Code',
+            css: 'h1 { color: red; }',
+            scopedCss: '.easymde-rendered-content h1 { color: red; }'
+          }],
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({ saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit current theme: Writer Article' })
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    const editor = within(dialog).getByRole('textbox', {
+      name: 'Custom CSS code'
+    });
+    updateCodeMirrorValue(editor, '   \n  ');
+
+    const saveButton = within(dialog).getByRole('button', {
+      name: 'Save changes'
+    }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(true);
+    expect(within(dialog).getByRole('status').textContent).toBe(
+      customCssDialogStrings.customCssCodeHelp
+    );
+    await user.click(saveButton);
+    expect(saveCustomCss).not.toHaveBeenCalled();
+  });
 });

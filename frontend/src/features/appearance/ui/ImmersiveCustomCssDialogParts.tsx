@@ -1,9 +1,66 @@
 import { createElement, useEffect, useRef } from '@wordpress/element';
-import type { CSSProperties } from 'react';
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent
+} from 'react';
 
-import type { CustomCssDialogStrings } from '../../../contracts/bootstrap/appearance-bootstrap';
-import { Link2 } from '../../../generated/lucide-icons';
+import type {
+  CustomCssDialogStrings,
+  CustomCssVariable,
+  CustomCssVariableId
+} from '../../../contracts/bootstrap/appearance-bootstrap';
+import { Info, Link2 } from '../../../generated/lucide-icons';
 import { CodeMirrorCssEditor } from './CodeMirrorCssEditor';
+import {
+  CATEGORY_ORDER,
+  CSS_TARGETS,
+  CUSTOM_CSS_PRESETS,
+  type CustomCssPresetId,
+  isHexColor,
+  isThemeVariableKey,
+  type ThemeVariableCategory,
+  type ThemeVariables
+} from './immersive-custom-css-presets';
+
+export function handleTabKeyDown<T extends string>(
+  event: ReactKeyboardEvent<HTMLButtonElement>,
+  options: ReadonlyArray<T>,
+  current: T,
+  onSelect: (value: T) => void
+) {
+  const currentIndex = options.indexOf(current);
+  let nextIndex: number;
+
+  switch (event.key) {
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      nextIndex = (currentIndex - 1 + options.length) % options.length;
+      break;
+    case 'ArrowRight':
+    case 'ArrowDown':
+      nextIndex = (currentIndex + 1) % options.length;
+      break;
+    case 'Home':
+      nextIndex = 0;
+      break;
+    case 'End':
+      nextIndex = options.length - 1;
+      break;
+    default:
+      return;
+  }
+
+  event.preventDefault();
+  const next = options[nextIndex];
+  if (undefined === next) {
+    throw new Error('Tab keyboard navigation resolved an invalid index.');
+  }
+  onSelect(next);
+  const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLElement>(
+    '[role="tab"]'
+  );
+  tabs?.[nextIndex]?.focus();
+}
 
 export function ThemeSparkIcon() {
   return (
@@ -185,26 +242,274 @@ export function PreviewContent({
   );
 }
 
-export function CodeEditor({
-  disabled,
-  label,
-  onChange,
+export function CustomCssCodePanel({
+  articleCustomCss,
+  codeCustomCss,
+  cssTarget,
+  cssTargetPanelId,
+  cssTargetTabId,
+  isSaving,
+  onArticleCustomCssChange,
+  onCodeCustomCssChange,
+  onCssTargetChange,
   placeholder,
-  value
+  strings,
+  useVariableLayer
 }: Readonly<{
-  disabled: boolean;
-  label: string;
-  onChange: (value: string) => void;
+  articleCustomCss: string;
+  codeCustomCss: string;
+  cssTarget: 'article' | 'code';
+  cssTargetPanelId: string;
+  cssTargetTabId: string;
+  isSaving: boolean;
+  onArticleCustomCssChange: (value: string) => void;
+  onCodeCustomCssChange: (value: string) => void;
+  onCssTargetChange: (target: 'article' | 'code') => void;
   placeholder: string;
-  value: string;
+  strings: CustomCssDialogStrings;
+  useVariableLayer: boolean;
 }>) {
   return (
-    <CodeMirrorCssEditor
-      disabled={disabled}
-      label={label}
-      onChange={onChange}
-      placeholder={placeholder}
-      value={value}
-    />
+    <div className="easymde-immersive-custom-css-code-panel">
+      <div
+        role="tablist"
+        aria-label={strings.saveTarget}
+        className="easymde-immersive-custom-css-targets"
+      >
+        {CSS_TARGETS.map((target) => (
+          <button
+            key={target}
+            id={`${cssTargetTabId}-${target}`}
+            type="button"
+            disabled={isSaving}
+            role="tab"
+            aria-selected={target === cssTarget}
+            aria-controls={`${cssTargetPanelId}-${target}`}
+            tabIndex={target === cssTarget ? 0 : -1}
+            onClick={() => onCssTargetChange(target)}
+            onKeyDown={(event) =>
+              handleTabKeyDown(event, CSS_TARGETS, target, onCssTargetChange)
+            }
+          >
+            {'article' === target ? strings.articleCss : strings.codeCss}
+          </button>
+        ))}
+      </div>
+      <div
+        key={cssTarget}
+        id={`${cssTargetPanelId}-${cssTarget}`}
+        role="tabpanel"
+        aria-labelledby={`${cssTargetTabId}-${cssTarget}`}
+        className="easymde-immersive-custom-css-code-content"
+      >
+        <p>
+          <Info size={15} />
+          <span>
+            {'article' === cssTarget
+              ? strings.articleCssHelp
+              : strings.codeCssHelp}
+            {useVariableLayer ? ` · ${strings.customCssCodeHint}` : ''}
+          </span>
+        </p>
+        <CodeMirrorCssEditor
+          disabled={isSaving}
+          label={strings.customCssCodeTitle}
+          value={'article' === cssTarget ? articleCustomCss : codeCustomCss}
+          onChange={
+            'article' === cssTarget
+              ? onArticleCustomCssChange
+              : onCodeCustomCssChange
+          }
+          placeholder={placeholder}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function CustomCssVariablePanel({
+  activeCategory,
+  canShowStarterPresets,
+  categoryLabels,
+  categoryPanelId,
+  categoryTabId,
+  isSaving,
+  onActiveCategoryChange,
+  onSelectStarterPreset,
+  onUseVariableLayerChange,
+  onVariableChange,
+  selectedPresetId,
+  showLegacyNotice,
+  strings,
+  themeVariables,
+  useVariableLayer,
+  variableLayerToggleId,
+  variables
+}: Readonly<{
+  activeCategory: ThemeVariableCategory;
+  canShowStarterPresets: boolean;
+  categoryLabels: Readonly<Record<ThemeVariableCategory, string>>;
+  categoryPanelId: string;
+  categoryTabId: string;
+  isSaving: boolean;
+  onActiveCategoryChange: (category: ThemeVariableCategory) => void;
+  onSelectStarterPreset: (presetId: CustomCssPresetId) => void;
+  onUseVariableLayerChange: (enabled: boolean) => void;
+  onVariableChange: (id: CustomCssVariableId, value: string) => void;
+  selectedPresetId: CustomCssPresetId;
+  showLegacyNotice: boolean;
+  strings: CustomCssDialogStrings;
+  themeVariables: ThemeVariables;
+  useVariableLayer: boolean;
+  variableLayerToggleId: string;
+  variables: ReadonlyArray<CustomCssVariable>;
+}>) {
+  return (
+    <div className="easymde-immersive-custom-css-variable-panel">
+      {canShowStarterPresets ? (
+        <fieldset
+          className="easymde-immersive-custom-css-presets"
+          aria-label={strings.starterPresetLabel}
+        >
+          <span className="easymde-immersive-custom-css-presets-label">
+            {strings.starterPresetLabel}
+          </span>
+          <div className="easymde-immersive-custom-css-presets-list">
+            {CUSTOM_CSS_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                disabled={isSaving}
+                aria-pressed={preset.id === selectedPresetId}
+                onClick={() => onSelectStarterPreset(preset.id)}
+              >
+                <span
+                  className="easymde-immersive-custom-css-preset-dot"
+                  aria-hidden="true"
+                  style={{ background: preset.variables.primaryColor }}
+                />
+                {strings[preset.labelKey]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
+
+      {showLegacyNotice ? (
+        <div className="easymde-immersive-custom-css-legacy-notice">
+          <label htmlFor={variableLayerToggleId}>
+            <input
+              id={variableLayerToggleId}
+              type="checkbox"
+              disabled={isSaving}
+              checked={useVariableLayer}
+              onChange={(event) =>
+                onUseVariableLayerChange(event.currentTarget.checked)
+              }
+            />
+            <span>{strings.enableVariableLayer}</span>
+          </label>
+          <p>{strings.legacyRawCssNotice}</p>
+        </div>
+      ) : null}
+
+      <div
+        role="tablist"
+        aria-label={strings.themeVariableCategories}
+        className="easymde-immersive-custom-css-categories"
+      >
+        {CATEGORY_ORDER.map((category) => (
+          <button
+            key={category}
+            id={`${categoryTabId}-${category}`}
+            type="button"
+            disabled={isSaving}
+            role="tab"
+            aria-selected={category === activeCategory}
+            aria-controls={`${categoryPanelId}-${category}`}
+            tabIndex={category === activeCategory ? 0 : -1}
+            onClick={() => onActiveCategoryChange(category)}
+            onKeyDown={(event) =>
+              handleTabKeyDown(
+                event,
+                CATEGORY_ORDER,
+                category,
+                onActiveCategoryChange
+              )
+            }
+          >
+            {categoryLabels[category]}
+          </button>
+        ))}
+      </div>
+      <div
+        key={activeCategory}
+        id={`${categoryPanelId}-${activeCategory}`}
+        role="tabpanel"
+        aria-label={strings.themeVariablePanelLabel.replace(
+          '%s',
+          categoryLabels[activeCategory]
+        )}
+        aria-labelledby={`${categoryTabId}-${activeCategory}`}
+        className="easymde-immersive-custom-css-variable-list"
+      >
+        {variables
+          .filter(
+            (variable) =>
+              variable.category === activeCategory
+              && isThemeVariableKey(variable.id)
+          )
+          .map((variable) => {
+            if (!isThemeVariableKey(variable.id)) return null;
+            const variableId = variable.id;
+            const value = themeVariables[variableId];
+            const valid = isHexColor(value);
+            return (
+              <div key={variableId}>
+                <div>
+                  <label>
+                    <span
+                      aria-hidden="true"
+                      style={valid ? { background: value } : undefined}
+                    />
+                    <input
+                      type="color"
+                      disabled={isSaving}
+                      aria-label={strings.colorPickerLabel.replace(
+                        '%s',
+                        variable.label
+                      )}
+                      value={valid ? value : '#000000'}
+                      onChange={(event) =>
+                        onVariableChange(
+                          variableId,
+                          event.currentTarget.value.toUpperCase()
+                        )
+                      }
+                    />
+                  </label>
+                  <span className="easymde-immersive-custom-css-variable-label">
+                    {variable.label}
+                  </span>
+                </div>
+                <span>{variable.description}</span>
+                <input
+                  aria-label={variable.label}
+                  disabled={isSaving}
+                  aria-invalid={!valid}
+                  value={value}
+                  maxLength={7}
+                  onChange={(event) =>
+                    onVariableChange(
+                      variableId,
+                      event.currentTarget.value.toUpperCase()
+                    )
+                  }
+                />
+              </div>
+            );
+          })}
+      </div>
+    </div>
   );
 }

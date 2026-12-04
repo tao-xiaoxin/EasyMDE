@@ -10,7 +10,8 @@ import {
 
 import type {
   CustomCssDialogStrings,
-  CustomCssVariable
+  CustomCssVariable,
+  CustomCssVariableId
 } from '../../../contracts/bootstrap/appearance-bootstrap';
 import type {
   CustomCssPreviewErrorCode,
@@ -32,31 +33,28 @@ import {
   EditorMessageAlert
 } from '../../../shared/ui/EditorMessageAlert';
 import {
-  CodeEditor,
+  CustomCssCodePanel,
+  CustomCssVariablePanel,
   PreviewContent,
   ThemeSparkIcon
 } from './ImmersiveCustomCssDialogParts';
 import {
   buildImmersiveCustomCss,
+  parseImmersiveCustomCss
+} from './immersive-custom-css-helpers';
+import {
   buildPreviewStyle,
-  CATEGORY_ORDER,
-  CSS_TARGETS,
   CUSTOM_CSS_PRESETS,
   type CustomCssPresetId,
   type CustomCssSaveError,
   customCssPlaceholder,
   customThemeNameLength,
   DEFAULT_THEME_VARIABLES,
-  handleTabKeyDown,
   isHexColor,
-  isThemeVariableKey,
   limitCustomThemeName,
-  parseImmersiveCustomCss,
   type ThemeVariableCategory,
   type ThemeVariables
-} from './immersive-custom-css-helpers';
-
-export { buildImmersiveCustomCss };
+} from './immersive-custom-css-presets';
 
 export type CustomCssDialogMode = 'create' | 'edit' | 'duplicate';
 
@@ -156,6 +154,8 @@ export function ImmersiveCustomCssDialog({
     [initialCss]
   );
   const hasInitialCss = '' !== initialCss.trim();
+  const initialUseVariableLayer =
+    !hasInitialCss || parsedInitial.hasVariableSystem;
   const defaultArticleName = initialArticleThemeName || strings.defaultArticleName;
   const defaultCodeName = initialCodeThemeName || strings.defaultCodeName;
 
@@ -173,7 +173,7 @@ export function ImmersiveCustomCssDialog({
     () => parsedInitial.codeCustomCss
   );
   const [useVariableLayer, setUseVariableLayer] = useState(
-    () => !hasInitialCss || parsedInitial.hasVariableSystem
+    () => initialUseVariableLayer
   );
   const [cssTarget, setCssTarget] = useState<'article' | 'code'>('article');
   const [activeCategory, setActiveCategory] =
@@ -313,13 +313,6 @@ export function ImmersiveCustomCssDialog({
     }
   }, [scopedPreviewCss]);
 
-  const hasInvalidColor =
-    useVariableLayer
-    && Object.values(themeVariables).some((value) => !isHexColor(value));
-  const hasMissingName = !articleName.trim() || !codeName.trim();
-  const hasFormError =
-    hasInvalidColor || hasMissingName || 'invalid' === previewStatus;
-
   const isCssDirty = useMemo(() => {
     if (!hasInitialCss) return true;
     if (
@@ -383,6 +376,14 @@ export function ImmersiveCustomCssDialog({
       useVariableLayer
     ]
   );
+
+  const hasInvalidColor =
+    useVariableLayer
+    && Object.values(themeVariables).some((value) => !isHexColor(value));
+  const hasMissingName = !articleName.trim() || !codeName.trim();
+  const hasEmptyCss = '' === previewCss.trim();
+  const hasFormError =
+    hasInvalidColor || hasMissingName || hasEmptyCss || 'invalid' === previewStatus;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -456,19 +457,12 @@ export function ImmersiveCustomCssDialog({
       setThemeVariables({ ...parsedInitial.variables });
       setArticleCustomCss(parsedInitial.articleCustomCss);
       setCodeCustomCss(parsedInitial.codeCustomCss);
-      setUseVariableLayer(!hasInitialCss || parsedInitial.hasVariableSystem);
+      setUseVariableLayer(initialUseVariableLayer);
     } else {
-      const preset =
-        CUSTOM_CSS_PRESETS.find(({ id }) => id === selectedPresetId)
-        ?? CUSTOM_CSS_PRESETS[0];
       setArticleName(strings.defaultArticleName);
       setCodeName(strings.defaultCodeName);
       setSelectedPresetId('blue');
-      setThemeVariables({
-        ...(preset && 'blue' === preset.id
-          ? preset.variables
-          : DEFAULT_THEME_VARIABLES)
-      });
+      setThemeVariables({ ...DEFAULT_THEME_VARIABLES });
       setArticleCustomCss('');
       setCodeCustomCss('');
       setUseVariableLayer(true);
@@ -483,14 +477,15 @@ export function ImmersiveCustomCssDialog({
   const resetCurrentPanel = () => {
     if (showCssEditor) {
       if ('article' === cssTarget) {
-        setArticleCustomCss('edit' === mode ? parsedInitial.articleCustomCss : '');
+        setArticleCustomCss(hasInitialCss ? parsedInitial.articleCustomCss : '');
       } else {
-        setCodeCustomCss('edit' === mode ? parsedInitial.codeCustomCss : '');
+        setCodeCustomCss(hasInitialCss ? parsedInitial.codeCustomCss : '');
       }
       return;
     }
-    if ('edit' === mode) {
+    if ('edit' === mode || 'duplicate' === mode || hasInitialCss) {
       setThemeVariables({ ...parsedInitial.variables });
+      setUseVariableLayer(initialUseVariableLayer);
       return;
     }
     const preset =
@@ -502,6 +497,14 @@ export function ImmersiveCustomCssDialog({
 
   const closeDialog = () => {
     if (!savingRef.current) onClose();
+  };
+
+  const handleVariableChange = (id: CustomCssVariableId, value: string) => {
+    setUseVariableLayer(true);
+    setThemeVariables((current) => ({
+      ...current,
+      [id]: value
+    }));
   };
 
   const applyCustomTheme = async () => {
@@ -516,15 +519,7 @@ export function ImmersiveCustomCssDialog({
       const result = await onApply({
         articleThemeName: articleName.trim(),
         codeThemeName: codeName.trim(),
-        css: isCssDirty
-          ? buildImmersiveCustomCss(
-              themeVariables,
-              articleCustomCss,
-              codeCustomCss,
-              useVariableLayer,
-              parsedInitial.preservedOrder
-            )
-          : initialCss
+        css: previewCss
       });
       if (!activeRef.current) return;
       if ('saved' === result.status) {
@@ -542,13 +537,27 @@ export function ImmersiveCustomCssDialog({
     ? strings.invalidColor
     : hasMissingName
       ? strings.missingName
-      : 'invalid' === previewStatus
-        ? strings.previewInvalidBadge
-        : 'edit' === mode
-          ? isDirty
-            ? strings.modifiedPendingSave
-            : strings.readyStatus
-          : strings.unsavedChanges;
+      : hasEmptyCss
+        ? strings.customCssCodeHelp
+        : 'invalid' === previewStatus
+          ? strings.previewInvalidBadge
+          : 'edit' === mode
+            ? isDirty
+              ? strings.modifiedPendingSave
+              : strings.readyStatus
+            : strings.unsavedChanges;
+
+  const showFooterNotice =
+    'invalid' === previewStatus
+    || 'unavailable' === previewStatus
+    || hasEmptyCss;
+  const footerNoticeIsError = 'invalid' === previewStatus || hasEmptyCss;
+  const footerNoticeText =
+    'invalid' === previewStatus
+      ? previewErrorMessage(strings, previewErrorCode)
+      : hasEmptyCss
+        ? strings.customCssCodeHelp
+        : strings.previewUnavailable;
 
   const duplicateNameInvalid = 'duplicate-name' === saveError?.code;
 
@@ -744,258 +753,61 @@ export function ImmersiveCustomCssDialog({
               </div>
 
               {showCssEditor ? (
-                <div className="easymde-immersive-custom-css-code-panel">
-                  <div
-                    role="tablist"
-                    aria-label={strings.saveTarget}
-                    className="easymde-immersive-custom-css-targets"
-                  >
-                    {CSS_TARGETS.map((target) => (
-                      <button
-                        key={target}
-                        id={`${cssTargetTabId}-${target}`}
-                        type="button"
-                        disabled={isSaving}
-                        role="tab"
-                        aria-selected={target === cssTarget}
-                        aria-controls={`${cssTargetPanelId}-${target}`}
-                        tabIndex={target === cssTarget ? 0 : -1}
-                        onClick={() => setCssTarget(target)}
-                        onKeyDown={(event) =>
-                          handleTabKeyDown(
-                            event,
-                            CSS_TARGETS,
-                            target,
-                            setCssTarget
-                          )
-                        }
-                      >
-                        {'article' === target
-                          ? strings.articleCss
-                          : strings.codeCss}
-                      </button>
-                    ))}
-                  </div>
-                  <div
-                    key={cssTarget}
-                    id={`${cssTargetPanelId}-${cssTarget}`}
-                    role="tabpanel"
-                    aria-labelledby={`${cssTargetTabId}-${cssTarget}`}
-                    className="easymde-immersive-custom-css-code-content"
-                  >
-                    <p>
-                      <Info size={15} />
-                      <span>
-                        {'article' === cssTarget
-                          ? strings.articleCssHelp
-                          : strings.codeCssHelp}
-                        {useVariableLayer
-                          ? ` · ${strings.customCssCodeHint}`
-                          : ''}
-                      </span>
-                    </p>
-                    <CodeEditor
-                      disabled={isSaving}
-                      label={strings.customCssCodeTitle}
-                      value={
-                        'article' === cssTarget
-                          ? articleCustomCss
-                          : codeCustomCss
-                      }
-                      onChange={
-                        'article' === cssTarget
-                          ? setArticleCustomCss
-                          : setCodeCustomCss
-                      }
-                      placeholder={placeholder}
-                    />
-                  </div>
-                </div>
+                <CustomCssCodePanel
+                  articleCustomCss={articleCustomCss}
+                  codeCustomCss={codeCustomCss}
+                  cssTarget={cssTarget}
+                  cssTargetPanelId={cssTargetPanelId}
+                  cssTargetTabId={cssTargetTabId}
+                  isSaving={isSaving}
+                  onArticleCustomCssChange={setArticleCustomCss}
+                  onCodeCustomCssChange={setCodeCustomCss}
+                  onCssTargetChange={setCssTarget}
+                  placeholder={placeholder}
+                  strings={strings}
+                  useVariableLayer={useVariableLayer}
+                />
               ) : (
-                <div className="easymde-immersive-custom-css-variable-panel">
-                  {'create' === mode && !hasInitialCss ? (
-                    <fieldset
-                      className="easymde-immersive-custom-css-presets"
-                      aria-label={strings.starterPresetLabel}
-                    >
-                      <span className="easymde-immersive-custom-css-presets-label">
-                        {strings.starterPresetLabel}
-                      </span>
-                      <div className="easymde-immersive-custom-css-presets-list">
-                        {CUSTOM_CSS_PRESETS.map((preset) => (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            disabled={isSaving}
-                            aria-pressed={preset.id === selectedPresetId}
-                            onClick={() => selectStarterPreset(preset.id)}
-                          >
-                            <span
-                              className="easymde-immersive-custom-css-preset-dot"
-                              aria-hidden="true"
-                              style={{
-                                background: preset.variables.primaryColor
-                              }}
-                            />
-                            {strings[preset.labelKey]}
-                          </button>
-                        ))}
-                      </div>
-                    </fieldset>
-                  ) : null}
-
-                  {hasInitialCss && !parsedInitial.hasVariableSystem ? (
-                    <div className="easymde-immersive-custom-css-legacy-notice">
-                      <label htmlFor={variableLayerToggleId}>
-                        <input
-                          id={variableLayerToggleId}
-                          type="checkbox"
-                          disabled={isSaving}
-                          checked={useVariableLayer}
-                          onChange={(event) =>
-                            setUseVariableLayer(event.currentTarget.checked)
-                          }
-                        />
-                        <span>{strings.enableVariableLayer}</span>
-                      </label>
-                      <p>{strings.legacyRawCssNotice}</p>
-                    </div>
-                  ) : null}
-
-                  <div
-                    role="tablist"
-                    aria-label={strings.themeVariableCategories}
-                    className="easymde-immersive-custom-css-categories"
-                  >
-                    {CATEGORY_ORDER.map((category) => (
-                      <button
-                        key={category}
-                        id={`${categoryTabId}-${category}`}
-                        type="button"
-                        disabled={isSaving}
-                        role="tab"
-                        aria-selected={category === activeCategory}
-                        aria-controls={`${categoryPanelId}-${category}`}
-                        tabIndex={category === activeCategory ? 0 : -1}
-                        onClick={() => setActiveCategory(category)}
-                        onKeyDown={(event) =>
-                          handleTabKeyDown(
-                            event,
-                            CATEGORY_ORDER,
-                            category,
-                            setActiveCategory
-                          )
-                        }
-                      >
-                        {categoryLabels[category]}
-                      </button>
-                    ))}
-                  </div>
-                  <div
-                    key={activeCategory}
-                    id={`${categoryPanelId}-${activeCategory}`}
-                    role="tabpanel"
-                    aria-label={strings.themeVariablePanelLabel.replace(
-                      '%s',
-                      categoryLabels[activeCategory]
-                    )}
-                    aria-labelledby={`${categoryTabId}-${activeCategory}`}
-                    className="easymde-immersive-custom-css-variable-list"
-                  >
-                    {variables
-                      .filter(
-                        (variable) =>
-                          variable.category === activeCategory &&
-                          isThemeVariableKey(variable.id)
-                      )
-                      .map((variable) => {
-                        if (!isThemeVariableKey(variable.id)) return null;
-                        const value = themeVariables[variable.id];
-                        const valid = isHexColor(value);
-                        return (
-                          <div key={variable.id}>
-                            <div>
-                              <label>
-                                <span
-                                  aria-hidden="true"
-                                  style={valid ? { background: value } : undefined}
-                                />
-                                <input
-                                  type="color"
-                                  disabled={isSaving}
-                                  aria-label={strings.colorPickerLabel.replace(
-                                    '%s',
-                                    variable.label
-                                  )}
-                                  value={valid ? value : '#000000'}
-                                  onChange={(event) => {
-                                    const nextValue =
-                                      event.currentTarget.value.toUpperCase();
-                                    setUseVariableLayer(true);
-                                    setThemeVariables((current) => ({
-                                      ...current,
-                                      [variable.id]: nextValue
-                                    }));
-                                  }}
-                                />
-                              </label>
-                              <span className="easymde-immersive-custom-css-variable-label">
-                                {variable.label}
-                              </span>
-                            </div>
-                            <span>{variable.description}</span>
-                            <input
-                              aria-label={variable.label}
-                              disabled={isSaving}
-                              aria-invalid={!valid}
-                              value={value}
-                              maxLength={7}
-                              onChange={(event) => {
-                                const nextValue =
-                                  event.currentTarget.value.toUpperCase();
-                                setUseVariableLayer(true);
-                                setThemeVariables((current) => ({
-                                  ...current,
-                                  [variable.id]: nextValue
-                                }));
-                              }}
-                            />
-                          </div>
-                        );
-                      })}
-                  </div>
-                </div>
+                <CustomCssVariablePanel
+                  activeCategory={activeCategory}
+                  canShowStarterPresets={'create' === mode && !hasInitialCss}
+                  categoryLabels={categoryLabels}
+                  categoryPanelId={categoryPanelId}
+                  categoryTabId={categoryTabId}
+                  isSaving={isSaving}
+                  onActiveCategoryChange={setActiveCategory}
+                  onSelectStarterPreset={selectStarterPreset}
+                  onUseVariableLayerChange={setUseVariableLayer}
+                  onVariableChange={handleVariableChange}
+                  selectedPresetId={selectedPresetId}
+                  showLegacyNotice={hasInitialCss && !parsedInitial.hasVariableSystem}
+                  strings={strings}
+                  themeVariables={themeVariables}
+                  useVariableLayer={useVariableLayer}
+                  variableLayerToggleId={variableLayerToggleId}
+                  variables={variables}
+                />
               )}
             </section>
           </div>
         </div>
 
-        <footer
-          hidden={
-            cssEditorExpanded
-            && 'invalid' !== previewStatus
-            && 'unavailable' !== previewStatus
-          }
-        >
-          {'invalid' === previewStatus || 'unavailable' === previewStatus ? (
+        <footer hidden={cssEditorExpanded && !showFooterNotice}>
+          {showFooterNotice ? (
             <div
               className={`easymde-immersive-custom-css-notice ${
-                'invalid' === previewStatus ? 'is-error' : 'is-info'
+                footerNoticeIsError ? 'is-error' : 'is-info'
               }`}
               role="status"
               aria-live="polite"
               aria-atomic="true"
             >
-              {'invalid' === previewStatus ? (
+              {footerNoticeIsError ? (
                 <CircleAlert size={18} strokeWidth={2} aria-hidden="true" />
               ) : (
                 <Info size={18} strokeWidth={2} aria-hidden="true" />
               )}
-              <span>
-                {'invalid' === previewStatus
-                  ? previewErrorMessage(strings, previewErrorCode)
-                  : strings.previewUnavailable}
-              </span>
+              <span>{footerNoticeText}</span>
             </div>
           ) : null}
           <div

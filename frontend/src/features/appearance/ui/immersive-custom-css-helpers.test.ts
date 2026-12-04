@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  appendDuplicateSuffix,
   buildImmersiveCustomCss,
+  parseImmersiveCustomCss
+} from './immersive-custom-css-helpers';
+import {
+  appendDuplicateSuffix,
   CUSTOM_CSS_PRESETS,
   DEFAULT_CUSTOM_ARTICLE_SWATCH,
   DEFAULT_CUSTOM_CODE_SWATCH,
   DEFAULT_THEME_VARIABLES,
   deriveCustomCssCodeSwatch,
-  deriveCustomCssSwatch,
-  parseImmersiveCustomCss
-} from './immersive-custom-css-helpers';
+  deriveCustomCssSwatch
+} from './immersive-custom-css-presets';
 
 describe('immersive-custom-css-helpers', () => {
   it('round-trips generated theme variables and non-canonical overrides without comment markers', () => {
@@ -229,5 +231,19 @@ describe('immersive-custom-css-helpers', () => {
     );
     expect(rebuilt).toBe(handwrittenAllVars);
     expect(rebuilt).not.toContain('h2, h3, h4, h5, h6');
+  });
+
+  it('handles CSS comments, escaped quotes, and attribute commas inside unified scanner', () => {
+    const complexCss = [
+      '/* leading comment */',
+      'a[title="a,b\\"c;d"] { content: "x/*not-comment*/y"; color: teal; }',
+      'code[data-x="1,2"], pre > code { color: coral; }'
+    ].join('\n\n');
+
+    const parsed = parseImmersiveCustomCss(complexCss);
+    expect(parsed.hasVariableSystem).toBe(false);
+    expect(parsed.articleCustomCss).toContain('a[title="a,b\\"c;d"]');
+    expect(parsed.articleCustomCss).toContain('content: "x/*not-comment*/y"');
+    expect(parsed.codeCustomCss).toContain('code[data-x="1,2"], pre > code');
   });
 });

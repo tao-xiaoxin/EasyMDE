@@ -129,15 +129,59 @@ describe("SettingsCenterRoot Transfer section", () => {
 				{ type: "application/json" },
 			),
 		);
-		await user.click(
-			transfer.getByRole("button", { name: "transferConfirmImport" }),
-		);
-		expect(
-			screen.getByRole<HTMLButtonElement>("button", { name: "saveSettings" })
-				.disabled,
-		).toBe(false);
-		await user.click(screen.getByRole("button", { name: "saveSettings" }));
-		await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+		const overlayRoot = container.querySelector("[data-settings-overlay-root]");
+		if (!(overlayRoot instanceof HTMLElement))
+			throw new Error("settings-center-overlay-missing");
+		let maxMountedAlertHosts = 0;
+		const recordAlertHosts = () => {
+			maxMountedAlertHosts = Math.max(
+				maxMountedAlertHosts,
+				overlayRoot.querySelectorAll(".easymde-editor-message-alert-host")
+					.length,
+			);
+		};
+		const observer = new MutationObserver(recordAlertHosts);
+		observer.observe(overlayRoot, { childList: true, subtree: true });
+		try {
+			await user.click(
+				transfer.getByRole("button", { name: "transferConfirmImport" }),
+			);
+			recordAlertHosts();
+			expect(
+				within(overlayRoot).getByText("transferImportApplied"),
+			).not.toBeNull();
+			expect(
+				overlayRoot.querySelectorAll(".easymde-editor-message-alert-host"),
+			).toHaveLength(1);
+			expect(
+				screen.getByRole<HTMLButtonElement>("button", { name: "saveSettings" })
+					.disabled,
+			).toBe(false);
+			await user.click(screen.getByRole("button", { name: "saveSettings" }));
+			await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+			await waitFor(() =>
+				expect(within(overlayRoot).getByText("settingsSaved")).not.toBeNull(),
+			);
+			recordAlertHosts();
+			expect(within(overlayRoot).queryByText("transferImportApplied")).toBeNull();
+			expect(
+				overlayRoot.querySelectorAll(".easymde-editor-message-alert-host"),
+			).toHaveLength(1);
+			// Closing the Save alert must not resurrect the earlier Transfer alert.
+			await user.click(
+				within(overlayRoot).getByRole("button", {
+					name: "closeSettingsFeedback",
+				}),
+			);
+			recordAlertHosts();
+			expect(
+				overlayRoot.querySelectorAll(".easymde-editor-message-alert-host"),
+			).toHaveLength(0);
+			expect(within(overlayRoot).queryByText("transferImportApplied")).toBeNull();
+			expect(maxMountedAlertHosts).toBe(1);
+		} finally {
+			observer.disconnect();
+		}
 		const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as {
 			settings: SettingsCenterSettings;
 		};
@@ -1721,6 +1765,135 @@ describe("SettingsCenterRoot persistence", () => {
 		expect(document.activeElement).toBe(save);
 		expect(screen.queryByText("settingsSaved")).toBeNull();
 		expect(save.disabled).toBe(false);
+
+		// Triggering a Transfer alert while a Save alert is visible must show the Transfer alert and replace the Save alert in one commit.
+		let maxMountedAlertHosts = overlayRoot.querySelectorAll(
+			".easymde-editor-message-alert-host",
+		).length;
+		const observer = new MutationObserver(() => {
+			maxMountedAlertHosts = Math.max(
+				maxMountedAlertHosts,
+				overlayRoot.querySelectorAll(".easymde-editor-message-alert-host")
+					.length,
+			);
+		});
+		observer.observe(overlayRoot, { childList: true, subtree: true });
+		try {
+			const transferSection = container.querySelector(
+				'[data-settings-section="transfer"]',
+			);
+			if (!(transferSection instanceof HTMLElement))
+				throw new Error("settings-center-transfer-section-missing");
+			const transfer = within(transferSection);
+			const fileInput = transfer.getByLabelText<HTMLInputElement>(
+				"transferChooseConfigurationFile",
+			);
+			await user.upload(
+				fileInput,
+				new File(["{}"], "next.json", { type: "application/json" }),
+			);
+			expect(
+				within(overlayRoot).getByText("transferFileSelectedNotice next.json"),
+			).not.toBeNull();
+			expect(
+				within(overlayRoot).queryByText("settingsSaveNetworkFailed"),
+			).toBeNull();
+			expect(
+				overlayRoot.querySelectorAll(".easymde-editor-message-alert-host"),
+			).toHaveLength(1);
+			expect(maxMountedAlertHosts).toBe(1);
+		} finally {
+			observer.disconnect();
+		}
 		fetch.mockRestore();
+	});
+
+	it("preserves single-alert ownership when an in-flight transfer copy finishes after a save completes", async () => {
+		const user = userEvent.setup();
+		let resolveSave!: (response: Response) => void;
+		const savePromise = new Promise<Response>((resolve) => {
+			resolveSave = resolve;
+		});
+		const fetch = vi.spyOn(window, "fetch").mockReturnValue(savePromise);
+		let resolveClipboard!: () => void;
+		const clipboardPromise = new Promise<void>((resolve) => {
+			resolveClipboard = resolve;
+		});
+		const originalClipboard = navigator.clipboard;
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: { writeText: vi.fn(() => clipboardPromise) },
+		});
+		try {
+			const { container } = render(
+				<SettingsCenterRoot bootstrap={bootstrap()} />,
+			);
+			const overlayRoot = container.querySelector("[data-settings-overlay-root]");
+			if (!(overlayRoot instanceof HTMLElement))
+				throw new Error("settings-center-overlay-missing");
+			let maxMountedAlertHosts = 0;
+			const observer = new MutationObserver(() => {
+				maxMountedAlertHosts = Math.max(
+					maxMountedAlertHosts,
+					overlayRoot.querySelectorAll(".easymde-editor-message-alert-host")
+						.length,
+				);
+			});
+			observer.observe(overlayRoot, { childList: true, subtree: true });
+			try {
+				await user.click(
+					screen.getByRole("switch", { name: "showLineNumbers" }),
+				);
+				await user.click(screen.getByRole("button", { name: "saveSettings" }));
+				const transferSection = container.querySelector(
+					'[data-settings-section="transfer"]',
+				);
+				if (!(transferSection instanceof HTMLElement))
+					throw new Error("settings-center-transfer-section-missing");
+				await user.click(
+					within(transferSection).getByRole("button", {
+						name: /transferOpenConfigurationDirectory/u,
+					}),
+				);
+				await user.click(
+					within(overlayRoot).getByRole("button", {
+						name: "transferCopyStorageLocation",
+					}),
+				);
+
+				resolveSave({
+					ok: false,
+					status: 500,
+					json: async () => ({ message: "save-failed" }),
+				} as Response);
+				await waitFor(() =>
+					expect(
+						within(overlayRoot).getByText("settingsSaveRejected"),
+					).not.toBeNull(),
+				);
+
+				resolveClipboard();
+				await waitFor(() =>
+					expect(
+						within(overlayRoot).getByText("transferStorageLocationCopied"),
+					).not.toBeNull(),
+				);
+				expect(
+					within(overlayRoot).queryByText("settingsSaveRejected"),
+				).toBeNull();
+				expect(
+					overlayRoot.querySelectorAll(".easymde-editor-message-alert-host"),
+				).toHaveLength(1);
+				expect(maxMountedAlertHosts).toBe(1);
+			} finally {
+				observer.disconnect();
+			}
+		} finally {
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: originalClipboard,
+			});
+			fetch.mockRestore();
+		}
 	});
 });

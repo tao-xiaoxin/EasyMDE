@@ -1,20 +1,48 @@
+.easymde-editor {
+    --easymde-chrome-font: "EasyMDE Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    --easymde-chrome-bg: #f6f7f8;
+    --easymde-chrome-surface: #ffffff;
+    --easymde-chrome-hover: #eaeef2;
+    --easymde-chrome-pressed: #dfe5ec;
+    --easymde-chrome-border: #dcdcde;
+    --easymde-chrome-border-subtle: #e5e8ec;
+    --easymde-chrome-divider: #d5dae0;
+    --easymde-chrome-ink: #1d2327;
+    --easymde-chrome-icon: #3c434a;
+    --easymde-chrome-ink-secondary: #50575e;
+    --easymde-chrome-ink-disabled: #9ca3af;
+    --easymde-chrome-accent: #2271b1;
+    --easymde-chrome-accent-hover: #135e96;
+    --easymde-chrome-accent-soft: #eef5fb;
+    --easymde-chrome-accent-border: #b8d4ea;
+    --easymde-chrome-wechat: #077a3d;
+    --easymde-chrome-wechat-bg: #eef8f2;
+    --easymde-chrome-wechat-bg-hover: #e1f3e8;
+    --easymde-chrome-wechat-border: #bce3ce;
+    --easymde-chrome-radius-sm: 6px;
+    --easymde-chrome-radius-md: 8px;
+    --easymde-chrome-shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06);
+    accent-color: var(--easymde-chrome-accent);
+}
+
 .easymde-toolbar {
     display: flex;
+    box-sizing: border-box;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 8px 10px;
-    border-bottom: 1px solid #dcdcde;
-    background:
-        radial-gradient(circle at top left, rgba(40, 167, 69, 0.08), transparent 30%),
-        linear-gradient(180deg, #fbfcfd 0%, #f3f6f8 100%);
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--easymde-chrome-border, #dcdcde);
+    background: var(--easymde-chrome-bg, #f6f7f8);
+    font-family: var(--easymde-chrome-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 }
 
 .easymde-toolbar-section {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 2px;
     min-width: 0;
 }
 
@@ -24,6 +52,7 @@
 
 .easymde-toolbar-section-secondary {
     box-sizing: border-box;
+    flex: 0 0 auto;
     margin-left: auto;
     padding-right: 0;
 }
@@ -33,73 +62,86 @@
 }
 
 .easymde-toolbar-divider {
+    flex: 0 0 auto;
     width: 1px;
-    height: 22px;
-    background: #d0d7de;
+    height: 16px;
+    margin: 0 6px;
+    background: var(--easymde-chrome-divider, #d5dae0);
 }
 
 .easymde-toolbar-button {
     display: inline-flex;
+    box-sizing: border-box;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    min-height: 36px;
-    padding: 0 12px;
-    border: 1px solid #c8d0d7;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.96);
-    color: #1f2937;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: var(--easymde-chrome-radius-sm, 6px);
+    background: transparent;
+    color: var(--easymde-chrome-icon, #3c434a);
     cursor: pointer;
+    font-family: inherit;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1;
-    transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease, color 120ms ease, background 120ms ease;
+    transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
 }
 
-.easymde-toolbar-button:hover,
-.easymde-toolbar-button:focus {
-    border-color: #2271b1;
-    color: #0a4b78;
-    box-shadow: 0 8px 18px rgba(34, 113, 177, 0.12);
-    transform: translateY(-1px);
+.easymde-toolbar-button:hover:where(:not(:disabled):not([aria-disabled="true"])) {
+    background: var(--easymde-chrome-hover, #eaeef2);
+    color: var(--easymde-chrome-ink, #1d2327);
+}
+
+.easymde-toolbar-button:active:where(:not(:disabled):not([aria-disabled="true"])) {
+    background: var(--easymde-chrome-pressed, #dfe5ec);
 }
 
 .easymde-toolbar-button:focus {
-    outline: 2px solid rgba(34, 113, 177, 0.2);
-    outline-offset: 2px;
+    outline: none;
+}
+
+.easymde-toolbar-button:focus-visible {
+    outline: 2px solid var(--easymde-chrome-accent, #2271b1);
+    outline-offset: 1px;
 }
 
 .easymde-toolbar-button.is-active {
-    border-color: #2271b1;
-    background: #e8f3fb;
-    color: #0a4b78;
+    border-color: var(--easymde-chrome-accent-border, #b8d4ea);
+    background: var(--easymde-chrome-accent-soft, #eef5fb);
+    color: var(--easymde-chrome-accent-hover, #135e96);
 }
 
 .easymde-toolbar-button-compact {
-    width: 38px;
-    min-width: 38px;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
     padding: 0;
 }
 
 .easymde-toolbar-button-menu {
-    gap: 4px;
+    gap: 2px;
     width: auto;
-    min-width: 46px;
-    padding: 0 10px;
+    min-width: 44px;
+    padding: 0 7px;
 }
 
 .easymde-toolbar-button .dashicons {
-    width: 18px;
-    height: 18px;
-    font-size: 18px;
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-button {
-    min-height: 36px;
-    border-color: #d6dce3;
-    border-radius: 9px;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    transition: border-color 120ms ease, box-shadow 120ms ease, color 120ms ease, background 120ms ease;
+    min-height: 32px;
+    border-color: transparent;
+    border-radius: var(--easymde-chrome-radius-sm, 6px);
+    box-shadow: none;
+}
+
+.easymde-editor:not(.is-immersive) .easymde-toolbar-button.is-active {
+    border-color: var(--easymde-chrome-accent-border, #b8d4ea);
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-button:hover,
@@ -108,14 +150,14 @@
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-button-menu.easymde-toolbar-button-compact {
-    width: 54px;
-    min-width: 54px;
-    padding: 0 7px;
+    width: 44px;
+    min-width: 44px;
+    padding: 0 6px;
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-settings-trigger {
-    width: 38px;
-    min-width: 38px;
+    width: 32px;
+    min-width: 32px;
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-icon {
@@ -130,11 +172,12 @@
     flex: 0 0 auto;
     width: 12px;
     height: 12px;
+    color: var(--easymde-chrome-ink-secondary, #50575e);
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-button-compact {
-    width: 38px;
-    min-width: 38px;
+    width: 32px;
+    min-width: 32px;
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-button .dashicons {
@@ -144,9 +187,9 @@
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-button:disabled {
-    border-color: #e5e7eb;
-    background: rgba(248, 250, 252, 0.82);
-    color: #a3aab4;
+    border-color: transparent;
+    background: transparent;
+    color: var(--easymde-chrome-ink-disabled, #9ca3af);
     cursor: default;
     box-shadow: none;
 }
@@ -156,26 +199,26 @@
 }
 
 .easymde-toolbar-copy-action {
-    border-color: rgba(7, 192, 96, 0.36);
-    background: linear-gradient(180deg, #f7fffa 0%, #edf9f1 100%);
-    color: #0f7d3b;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    border-color: transparent;
+    background: transparent;
+    color: var(--easymde-chrome-wechat, #077a3d);
+    box-shadow: none;
 }
 
-.easymde-toolbar-copy-action:hover,
-.easymde-toolbar-copy-action:focus {
-    border-color: #07c060;
-    background: linear-gradient(180deg, #f2fff7 0%, #e5f8eb 100%);
-    color: #075f2c;
-    box-shadow: 0 8px 18px rgba(7, 192, 96, 0.16);
+.easymde-toolbar-copy-action:hover:not([aria-disabled="true"]) {
+    border-color: var(--easymde-chrome-wechat-border, #bce3ce);
+    background: var(--easymde-chrome-wechat-bg, #eef8f2);
+    color: #056130;
+    box-shadow: none;
 }
 
-.easymde-toolbar-copy-action .easymde-wechat-glyph {
-    background: #fff;
+.easymde-toolbar-copy-action:active:not([aria-disabled="true"]) {
+    background: var(--easymde-chrome-wechat-bg-hover, #e1f3e8);
 }
 
 .easymde-toolbar-copy-action[aria-disabled="true"]:not([aria-busy="true"]) {
-    opacity: .72;
+    opacity: 0.55;
+    cursor: default;
 }
 
 .easymde-toolbar-text-icon,
@@ -185,33 +228,34 @@
     justify-content: center;
     width: 18px;
     height: 18px;
-    font-size: 12px;
-    font-weight: 800;
+    font-size: 13px;
+    font-weight: 600;
     line-height: 1;
 }
 
 .easymde-toolbar-text-icon {
     position: relative;
-    border-radius: 6px;
-    background: #eff2f5;
+    border-radius: 0;
+    background: transparent;
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-text-icon {
     border-radius: 0;
     background: transparent;
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 600;
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-glyph-heading {
-    flex: 0 0 24px;
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    background: #f1f4f7;
-    color: #263446;
-    font-size: 16px;
-    font-weight: 750;
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    border-radius: 0;
+    background: transparent;
+    color: currentColor;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
 }
 
 .easymde-editor:not(.is-immersive) .easymde-toolbar-glyph-code {
@@ -221,29 +265,35 @@
 .easymde-font-glyph::after {
     content: "";
     position: absolute;
-    right: 4px;
-    bottom: 3px;
-    left: 4px;
-    height: 2px;
+    right: 3px;
+    bottom: 2px;
+    left: 3px;
+    height: 1.5px;
     border-radius: 999px;
     background: currentColor;
 }
 
 .easymde-wechat-glyph {
-    width: 22px;
-    height: 22px;
-    border-radius: 999px;
-    background: rgba(7, 192, 96, 0.1);
-    box-shadow: inset 0 0 0 1px rgba(7, 192, 96, 0.18);
+    width: 18px;
+    height: 18px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
 }
 
 .easymde-wechat-glyph svg {
     display: block;
-    width: 18px;
-    height: 18px;
+    width: 17px;
+    height: 17px;
     overflow: visible;
 }
 
 .easymde-wechat-glyph path {
-    fill: #07c060;
+    fill: #07a852;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .easymde-toolbar-button {
+        transition: none;
+    }
 }

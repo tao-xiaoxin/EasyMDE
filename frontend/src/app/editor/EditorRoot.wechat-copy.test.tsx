@@ -1270,7 +1270,7 @@ describe('EditorRoot WeChat copy & preview presentation', () => {
     expect(view.getByRole('status').textContent).toContain('Copied');
 
     fireEvent.click(view.getByRole('button', { name: '主题' }));
-    fireEvent.click(view.getByRole('button', { name: 'Custom CSS theme' }));
+    fireEvent.click(view.getByRole('button', { name: 'Create custom theme' }));
     fireEvent.click(await view.findByRole('button', { name: 'Apply theme' }));
     await waitFor(() =>
       expect(props.appearancePort.saveCustomCss).toHaveBeenCalledOnce()

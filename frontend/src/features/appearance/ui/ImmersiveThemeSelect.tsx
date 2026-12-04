@@ -1,5 +1,6 @@
 import {
   createElement,
+  Fragment,
   useEffect,
   useRef,
   useState
@@ -12,8 +13,14 @@ import type {
 } from '../../../contracts/bootstrap/appearance-bootstrap';
 import { Check, ChevronDown } from '../../../generated/lucide-icons';
 import type { OrdinarySelectSwatch } from '../../../shared/ui/OrdinarySelect';
+import {
+  DEFAULT_CUSTOM_ARTICLE_SWATCH,
+  deriveCustomCssCodeSwatch,
+  deriveCustomCssSwatch
+} from './immersive-custom-css-helpers';
 
 export type ImmersiveThemeOption = Readonly<{
+  group?: 'built-in' | 'custom';
   id: string;
   label: string;
   swatch: OrdinarySelectSwatch;
@@ -35,7 +42,6 @@ export const CODE_THEME_SWATCHES: Readonly<
 };
 
 export const DEFAULT_ARTICLE_THEME_SWATCH = '#333333';
-export const CUSTOM_CSS_THEME_SWATCH = '#DC2626';
 
 export function codeThemeSwatch(id: string): readonly [string, string] {
   return CODE_THEME_SWATCHES[id] ?? ['#F4F4F4', '#333333'];
@@ -86,37 +92,95 @@ export function ImmersiveThemeSwatch({
 }
 
 export function ImmersiveThemeSelect({
+  customGroupLabel,
   label,
   onChange,
+  onOpenChange,
+  open: controlledOpen,
   options,
   value
 }: Readonly<{
+  customGroupLabel?: string;
   label: string;
   onChange: (id: string) => void;
+  onOpenChange?: (open: boolean) => void;
+  open?: boolean;
   options: ReadonlyArray<ImmersiveThemeOption>;
   value: string;
 }>) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = undefined !== controlledOpen ? controlledOpen : uncontrolledOpen;
+  const setOpen = (next: boolean | ((current: boolean) => boolean)) => {
+    const resolved = 'function' === typeof next ? next(open) : next;
+    if (undefined === controlledOpen) {
+      setUncontrolledOpen(resolved);
+    }
+    onOpenChange?.(resolved);
+  };
   const [activeId, setActiveId] = useState(value);
+  const rootRef = useRef<HTMLDivElement>(null);
   const optionRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const triggerRef = useRef<HTMLButtonElement>(null);
   const selected = options.find((option) => option.id === value);
+
   useEffect(() => {
     if (open) setActiveId(value);
   }, [open, value]);
+
   useEffect(() => {
     if (open) optionRefs.current[activeId]?.focus();
   }, [activeId, open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const documentRef = triggerRef.current?.ownerDocument;
+    if (!documentRef) return undefined;
+    const closeListbox = () => {
+      if (undefined === controlledOpen) {
+        setUncontrolledOpen(false);
+      }
+      onOpenChange?.(false);
+    };
+    const closeOnOutsidePointer = (event: MouseEvent) => {
+      if (
+        event.target instanceof Node
+        && rootRef.current?.contains(event.target)
+      ) {
+        return;
+      }
+      closeListbox();
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if ('Escape' !== event.key) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      closeListbox();
+      triggerRef.current?.focus();
+    };
+    documentRef.addEventListener('pointerdown', closeOnOutsidePointer, true);
+    documentRef.addEventListener('click', closeOnOutsidePointer, true);
+    documentRef.addEventListener('keydown', closeOnEscape, true);
+    return () => {
+      documentRef.removeEventListener('pointerdown', closeOnOutsidePointer, true);
+      documentRef.removeEventListener('click', closeOnOutsidePointer, true);
+      documentRef.removeEventListener('keydown', closeOnEscape, true);
+    };
+  }, [controlledOpen, onOpenChange, open]);
+
   const moveActive = (delta: number) => {
     const index = Math.max(0, options.findIndex((option) => option.id === activeId));
     const next = Math.min(options.length - 1, Math.max(0, index + delta));
     setActiveId(options[next]?.id ?? value);
   };
 
+  const firstCustomIndex = options.findIndex((option) => 'custom' === option.group);
+
   return (
     <div className="easymde-immersive-theme-field">
       <span className="easymde-immersive-theme-field-label">{label}</span>
-      <div className="easymde-immersive-theme-select">
+      <div ref={rootRef} className="easymde-immersive-theme-select">
         <button
           ref={triggerRef}
           type="button"
@@ -143,54 +207,65 @@ export function ImmersiveThemeSelect({
         </button>
         {open ? (
           <div className="easymde-immersive-theme-options" role="listbox" aria-label={label}>
-            {options.map((option) => {
+            {options.map((option, index) => {
               const active = option.id === value;
+              const showCustomHeader =
+                Boolean(customGroupLabel) && index === firstCustomIndex;
               return (
-                <button
-                  key={option.id}
-                  type="button"
-                  role="option"
-                  id={`easymde-theme-option-${option.id}`}
-                  ref={(element) => { optionRefs.current[option.id] = element; }}
-                  tabIndex={activeId === option.id ? 0 : -1}
-                  aria-selected={active}
-                  className={active ? 'is-active' : ''}
-                  onKeyDown={(event) => {
-                    if ('ArrowDown' === event.key) {
-                      event.preventDefault();
-                      moveActive(1);
-                    } else if ('ArrowUp' === event.key) {
-                      event.preventDefault();
-                      moveActive(-1);
-                    } else if ('Home' === event.key) {
-                      event.preventDefault();
-                      setActiveId(options[0]?.id ?? value);
-                    } else if ('End' === event.key) {
-                      event.preventDefault();
-                      setActiveId(options[options.length - 1]?.id ?? value);
-                    } else if ('Escape' === event.key) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setOpen(false);
-                      triggerRef.current?.focus();
-                    } else if ('Enter' === event.key || ' ' === event.key) {
-                      event.preventDefault();
+                <Fragment key={option.id}>
+                  {showCustomHeader ? (
+                    <div
+                      role="presentation"
+                      className="easymde-immersive-theme-group-label"
+                    >
+                      {customGroupLabel}
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="option"
+                    id={`easymde-theme-option-${option.id}`}
+                    ref={(element) => { optionRefs.current[option.id] = element; }}
+                    tabIndex={activeId === option.id ? 0 : -1}
+                    aria-selected={active}
+                    className={active ? 'is-active' : ''}
+                    onKeyDown={(event) => {
+                      if ('ArrowDown' === event.key) {
+                        event.preventDefault();
+                        moveActive(1);
+                      } else if ('ArrowUp' === event.key) {
+                        event.preventDefault();
+                        moveActive(-1);
+                      } else if ('Home' === event.key) {
+                        event.preventDefault();
+                        setActiveId(options[0]?.id ?? value);
+                      } else if ('End' === event.key) {
+                        event.preventDefault();
+                        setActiveId(options[options.length - 1]?.id ?? value);
+                      } else if ('Escape' === event.key) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setOpen(false);
+                        triggerRef.current?.focus();
+                      } else if ('Enter' === event.key || ' ' === event.key) {
+                        event.preventDefault();
+                        onChange(option.id);
+                        setOpen(false);
+                        triggerRef.current?.focus();
+                      }
+                    }}
+                    onClick={() => {
                       onChange(option.id);
                       setOpen(false);
-                      triggerRef.current?.focus();
-                    }
-                  }}
-                  onClick={() => {
-                    onChange(option.id);
-                    setOpen(false);
-                  }}
-                >
-                  <span className="easymde-immersive-theme-option-check">
-                    {active ? <Check size={9} aria-hidden="true" /> : null}
-                  </span>
-                  <ImmersiveThemeSwatch swatch={option.swatch} />
-                  <span>{option.label}</span>
-                </button>
+                    }}
+                  >
+                    <span className="easymde-immersive-theme-option-check">
+                      {active ? <Check size={9} aria-hidden="true" /> : null}
+                    </span>
+                    <ImmersiveThemeSwatch swatch={option.swatch} />
+                    <span>{option.label}</span>
+                  </button>
+                </Fragment>
               );
             })}
           </div>
@@ -248,14 +323,16 @@ export function buildArticleThemeOptions(
 ): ReadonlyArray<ImmersiveThemeOption> {
   return [
     ...bootstrap.articleThemes.map((theme) => ({
+      group: 'built-in' as const,
       id: `theme:${theme.id}`,
       label: theme.label,
       swatch: theme.swatch ?? DEFAULT_ARTICLE_THEME_SWATCH
     })),
     ...customCss.map((item) => ({
+      group: 'custom' as const,
       id: `custom:${item.id}`,
       label: item.articleThemeName,
-      swatch: CUSTOM_CSS_THEME_SWATCH
+      swatch: deriveCustomCssSwatch(item.css)
     }))
   ];
 }
@@ -266,14 +343,16 @@ export function buildCodeThemeOptions(
 ): ReadonlyArray<ImmersiveThemeOption> {
   return [
     ...bootstrap.codeThemes.map((theme) => ({
+      group: 'built-in' as const,
       id: `theme:${theme.id}`,
       label: theme.label,
       swatch: codeThemeSwatch(theme.id)
     })),
     ...customCss.map((item) => ({
+      group: 'custom' as const,
       id: `custom:${item.id}`,
       label: item.codeThemeName,
-      swatch: CUSTOM_CSS_THEME_SWATCH
+      swatch: deriveCustomCssCodeSwatch(item.css)
     }))
   ];
 }
@@ -283,12 +362,16 @@ export function resolveActiveArticleSwatch(
   selectedValue: string,
   articleOptions: ReadonlyArray<ImmersiveThemeOption>
 ): string {
-  const selectedArticleSwatch = 'custom' === markdownTheme
-    ? CUSTOM_CSS_THEME_SWATCH
-    : articleOptions.find(({ id }) => id === selectedValue)?.swatch;
-  return typeof selectedArticleSwatch === 'string'
-    ? selectedArticleSwatch
-    : DEFAULT_ARTICLE_THEME_SWATCH;
+  if ('custom' === markdownTheme && !selectedValue.startsWith('custom:')) {
+    return DEFAULT_CUSTOM_ARTICLE_SWATCH;
+  }
+  const matched = articleOptions.find(({ id }) => id === selectedValue)?.swatch;
+  if ('custom' === markdownTheme) {
+    return typeof matched === 'string'
+      ? matched
+      : DEFAULT_CUSTOM_ARTICLE_SWATCH;
+  }
+  return typeof matched === 'string' ? matched : DEFAULT_ARTICLE_THEME_SWATCH;
 }
 
 export function selectedCodeThemeValue(

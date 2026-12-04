@@ -515,6 +515,87 @@ final class RestPermissionsTest extends WP_UnitTestCase
         $this->assertSame('easymde_invalid_custom_css', $overlong_code_name_response->as_error()->get_error_code());
     }
 
+    public function test_custom_css_strict_update_rejects_missing_id_with_not_found()
+    {
+        $user_id = self::factory()->user->create(array('role' => 'administrator'));
+        wp_set_current_user($user_id);
+
+        $strict_missing = new WP_REST_Request('POST', '/easymde/v1/custom-css');
+        $strict_missing->set_body_params(
+            array(
+                'id'               => 'missing-theme-id',
+                'strictUpdate'     => true,
+                'articleThemeName' => 'Missing Strict Theme',
+                'codeThemeName'    => 'Missing Strict Code',
+                'css'              => 'h2 { color: navy; }',
+            )
+        );
+        $strict_response = rest_do_request($strict_missing);
+
+        $this->assertSame(404, $strict_response->get_status());
+        $this->assertSame('easymde_custom_css_not_found', $strict_response->as_error()->get_error_code());
+
+        $fallback_create = new WP_REST_Request('POST', '/easymde/v1/custom-css');
+        $fallback_create->set_body_params(
+            array(
+                'id'               => 'missing-theme-id',
+                'articleThemeName' => 'Fallback Theme',
+                'codeThemeName'    => 'Fallback Code',
+                'css'              => 'h2 { color: navy; }',
+            )
+        );
+        $fallback_response = rest_do_request($fallback_create);
+
+        $this->assertSame(200, $fallback_response->get_status());
+    }
+
+    public function test_custom_css_save_and_delete_return_500_when_user_meta_write_fails()
+    {
+        $user_id = self::factory()->user->create(array('role' => 'administrator'));
+        wp_set_current_user($user_id);
+
+        $seed_request = new WP_REST_Request('POST', '/easymde/v1/custom-css');
+        $seed_request->set_body_params(
+            array(
+                'articleThemeName' => 'Persist Check',
+                'codeThemeName'    => 'Persist Code',
+                'css'              => 'p { color: green; }',
+            )
+        );
+        $seed_response = rest_do_request($seed_request);
+        $this->assertSame(200, $seed_response->get_status());
+        $seeded_id = $seed_response->get_data()['item']['id'];
+
+        $block_meta_write = static function ($check, $object_id, $meta_key) use ($user_id) {
+            if ((int) $object_id === (int) $user_id && 'easymde_custom_css_library' === $meta_key) {
+                return false;
+            }
+            return $check;
+        };
+
+        add_filter('update_user_metadata', $block_meta_write, 10, 3);
+        try {
+            $save_fail = new WP_REST_Request('POST', '/easymde/v1/custom-css');
+            $save_fail->set_body_params(
+                array(
+                    'articleThemeName' => 'Fail Save Theme',
+                    'codeThemeName'    => 'Fail Save Code',
+                    'css'              => 'p { color: red; }',
+                )
+            );
+            $save_response = rest_do_request($save_fail);
+            $this->assertSame(500, $save_response->get_status());
+            $this->assertSame('easymde_custom_css_save_failed', $save_response->as_error()->get_error_code());
+
+            $delete_fail = new WP_REST_Request('DELETE', '/easymde/v1/custom-css/' . $seeded_id);
+            $delete_response = rest_do_request($delete_fail);
+            $this->assertSame(500, $delete_response->get_status());
+            $this->assertSame('easymde_custom_css_delete_failed', $delete_response->as_error()->get_error_code());
+        } finally {
+            remove_filter('update_user_metadata', $block_meta_write, 10);
+        }
+    }
+
     public function test_revision_history_requires_access_to_the_specific_post()
     {
         $owner_id = self::factory()->user->create(array('role' => 'editor'));

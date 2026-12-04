@@ -10,27 +10,36 @@ import {
 import type {
   AppearanceBootstrap,
   AppearanceSnapshot,
-  AppearanceState
+  AppearanceState,
+  CustomCssItem
 } from '../../../contracts/bootstrap/appearance-bootstrap';
 import type { AppearancePort } from '../../../contracts/ports/appearance-port';
 import type { ImmersiveEnvironmentPort } from '../../../contracts/ports/immersive-environment-port';
 import {
   ChevronDown,
+  Copy,
   Palette,
-  PenLine
+  Pencil,
+  Plus,
+  Trash2
 } from '../../../generated/lucide-icons';
 import type { EditorMessageAlertType } from '../../../shared/ui/EditorMessageAlert';
 import { OrdinarySelect } from '../../../shared/ui/OrdinarySelect';
+import type { CustomCssDialogMode } from './ImmersiveCustomCssDialog';
+import {
+  appendDuplicateSuffix,
+  deriveCustomCssSwatch
+} from './immersive-custom-css-helpers';
 import {
   associatedCodeTheme,
   buildArticleThemeOptions,
   buildCodeThemeOptions,
   customCssCodeTheme,
   ImmersiveThemeSelect,
+  ImmersiveThemeSwatch,
   resolveActiveArticleSwatch,
   selectedArticleValue,
   selectedCodeThemeValue,
-  selectedCustomCss,
   ThemeSettingsIcon
 } from './ImmersiveThemeSelect';
 import { LazyImmersiveCustomCssDialog } from './LazyImmersiveCustomCssDialog';
@@ -81,6 +90,16 @@ type ImmersivePanelPosition = Readonly<{
   width: number;
 }>;
 
+type CustomDialogDraft = Readonly<{
+  editingId: string;
+  initialArticleThemeName: string;
+  initialCodeThemeName: string;
+  initialCss: string;
+  mode: CustomCssDialogMode;
+}>;
+
+const IMMERSIVE_PANEL_WIDTH = 316;
+
 function requireMessageAlertTimer(
   timer: MessageAlertTimer | undefined
 ): MessageAlertTimer {
@@ -119,20 +138,28 @@ export function AppearanceControls({
     bootstrap.codeThemeExplicit
   );
   const [isOpen, setIsOpen] = useState(false);
+  const [openSelect, setOpenSelect] = useState<'article' | 'code' | null>(null);
   const [panelPosition, setPanelPosition] =
     useState<ImmersivePanelPosition | null>(null);
-  const [isCustomOpen, setIsCustomOpen] = useState(false);
-  const [customArticleThemeName, setCustomArticleThemeName] = useState('');
-  const [customCodeThemeName, setCustomCodeThemeName] = useState('');
-  const [customCode, setCustomCode] = useState('');
+  const [customDialogDraft, setCustomDialogDraft] =
+    useState<CustomDialogDraft | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isMutatingCustomCss, setIsMutatingCustomCss] = useState(false);
   const activeRef = useRef(true);
-  const savingRef = useRef(false);
+  const mutationInFlightRef = useRef(false);
   const snapshotRef = useRef(snapshot);
   const desiredStateRef = useRef(snapshot.state);
   const applyRequestRef = useRef(0);
   const applyPendingRef = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const cancelDeleteButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const deleteRowButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingDeleteFocusRef = useRef<{
+    id: string;
+    kind: 'cancel' | 'delete';
+  } | null>(null);
 
   const updateImmersivePanelPosition = () => {
     if ('immersive' !== variant) return;
@@ -142,7 +169,10 @@ export function AppearanceControls({
     if (!trigger || !panel || !windowRef) return;
     const viewportPadding = 12;
     const rect = trigger.getBoundingClientRect();
-    const width = Math.min(248, windowRef.innerWidth - viewportPadding * 2);
+    const width = Math.min(
+      IMMERSIVE_PANEL_WIDTH,
+      windowRef.innerWidth - viewportPadding * 2
+    );
     const left = Math.min(
       Math.max(viewportPadding, rect.right - width - 12),
       windowRef.innerWidth - width - viewportPadding
@@ -162,18 +192,23 @@ export function AppearanceControls({
     if (!activeRef.current) {
       return false;
     }
+    const preservePendingDesired =
+      applyPendingRef.current
+      && ('custom' !== desiredStateRef.current.markdownTheme
+        || !desiredStateRef.current.customCssId
+        || nextSnapshot.customCss.some(
+          ({ id }) => id === desiredStateRef.current.customCssId
+        ));
     snapshotRef.current = nextSnapshot;
-    desiredStateRef.current = nextSnapshot.state;
-    codeThemeExplicitRef.current = nextCodeThemeExplicit;
-    desiredCodeThemeExplicitRef.current = nextCodeThemeExplicit;
     setSnapshot(nextSnapshot);
-    setDesiredState(nextSnapshot.state);
-    setDesiredCodeThemeExplicit(nextCodeThemeExplicit);
-    if (isCustomOpen) {
-      const item = selectedCustomCss(nextSnapshot);
-      setCustomArticleThemeName(item?.articleThemeName ?? '');
-      setCustomCodeThemeName(item?.codeThemeName ?? '');
-      setCustomCode(item?.css ?? '');
+    if (!preservePendingDesired) {
+      desiredStateRef.current = nextSnapshot.state;
+      codeThemeExplicitRef.current = nextCodeThemeExplicit;
+      desiredCodeThemeExplicitRef.current = nextCodeThemeExplicit;
+      setDesiredState(nextSnapshot.state);
+      setDesiredCodeThemeExplicit(nextCodeThemeExplicit);
+    } else {
+      codeThemeExplicitRef.current = nextCodeThemeExplicit;
     }
     return true;
   };
@@ -183,7 +218,9 @@ export function AppearanceControls({
     close: () => {
       if (activeRef.current) {
         setIsOpen(false);
-        setIsCustomOpen(false);
+        setOpenSelect(null);
+        setConfirmDeleteId(null);
+        setCustomDialogDraft(null);
       }
     },
     replaceSnapshot: (nextSnapshot, nextCodeThemeExplicit) =>
@@ -203,10 +240,24 @@ export function AppearanceControls({
 
   useLayoutEffect(() => {
     if (isOpen) updateImmersivePanelPosition();
-  }, [isOpen, variant]);
+  }, [isOpen, variant, snapshot.customCss.length, confirmDeleteId]);
+
+  useEffect(() => {
+    const focusIntent = pendingDeleteFocusRef.current;
+    if (!focusIntent) return;
+    if ('cancel' === focusIntent.kind && confirmDeleteId === focusIntent.id) {
+      pendingDeleteFocusRef.current = null;
+      cancelDeleteButtonRefs.current[focusIntent.id]?.focus();
+    } else if ('delete' === focusIntent.kind && null === confirmDeleteId) {
+      pendingDeleteFocusRef.current = null;
+      deleteRowButtonRefs.current[focusIntent.id]?.focus();
+    }
+  }, [confirmDeleteId]);
 
   useEffect(() => {
     if (!isOpen) {
+      setOpenSelect(null);
+      setConfirmDeleteId(null);
       return undefined;
     }
 
@@ -248,7 +299,8 @@ export function AppearanceControls({
 
   const applyState = async (
     nextState: AppearanceState,
-    nextCodeThemeExplicit = desiredCodeThemeExplicitRef.current
+    nextCodeThemeExplicit = desiredCodeThemeExplicitRef.current,
+    forceRefresh = false
   ): Promise<boolean> => {
     const request = applyRequestRef.current + 1;
     applyRequestRef.current = request;
@@ -258,7 +310,8 @@ export function AppearanceControls({
     setDesiredCodeThemeExplicit(nextCodeThemeExplicit);
     const currentState = snapshotRef.current.state;
     if (
-      !applyPendingRef.current
+      !forceRefresh
+      && !applyPendingRef.current
       && currentState.markdownTheme === nextState.markdownTheme
       && currentState.codeTheme === nextState.codeTheme
       && currentState.customCssId === nextState.customCssId
@@ -304,58 +357,92 @@ export function AppearanceControls({
     return true;
   };
 
-  const openCustomPanel = () => {
-    const nextOpen = !isCustomOpen;
-    setIsCustomOpen(nextOpen);
-    if ('immersive' === variant && nextOpen) {
+  const openCustomDialog = (draft: CustomDialogDraft) => {
+    if (mutationInFlightRef.current) return;
+    setCustomDialogDraft(draft);
+    if ('immersive' === variant) {
       setIsOpen(false);
     }
     onNotificationDismiss?.('appearance-custom-css');
-    if (nextOpen) {
-      setCustomArticleThemeName('');
-      setCustomCodeThemeName('');
-      setCustomCode('');
-    }
   };
+
+  const openCreateCustomDialog = () =>
+    openCustomDialog({
+      editingId: '',
+      initialArticleThemeName: '',
+      initialCodeThemeName: '',
+      initialCss: '',
+      mode: 'create'
+    });
+
+  const openEditCustomDialog = (item: CustomCssItem) =>
+    openCustomDialog({
+      editingId: item.id,
+      initialArticleThemeName: item.articleThemeName,
+      initialCodeThemeName: item.codeThemeName,
+      initialCss: item.css,
+      mode: 'edit'
+    });
+
+  const openDuplicateCustomDialog = (item: CustomCssItem) =>
+    openCustomDialog({
+      editingId: '',
+      initialArticleThemeName: appendDuplicateSuffix(
+        item.articleThemeName,
+        bootstrap.strings.customCssDialog.duplicateSuffix
+      ),
+      initialCodeThemeName: appendDuplicateSuffix(
+        item.codeThemeName,
+        bootstrap.strings.customCssDialog.duplicateCodeSuffix
+      ),
+      initialCss: item.css,
+      mode: 'duplicate'
+    });
+
+  const openSaveSnapshotAsMyThemeDialog = (item: CustomCssItem) =>
+    openCustomDialog({
+      editingId: '',
+      initialArticleThemeName: item.articleThemeName,
+      initialCodeThemeName: item.codeThemeName,
+      initialCss: item.css,
+      mode: 'create'
+    });
 
   const saveCustomCss = async (
     input: Readonly<{
       articleThemeName: string;
       codeThemeName: string;
       css: string;
-    }> = {
-      articleThemeName: customArticleThemeName,
-      codeThemeName: customCodeThemeName,
-      css: customCode
-    },
-    requestedId?: string
+    }>,
+    requestedId = '',
+    strictUpdate = false
   ): Promise<
     Readonly<{ status: 'saved' }> |
     Readonly<{
       status: 'failed';
-      code: 'duplicate-name' | 'save-failed';
+      code: 'duplicate-name' | 'not-found' | 'save-failed';
       message: string;
     }>
   > => {
-    if (savingRef.current) {
+    if (mutationInFlightRef.current) {
       return {
         code: 'save-failed',
         status: 'failed',
         message: bootstrap.strings.cssSaveFailed
       };
     }
-    savingRef.current = true;
+    mutationInFlightRef.current = true;
+    if (activeRef.current) {
+      setIsMutatingCustomCss(true);
+    }
 
     try {
       const result = await port.saveCustomCss({
-        id: undefined !== requestedId
-          ? requestedId
-          : 'custom' === snapshotRef.current.state.markdownTheme
-            ? snapshotRef.current.state.customCssId
-            : '',
+        id: requestedId,
         articleThemeName: input.articleThemeName,
         codeThemeName: input.codeThemeName,
-        css: input.css
+        css: input.css,
+        ...(strictUpdate ? { strictUpdate: true } : {})
       });
       if (!activeRef.current) {
         return 'saved' === result.status
@@ -363,11 +450,15 @@ export function AppearanceControls({
           : {
               code: 'duplicate-name' === result.code
                 ? 'duplicate-name'
-                : 'save-failed',
+                : 'not-found' === result.code
+                  ? 'not-found'
+                  : 'save-failed',
               status: 'failed',
               message: 'duplicate-name' === result.code
                 ? bootstrap.strings.cssNameDuplicate
-                : bootstrap.strings.cssSaveFailed
+                : 'not-found' === result.code
+                  ? bootstrap.strings.customThemeNotFound
+                  : bootstrap.strings.cssSaveFailed
             };
       }
       if ('saved' === result.status) {
@@ -387,7 +478,7 @@ export function AppearanceControls({
           state: snapshotRef.current.state
         };
         replaceSnapshot(savedLibrarySnapshot);
-        if (!await applyState(nextSnapshot.state)) {
+        if (!await applyState(nextSnapshot.state, codeThemeExplicitRef.current, true)) {
           if (onNotification) {
             onNotification({
               id: 'appearance-custom-css',
@@ -406,24 +497,28 @@ export function AppearanceControls({
           });
         }
         return { status: 'saved' };
-      } else {
-        const isDuplicate = 'duplicate-name' === result.code;
-        const message = isDuplicate
-          ? bootstrap.strings.cssNameDuplicate
-          : bootstrap.strings.cssSaveFailed;
-        if (onNotification && 'immersive' !== variant) {
-          onNotification({
-            id: 'appearance-custom-css',
-            message,
-            type: 'error'
-          });
-        }
-        return {
-          code: isDuplicate ? 'duplicate-name' : 'save-failed',
-          status: 'failed',
-          message
-        };
       }
+
+      const code =
+        'duplicate-name' === result.code
+          ? 'duplicate-name'
+          : 'not-found' === result.code
+            ? 'not-found'
+            : 'save-failed';
+      const message =
+        'duplicate-name' === code
+          ? bootstrap.strings.cssNameDuplicate
+          : 'not-found' === code
+            ? bootstrap.strings.customThemeNotFound
+            : bootstrap.strings.cssSaveFailed;
+      if (onNotification && 'immersive' !== variant) {
+        onNotification({
+          id: 'appearance-custom-css',
+          message,
+          type: 'error'
+        });
+      }
+      return { code, message, status: 'failed' };
     } catch {
       if (activeRef.current) {
         if (onNotification && 'immersive' !== variant) {
@@ -441,9 +536,87 @@ export function AppearanceControls({
         message: bootstrap.strings.cssSaveFailed
       };
     } finally {
-      savingRef.current = false;
+      mutationInFlightRef.current = false;
+      if (activeRef.current) {
+        setIsMutatingCustomCss(false);
+      }
     }
   };
+
+  const deleteCustomCss = async (id: string): Promise<void> => {
+    if (mutationInFlightRef.current) return;
+    mutationInFlightRef.current = true;
+    setDeletingId(id);
+    setIsMutatingCustomCss(true);
+    try {
+      const result = await port.deleteCustomCss(id);
+      if (!activeRef.current) return;
+      if ('deleted' === result.status) {
+        setConfirmDeleteId(null);
+        const nextLibrarySnapshot = {
+          customCss: result.customCss,
+          state: snapshotRef.current.state
+        };
+        const deletingActiveTheme =
+          'custom' === snapshotRef.current.state.markdownTheme
+          && id === snapshotRef.current.state.customCssId;
+        const hasOtherPendingIntent =
+          applyPendingRef.current
+          && (desiredStateRef.current.markdownTheme !== snapshotRef.current.state.markdownTheme
+            || desiredStateRef.current.customCssId !== snapshotRef.current.state.customCssId
+            || desiredStateRef.current.codeTheme !== snapshotRef.current.state.codeTheme)
+          && ('custom' !== desiredStateRef.current.markdownTheme
+            || !desiredStateRef.current.customCssId
+            || result.customCss.some(
+              (item) => item.id === desiredStateRef.current.customCssId
+            ));
+        replaceSnapshot(nextLibrarySnapshot);
+        if (deletingActiveTheme && !hasOtherPendingIntent) {
+          const nextExplicit = desiredCodeThemeExplicitRef.current;
+          const fallbackState: AppearanceState = {
+            markdownTheme: 'default',
+            codeTheme: nextExplicit
+              ? desiredStateRef.current.codeTheme
+              : associatedCodeTheme(bootstrap, 'default'),
+            customCssId: ''
+          };
+          await applyState(fallbackState, nextExplicit, true);
+        }
+        onNotification?.({
+          id: 'appearance-custom-css',
+          message: bootstrap.strings.themeDeleted,
+          type: 'success'
+        });
+      } else {
+        setConfirmDeleteId(null);
+        onNotification?.({
+          id: 'appearance-custom-css',
+          message:
+            'not-found' === result.code
+              ? bootstrap.strings.customThemeNotFound
+              : bootstrap.strings.deleteThemeFailed,
+          type: 'error'
+        });
+      }
+    } catch {
+      if (activeRef.current) {
+        setConfirmDeleteId(null);
+        onNotification?.({
+          id: 'appearance-custom-css',
+          message: bootstrap.strings.deleteThemeFailed,
+          type: 'error'
+        });
+        onFailure();
+      }
+    } finally {
+      mutationInFlightRef.current = false;
+      if (activeRef.current) {
+        setDeletingId(null);
+        setIsMutatingCustomCss(false);
+      }
+    }
+  };
+
   const visibleSnapshot = { ...snapshot, state: desiredState };
   const articleOptions = buildArticleThemeOptions(bootstrap, snapshot.customCss);
   const selectedArticle = selectedArticleValue(visibleSnapshot);
@@ -503,6 +676,14 @@ export function AppearanceControls({
     visibleSnapshot,
     desiredCodeThemeExplicit
   );
+
+  const ownedCustomThemes = snapshot.customCss.filter(
+    (item) => true !== item.isSnapshotFallback
+  );
+  const snapshotFallbackItem = snapshot.customCss.find(
+    (item) => true === item.isSnapshotFallback
+  );
+
   const ordinaryFields = (
     <Fragment>
       <label className="easymde-toolbar-control">
@@ -653,7 +834,7 @@ export function AppearanceControls({
                 left: panelPosition?.left ?? -9999,
                 top: panelPosition?.top ?? -9999,
                 visibility: panelPosition ? 'visible' : 'hidden',
-                width: panelPosition?.width ?? 248
+                width: panelPosition?.width ?? IMMERSIVE_PANEL_WIDTH
               }
             : undefined
         }
@@ -698,28 +879,208 @@ export function AppearanceControls({
             </div>
             <div className="easymde-immersive-theme-panel-body">
               <ImmersiveThemeSelect
+                customGroupLabel={bootstrap.strings.myCustomThemes}
                 label={bootstrap.strings.articleTheme}
+                open={'article' === openSelect}
+                onOpenChange={(nextOpen) =>
+                  setOpenSelect(nextOpen ? 'article' : null)
+                }
                 value={selectedArticle}
                 options={articleOptions}
                 onChange={selectArticleTheme}
               />
               <ImmersiveThemeSelect
+                customGroupLabel={bootstrap.strings.myCustomThemes}
                 label={bootstrap.strings.codeTheme}
+                open={'code' === openSelect}
+                onOpenChange={(nextOpen) =>
+                  setOpenSelect(nextOpen ? 'code' : null)
+                }
                 value={selectedCodeValue}
                 options={codeOptions}
                 onChange={selectCodeTheme}
               />
               {bootstrap.canManageCustomCss ? (
-                <div className="easymde-immersive-custom-css-action">
-                  <button
-                    type="button"
-                    className="easymde-immersive-custom-css-trigger"
-                    aria-expanded={isCustomOpen}
-                    onClick={openCustomPanel}
-                  >
-                    <PenLine size={17} strokeWidth={2.1} aria-hidden="true" />
-                    {bootstrap.strings.customCssTheme}
-                  </button>
+                <div className="easymde-immersive-custom-themes-section">
+                  <div className="easymde-immersive-custom-themes-header">
+                    <span>{bootstrap.strings.customThemesSection}</span>
+                  </div>
+                  {snapshotFallbackItem ? (
+                    <div className="easymde-immersive-snapshot-fallback">
+                      <div className="easymde-immersive-snapshot-fallback-meta">
+                        <ImmersiveThemeSwatch
+                          swatch={deriveCustomCssSwatch(snapshotFallbackItem.css)}
+                        />
+                        <span>{snapshotFallbackItem.articleThemeName}</span>
+                        <span className="easymde-immersive-snapshot-badge">
+                          {bootstrap.strings.snapshotReadOnlyBadge}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="easymde-immersive-snapshot-save"
+                        disabled={isMutatingCustomCss}
+                        onClick={() =>
+                          openSaveSnapshotAsMyThemeDialog(snapshotFallbackItem)
+                        }
+                      >
+                        {bootstrap.strings.saveAsMyTheme}
+                      </button>
+                    </div>
+                  ) : null}
+                  {ownedCustomThemes.length > 0 ? (
+                    <ul
+                      className="easymde-immersive-custom-theme-list"
+                      aria-label={bootstrap.strings.myCustomThemes}
+                    >
+                      {ownedCustomThemes.map((item) => {
+                        const isActiveTheme =
+                          'custom' === desiredState.markdownTheme
+                          && item.id === desiredState.customCssId;
+                        const isConfirming = confirmDeleteId === item.id;
+                        const isDeleting = deletingId === item.id;
+                        return (
+                          <li
+                            key={item.id}
+                            className={`easymde-immersive-custom-theme-row${
+                              isActiveTheme ? ' is-active' : ''
+                            }`}
+                          >
+                            {isConfirming ? (
+                              <div className="easymde-immersive-custom-theme-confirm">
+                                <span>
+                                  {bootstrap.strings.confirmDeleteQuestion}
+                                </span>
+                                <div>
+                                  <button
+                                    ref={(element) => {
+                                      cancelDeleteButtonRefs.current[item.id] =
+                                        element;
+                                    }}
+                                    type="button"
+                                    disabled={isDeleting || isMutatingCustomCss}
+                                    onClick={() => {
+                                      pendingDeleteFocusRef.current = {
+                                        id: item.id,
+                                        kind: 'delete'
+                                      };
+                                      setConfirmDeleteId(null);
+                                    }}
+                                  >
+                                    {bootstrap.strings.cancelDeleteAction}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="is-danger"
+                                    disabled={isDeleting || isMutatingCustomCss}
+                                    aria-busy={isDeleting}
+                                    onClick={() => void deleteCustomCss(item.id)}
+                                  >
+                                    {bootstrap.strings.confirmDeleteAction}
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <Fragment>
+                                <button
+                                  type="button"
+                                  className="easymde-immersive-custom-theme-apply"
+                                  aria-pressed={isActiveTheme}
+                                  onClick={() =>
+                                    selectArticleTheme(`custom:${item.id}`)
+                                  }
+                                >
+                                  <ImmersiveThemeSwatch
+                                    swatch={deriveCustomCssSwatch(item.css)}
+                                  />
+                                  <span className="easymde-immersive-custom-theme-name">
+                                    {item.articleThemeName}
+                                  </span>
+                                  {isActiveTheme ? (
+                                    <span className="easymde-immersive-custom-theme-active-badge">
+                                      {bootstrap.strings.activeBadge}
+                                    </span>
+                                  ) : null}
+                                </button>
+                                <div className="easymde-immersive-custom-theme-actions">
+                                  <button
+                                    type="button"
+                                    disabled={isMutatingCustomCss}
+                                    aria-label={`${
+                                      isActiveTheme
+                                        ? bootstrap.strings.editCurrentTheme
+                                        : bootstrap.strings.editTheme
+                                    }: ${item.articleThemeName}`}
+                                    title={
+                                      isActiveTheme
+                                        ? bootstrap.strings.editCurrentTheme
+                                        : bootstrap.strings.editTheme
+                                    }
+                                    onClick={() => openEditCustomDialog(item)}
+                                  >
+                                    <Pencil
+                                      size={13}
+                                      strokeWidth={2}
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isMutatingCustomCss}
+                                    aria-label={`${bootstrap.strings.duplicateTheme}: ${item.articleThemeName}`}
+                                    title={bootstrap.strings.duplicateTheme}
+                                    onClick={() => openDuplicateCustomDialog(item)}
+                                  >
+                                    <Copy
+                                      size={13}
+                                      strokeWidth={2}
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                  <button
+                                    ref={(element) => {
+                                      deleteRowButtonRefs.current[item.id] =
+                                        element;
+                                    }}
+                                    type="button"
+                                    className="is-danger"
+                                    disabled={isMutatingCustomCss}
+                                    aria-label={`${bootstrap.strings.deleteTheme}: ${item.articleThemeName}`}
+                                    title={bootstrap.strings.deleteTheme}
+                                    onClick={() => {
+                                      pendingDeleteFocusRef.current = {
+                                        id: item.id,
+                                        kind: 'cancel'
+                                      };
+                                      setConfirmDeleteId(item.id);
+                                    }}
+                                  >
+                                    <Trash2
+                                      size={13}
+                                      strokeWidth={2}
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                </div>
+                              </Fragment>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                  <div className="easymde-immersive-custom-css-action">
+                    <button
+                      type="button"
+                      className="easymde-immersive-custom-css-trigger"
+                      disabled={isMutatingCustomCss}
+                      aria-expanded={null !== customDialogDraft}
+                      onClick={openCreateCustomDialog}
+                    >
+                      <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+                      {bootstrap.strings.createCustomTheme}
+                    </button>
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -730,20 +1091,29 @@ export function AppearanceControls({
       </div>
       {'immersive' === variant &&
       bootstrap.canManageCustomCss &&
-      isCustomOpen ? (
+      customDialogDraft ? (
         <LazyImmersiveCustomCssDialog
-          initialCss={customCode}
-          initialArticleThemeName={customArticleThemeName}
-          initialCodeThemeName={customCodeThemeName}
+          initialCss={customDialogDraft.initialCss}
+          initialArticleThemeName={customDialogDraft.initialArticleThemeName}
+          initialCodeThemeName={customDialogDraft.initialCodeThemeName}
           messageAlertTimer={requireMessageAlertTimer(messageAlertTimer)}
-          onApply={(input) => saveCustomCss(input, '')}
+          mode={customDialogDraft.mode}
+          onApply={(input) =>
+            saveCustomCss(
+              input,
+              'edit' === customDialogDraft.mode
+                ? customDialogDraft.editingId
+                : '',
+              'edit' === customDialogDraft.mode
+            )
+          }
           onClose={() => {
-            setIsCustomOpen(false);
+            setCustomDialogDraft(null);
             triggerRef.current?.focus();
           }}
           onLoadFailure={() => {
             if (!activeRef.current) return;
-            setIsCustomOpen(false);
+            setCustomDialogDraft(null);
             const doc = triggerRef.current?.ownerDocument;
             const active = doc?.activeElement;
             if (
@@ -758,7 +1128,6 @@ export function AppearanceControls({
           }}
           onPreview={port.previewCustomCss}
           strings={bootstrap.strings.customCssDialog}
-          title={bootstrap.strings.customCssTheme}
           variables={bootstrap.customCssVariables}
         />
       ) : null}

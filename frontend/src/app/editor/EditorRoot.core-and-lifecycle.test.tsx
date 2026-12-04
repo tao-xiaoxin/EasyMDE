@@ -1581,7 +1581,7 @@ describe('EditorRoot core and lifecycle', () => {
       return pendingPreview.promise;
     });
     fireEvent.click(view.getByRole('button', { name: '主题' }));
-    fireEvent.click(view.getByRole('button', { name: 'Custom CSS theme' }));
+    fireEvent.click(view.getByRole('button', { name: 'Create custom theme' }));
     fireEvent.change(
       await view.findByRole('textbox', {
         name: 'Article theme name'
@@ -1591,8 +1591,19 @@ describe('EditorRoot core and lifecycle', () => {
       }
     );
     fireEvent.click(view.getByRole('button', { name: /Custom CSS code/ }));
-    fireEvent.change(view.getByRole('textbox', { name: 'Custom CSS code' }), {
-      target: { value: '.note { color: navy; }' }
+    const customCssEditor = view.getByRole('textbox', { name: 'Custom CSS code' });
+    const customCssView = EditorView.findFromDOM(customCssEditor);
+    if (!customCssView) {
+      throw new Error('Expected CodeMirror EditorView instance');
+    }
+    act(() => {
+      customCssView.dispatch({
+        changes: {
+          from: 0,
+          to: customCssView.state.doc.length,
+          insert: '.note { color: navy; }'
+        }
+      });
     });
     fireEvent.click(view.getByRole('button', { name: 'Apply theme' }));
 

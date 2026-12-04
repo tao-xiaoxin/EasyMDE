@@ -742,7 +742,7 @@ describe("materializeWechatMathVectorScenes", () => {
 				throw new Error("allocation-wrapper-missing");
 			expect(wrapper.localName).toBe("span");
 			expect(wrapper.style.display).toBe("inline-block");
-			expect(wrapper.style.position).toBe("relative");
+			expect(wrapper.style.contain).toBe("layout");
 			expect(wrapper.style.width).toBe("100px");
 			expect(wrapper.style.height).toBe(`${allocationHeight}px`);
 			expect(wrapper.style.boxSizing).toBe("border-box");
@@ -768,9 +768,8 @@ describe("materializeWechatMathVectorScenes", () => {
 				`${baseline - allocationHeight}px`,
 			);
 
-			expect(target.style.position).toBe("absolute");
-			expect(target.style.left).toBe("0px");
-			expect(target.style.top).toBe(`${marginTop}px`);
+			expect(target.style.display).toBe("flow-root");
+			expect(target.style.position).toBe("static");
 			expect(target.style.width).toBe("100px");
 			expect(target.style.height).toBe("40px");
 			expect(target.style.boxSizing).toBe("border-box");
@@ -778,9 +777,9 @@ describe("materializeWechatMathVectorScenes", () => {
 			expect(target.style.minHeight).toBe("0px");
 			expect(target.style.maxWidth).toBe("none");
 			expect(target.style.maxHeight).toBe("none");
-			expect(target.style.marginTop).toBe("0px");
+			expect(target.style.marginTop).toBe(`${marginTop}px`);
 			expect(target.style.marginRight).toBe("0px");
-			expect(target.style.marginBottom).toBe("0px");
+			expect(target.style.marginBottom).toBe(`${marginBottom}px`);
 			expect(target.style.marginLeft).toBe("0px");
 			expect(target.style.paddingTop).toBe("6px");
 			expect(target.style.paddingRight).toBe("7px");
@@ -799,8 +798,8 @@ describe("materializeWechatMathVectorScenes", () => {
 			const scene = target.firstElementChild;
 			if (!(scene instanceof SVGSVGElement))
 				throw new Error("materialized-scene-missing");
-			expect(scene.style.left).toBe("5px");
-			expect(scene.style.top).toBe("5px");
+			expect(scene.style.marginLeft).toBe("-2px");
+			expect(scene.style.marginTop).toBe("-1px");
 			expect(wrapper.children).toHaveLength(1);
 			expect(wrapper.firstElementChild).toBe(target);
 			expect(target.children).toHaveLength(1);
@@ -882,14 +881,98 @@ describe("materializeWechatMathVectorScenes", () => {
 		expect(wrapper.style.padding).toBe("0px");
 		expect(wrapper.style.marginLeft).toBe("7px");
 		expect(wrapper.style.marginRight).toBe("8px");
-		expect(target.style.left).toBe("2px");
-		expect(target.style.top).toBe("5px");
+		expect(target.style.marginLeft).toBe("2px");
+		expect(target.style.marginRight).toBe("-2px");
+		expect(target.style.marginTop).toBe("5px");
 		expect(target.style.overflowX).toBe("hidden");
 		expect(target.style.overflowY).toBe("visible");
 		expect(target.style.borderLeftWidth).toBe("4px");
 		expect(target.style.borderTopWidth).toBe("6px");
-		expect(scene.style.left).toBe("5px");
-		expect(scene.style.top).toBe("6px");
+		expect(scene.style.marginLeft).toBe("0px");
+		expect(scene.style.marginTop).toBe("2px");
+	});
+
+	it.each([
+		{ overflowX: "visible", overflowY: "visible", paintOffsetX: 1.5, paintOffsetY: 6.25 },
+		{ overflowX: "auto", overflowY: "hidden", paintOffsetX: -3.5, paintOffsetY: -2.25 },
+	] as const)("preserves captured $overflowX inline geometry when paste disables position", (geometry) => {
+		const finalized = preview(
+			'<p>Before + <span><span class="katex">A</span></span> = after</p>',
+		);
+		const paragraph = finalized.querySelector("p");
+		const target = paragraph?.firstElementChild;
+		if (!paragraph || !(target instanceof HTMLElement))
+			throw new Error("inline-target-missing");
+		paragraph.dir = "rtl";
+		target.style.direction = "rtl";
+		const captured = capturedScene(target);
+		const inlineLayout = {
+			...geometry,
+			baseline: 29.5,
+			height: 38,
+			width: 100,
+			viewport: { width: 100, height: 40, offsetX: 0, offsetY: -1.5 },
+		};
+		const { viewport } = inlineLayout;
+		materializeWechatMathVectorScenes(finalized, {
+			atlas: atlas(),
+			entries: [
+				{
+					cloneOwner: target,
+					sourceOwner: target,
+					scene: {
+						...captured,
+						allocation: {
+							...captured.allocation,
+							edges: { ...captured.allocation.edges, marginLeft: -2, marginRight: 3 },
+							geometry: { ...captured.allocation.geometry, inlineLayout },
+						},
+					},
+				},
+			],
+			measurementOwners: new Set([target]),
+			sourceOwners: new Set([target]),
+		}, document);
+
+		const pasted = preview(finalized.innerHTML);
+		const wrapper = pasted.querySelector("p > span");
+		const owner = wrapper?.firstElementChild;
+		const scene = owner?.firstElementChild;
+		if (
+			!(wrapper instanceof HTMLElement) ||
+			!(owner instanceof HTMLElement) ||
+			!(scene instanceof SVGSVGElement)
+		) {
+			throw new Error("inline-paste-scene-missing");
+		}
+		expect(wrapper.previousSibling?.textContent).toBe("Before + ");
+		expect(wrapper.nextSibling?.textContent).toBe(" = after");
+		for (const element of [wrapper, owner, scene]) {
+			element.style.setProperty("position", "static", "important");
+		}
+		// jsdom checks the transported allocation equation, not computed layout.
+		const px = (value: string) => Number.parseFloat(value);
+		expect(px(wrapper.style.verticalAlign) + px(wrapper.style.height)).toBe(
+			inlineLayout.baseline,
+		);
+		expect(
+			px(owner.style.marginTop) + px(owner.style.height) + px(owner.style.marginBottom),
+		).toBe(inlineLayout.height);
+		expect(px(owner.style.marginLeft) + px(scene.style.marginLeft)).toBe(
+			inlineLayout.paintOffsetX,
+		);
+		expect(px(owner.style.marginTop) + px(scene.style.marginTop)).toBe(
+			inlineLayout.paintOffsetY,
+		);
+		expect(
+			px(scene.style.marginLeft) + Number(scene.getAttribute("width")) + px(scene.style.marginRight),
+		).toBe(viewport.width);
+		expect(wrapper.style.marginLeft).toBe("-2px");
+		expect(wrapper.style.marginRight).toBe("3px");
+		expect(owner.style.direction).toBe("rtl");
+		expect(owner.style.overflowX).toBe(geometry.overflowX);
+		expect(owner.style.overflowY).toBe(geometry.overflowY);
+		expect(scene.getAttribute("viewBox")).toBe("0 0 100 40");
 	});
 
 	it.each(["content-box", "border-box"])(

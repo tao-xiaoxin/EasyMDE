@@ -3,6 +3,7 @@ import {
 	isCssKeyframesRule,
 	isCssLayerBlockRule,
 	isCssMediaRule,
+	isCssRuleKind,
 	isCssNestedDeclarationsRule,
 	isCssStyleRule,
 	isCssSupportsRule,
@@ -10,6 +11,10 @@ import {
 	isTransparentNestedGroupingRule,
 } from "./wechat-cssom-rule-guards";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
+import {
+	getPaddingCascadeIndex,
+	readMediaQuery,
+} from "./wechat-padding-cascade-cache";
 import {
 	expandNestedSelectorList,
 	selectorHasScopeOrTopLevelNesting,
@@ -66,47 +71,45 @@ export const PORTABLE_PADDING_TOKENS: Readonly<
 
 const PORTABLE_PADDING_PERCENTAGE = /^(?:0|(?:\d+(?:\.\d*)?|\.\d+))%$/u;
 
-const PORTABLE_PADDING_CASCADE_PROPERTY_LIST = [
+// The per-document index is compiled before the element's writing mode is known.
+const SHARED_PADDING_OVERRIDES = [
+	"all",
 	"padding",
-	"padding-left",
-	"padding-right",
 	"padding-inline",
 	"padding-inline-start",
 	"padding-inline-end",
+	"padding-block",
+	"padding-block-start",
+	"padding-block-end",
+] as const;
+
+const COMPETING_PORTABLE_RULE_OVERRIDES = [
+	"all",
+	"padding-inline",
+	"padding-inline-start",
+	"padding-inline-end",
+	"padding-block",
+	"padding-block-start",
+	"padding-block-end",
 ] as const;
 
 const PADDING_AFFECTING_PROPERTIES: Readonly<
 	Record<SemanticPaddingProperty, readonly string[]>
 > = {
-	"padding-left": [
-		"padding-left",
-		"padding",
-		"padding-inline",
-		"padding-inline-start",
-		"padding-inline-end",
-	],
-	"padding-right": [
-		"padding-right",
-		"padding",
-		"padding-inline",
-		"padding-inline-start",
-		"padding-inline-end",
-	],
+	"padding-left": ["padding-left", ...SHARED_PADDING_OVERRIDES],
+	"padding-right": ["padding-right", ...SHARED_PADDING_OVERRIDES],
 };
 
-type PaddingCascadeContextCache = {
-	byProperty: Map<SemanticPaddingProperty, PaddingCascadeIndex>;
-	document: Document;
-	generation: number;
-	sheets: readonly CSSStyleSheet[];
-	viewportHeight: number;
-	viewportWidth: number;
+const PADDING_AFFECTING_PROPERTY_SETS: Readonly<
+	Record<SemanticPaddingProperty, ReadonlySet<string>>
+> = {
+	"padding-left": new Set(PADDING_AFFECTING_PROPERTIES["padding-left"]),
+	"padding-right": new Set(PADDING_AFFECTING_PROPERTIES["padding-right"]),
 };
 
-const PADDING_CASCADE_CACHE = new WeakMap<
-	WechatDimensionSemanticsContext,
-	PaddingCascadeContextCache
->();
+const COMPETING_PORTABLE_RULE_OVERRIDE_SET: ReadonlySet<string> = new Set(
+	COMPETING_PORTABLE_RULE_OVERRIDES,
+);
 
 function selectorSpecificity(
 	selector: string,
@@ -194,25 +197,57 @@ function compareSpecificity(
 	return 0;
 }
 
+function styleHasListedProperty(
+	style: CSSStyleDeclaration,
+	names: ReadonlySet<string>,
+): boolean {
+	if ("function" !== typeof style.item || !(style.length > 0)) return false;
+	for (let index = 0; index < style.length; index += 1) {
+		if (names.has(style.item(index))) return true;
+	}
+	return false;
+}
+
 function styleAffectsPadding(
 	style: CSSStyleDeclaration,
 	property: SemanticPaddingProperty,
 ): boolean {
 	for (const candidate of PADDING_AFFECTING_PROPERTIES[property]) {
-		if (style.getPropertyValue(candidate)?.trim()) return true;
+		if (
+			style.getPropertyValue(candidate)?.trim() ||
+			style.getPropertyPriority?.(candidate)
+		) {
+			return true;
+		}
 	}
-	return false;
+	return styleHasListedProperty(
+		style,
+		PADDING_AFFECTING_PROPERTY_SETS[property],
+	);
 }
 
 function styleHasImportantPadding(
 	style: CSSStyleDeclaration,
 	property: SemanticPaddingProperty,
 ): boolean {
-	if (style.getPropertyPriority(property)) return true;
-	for (const candidate of PORTABLE_PADDING_CASCADE_PROPERTY_LIST) {
-		if (style.getPropertyPriority(candidate)) return true;
+	for (const candidate of PADDING_AFFECTING_PROPERTIES[property]) {
+		if (style.getPropertyPriority?.(candidate)) return true;
 	}
 	return false;
+}
+
+function styleHasCompetingPortablePaddingOverride(
+	style: CSSStyleDeclaration,
+): boolean {
+	for (const candidate of COMPETING_PORTABLE_RULE_OVERRIDES) {
+		if (
+			style.getPropertyValue(candidate)?.trim() ||
+			style.getPropertyPriority?.(candidate)
+		) {
+			return true;
+		}
+	}
+	return styleHasListedProperty(style, COMPETING_PORTABLE_RULE_OVERRIDE_SET);
 }
 
 function isAsciiHexDigit(code: number): boolean {
@@ -364,7 +399,6 @@ function recordPaddingKeyframesRule(
 			}
 			if (
 				styleAffectsPadding(frameStyle, property) ||
-				frameStyle.getPropertyValue("all").trim() !== "" ||
 				frameStyle.getPropertyValue(tokenName).trim() !== ""
 			) {
 				affectsPadding = true;
@@ -401,6 +435,44 @@ function elementUsesAnimatedPaddingKeyframes(
 			if (paddingKeyframeNames.has(name)) {
 				return true;
 			}
+		}
+	}
+	return false;
+}
+
+function isContextDependentPaddingGroup(
+	rule: CSSRule,
+	view: (Window & typeof globalThis) | null | undefined,
+): rule is CSSGroupingRule {
+	return (
+		isCssRuleKind(rule, view, "CSSScopeRule", "[object CSSScopeRule]") ||
+		isCssRuleKind(rule, view, "CSSContainerRule", "[object CSSContainerRule]")
+	);
+}
+
+// We cannot resolve an element's scoped cascade or query container here.
+// Skip a readable subtree only when every rule is understood and independent
+// of padding. Never turn a conditional declaration into a cascade entry.
+function opaqueGroupMayAffectPadding(
+	rules: CSSRuleList,
+	property: SemanticPaddingProperty,
+	view: (Window & typeof globalThis) | null | undefined,
+	keyframes: Set<string>,
+): boolean {
+	for (const rule of Array.from(rules)) {
+		if (isCssStyleRule(rule, view) || isCssNestedDeclarationsRule(rule, view)) {
+			const style = rule.style;
+			if (!style || styleAffectsPadding(style, property)) {
+				return true;
+			}
+			if (isCssStyleRule(rule, view) && rule.cssRules?.length &&
+				opaqueGroupMayAffectPadding(rule.cssRules, property, view, keyframes)) return true;
+		} else if (isContextDependentPaddingGroup(rule, view) || isTransparentNestedGroupingRule(rule, view)) {
+			if (opaqueGroupMayAffectPadding(rule.cssRules, property, view, keyframes)) return true;
+		} else if (isCssKeyframesRule(rule, view)) {
+			if (recordPaddingKeyframesRule(rule, property, keyframes)) return true;
+		} else if (!isSkippableNonSelectorRule(rule, view)) {
+			return true;
 		}
 	}
 	return false;
@@ -489,6 +561,10 @@ function compileNestedPaddingGuards(
 				}
 				continue;
 			}
+			if (isContextDependentPaddingGroup(rule, defaultView)) {
+				if (opaqueGroupMayAffectPadding(rule.cssRules, property, defaultView, outKeyframeNames)) return true;
+				continue;
+			}
 			if (isCssKeyframesRule(rule, defaultView)) {
 				if (recordPaddingKeyframesRule(rule, property, outKeyframeNames)) {
 					return true;
@@ -498,8 +574,7 @@ function compileNestedPaddingGuards(
 			if (isSkippableNonSelectorRule(rule, defaultView)) {
 				continue;
 			}
-			// Fail closed on scope-rebinding or unrecognized nested rules
-			// (e.g. CSSScopeRule `@scope`, CSSContainerRule, CSSStartingStyleRule).
+			// Fail closed on unrecognized nested rules.
 			return true;
 		}
 	} catch {
@@ -540,20 +615,19 @@ function isNestedBlockquoteElement(source: Element): boolean {
 	return false;
 }
 
-function styleSheetListMatches(
-	cachedSheets: readonly CSSStyleSheet[],
-	currentSheets: StyleSheetList,
-): boolean {
-	if (cachedSheets.length !== currentSheets.length) return false;
-	for (let index = 0; index < cachedSheets.length; index += 1) {
-		if (cachedSheets[index] !== currentSheets[index]) return false;
-	}
-	return true;
-}
-
 export function buildPaddingCascadeIndex(
 	document: Document,
 	property: SemanticPaddingProperty,
+): PaddingCascadeIndex {
+	return compilePaddingCascadeIndex(document, property, (text) => (
+		readMediaQuery(document.defaultView, text)?.matches ?? true
+	));
+}
+
+function compilePaddingCascadeIndex(
+	document: Document,
+	property: SemanticPaddingProperty,
+	matchesMedia: (text: string | undefined) => boolean,
 ): PaddingCascadeIndex {
 	const tokenName = PORTABLE_PADDING_TOKENS[property];
 	const tokenPattern = `var(${tokenName})`;
@@ -571,9 +645,7 @@ export function buildPaddingCascadeIndex(
 			order += 1;
 
 			if (isCssMediaRule(rule, defaultView)) {
-				const matches =
-					defaultView?.matchMedia(rule.conditionText).matches ?? true;
-				if (matches) {
+				if (matchesMedia(rule.conditionText)) {
 					walk(rule.cssRules, inLayer);
 				}
 				continue;
@@ -587,6 +659,13 @@ export function buildPaddingCascadeIndex(
 			}
 			if (isCssLayerBlockRule(rule, defaultView)) {
 				walk(rule.cssRules, true);
+				continue;
+			}
+			if (isContextDependentPaddingGroup(rule, defaultView)) {
+				if (opaqueGroupMayAffectPadding(rule.cssRules, property, defaultView, paddingKeyframeNames)) {
+					unreadableStyleSheet = true;
+					return;
+				}
 				continue;
 			}
 			const isConditionalGroupRule =
@@ -607,6 +686,7 @@ export function buildPaddingCascadeIndex(
 						layerName?: string | null;
 						supportsText?: string | null;
 					};
+					if (!matchesMedia(importRule.media?.mediaText)) continue;
 					const importedSheet = importRule.styleSheet;
 					if (
 						!importedSheet ||
@@ -621,15 +701,7 @@ export function buildPaddingCascadeIndex(
 						unreadableStyleSheet = true;
 						return;
 					}
-					let importMatches = true;
-					if (importRule.media?.mediaText) {
-						importMatches =
-							defaultView?.matchMedia(importRule.media.mediaText).matches ??
-							true;
-					}
-					if (importMatches) {
-						walk(importedSheet.cssRules, inLayer || isLayeredImport);
-					}
+					walk(importedSheet.cssRules, inLayer || isLayeredImport);
 				} catch {
 					unreadableStyleSheet = true;
 					return;
@@ -664,36 +736,31 @@ export function buildPaddingCascadeIndex(
 				continue;
 			}
 
+			const affectsPadding = styleAffectsPadding(rule.style, property);
+			const children = rule.cssRules;
+			if (!affectsPadding && !children?.length) continue;
 			const selectors = splitSelectorList(rule.selectorText);
-			if (
-				!selectors ||
-				selectors.some((selector) =>
+			const unsafe =
+				!selectors || selectors.some((selector) =>
 					selectorHasScopeOrTopLevelNesting(selector, true),
-				)
+				);
+			if (
+				(affectsPadding && unsafe) ||
+				(children?.length > 0 && compileNestedPaddingGuards(
+					children,
+					property,
+					defaultView,
+					rule.selectorText,
+					[rule.selectorText],
+					unsafe,
+					nestedGuards,
+					paddingKeyframeNames,
+				))
 			) {
 				unreadableStyleSheet = true;
 				return;
 			}
-			if (rule.cssRules && rule.cssRules.length > 0) {
-				if (
-					compileNestedPaddingGuards(
-						rule.cssRules,
-						property,
-						defaultView,
-						rule.selectorText,
-						[rule.selectorText],
-						false,
-						nestedGuards,
-						paddingKeyframeNames,
-					)
-				) {
-					unreadableStyleSheet = true;
-					return;
-				}
-			}
-			if (!styleAffectsPadding(rule.style, property)) {
-				continue;
-			}
+			if (!affectsPadding || !selectors) continue;
 			const compiledSelectors: CompiledPaddingSelector[] = selectors.map(
 				(selector) => ({
 					selector,
@@ -701,7 +768,9 @@ export function buildPaddingCascadeIndex(
 				}),
 			);
 			const value = rule.style.getPropertyValue(property).trim();
-			const usesToken = value.includes(tokenPattern);
+			const usesToken =
+				value.includes(tokenPattern) &&
+				!styleHasCompetingPortablePaddingOverride(rule.style);
 			const layeredPortable = inLayer && usesToken;
 			const isPortable = !inLayer && usesToken;
 			const important =
@@ -721,6 +790,7 @@ export function buildPaddingCascadeIndex(
 
 	for (const styleSheet of Array.from(document.styleSheets)) {
 		if (unreadableStyleSheet) break;
+		if (styleSheet.disabled || !matchesMedia(styleSheet.media?.mediaText)) continue;
 		try {
 			walk(styleSheet.cssRules, false);
 		} catch {
@@ -743,45 +813,6 @@ export function buildPaddingCascadeIndex(
 		paddingKeyframeNames,
 		unreadableStyleSheet: false,
 	};
-}
-
-function getPaddingCascadeIndex(
-	document: Document,
-	property: SemanticPaddingProperty,
-	dimensionSemantics: WechatDimensionSemanticsContext | null,
-): PaddingCascadeIndex {
-	if (!dimensionSemantics) {
-		return buildPaddingCascadeIndex(document, property);
-	}
-	const generation = dimensionSemantics.getRefreshGeneration();
-	const currentSheets = document.styleSheets;
-	const defaultView = document.defaultView;
-	const viewportWidth = defaultView?.innerWidth ?? 0;
-	const viewportHeight = defaultView?.innerHeight ?? 0;
-	let cache = PADDING_CASCADE_CACHE.get(dimensionSemantics);
-	if (
-		!cache ||
-		cache.generation !== generation ||
-		cache.document !== document ||
-		cache.viewportWidth !== viewportWidth ||
-		cache.viewportHeight !== viewportHeight ||
-		!styleSheetListMatches(cache.sheets, currentSheets)
-	) {
-		cache = {
-			byProperty: new Map(),
-			document,
-			generation,
-			sheets: Array.from(currentSheets),
-			viewportHeight,
-			viewportWidth,
-		};
-		PADDING_CASCADE_CACHE.set(dimensionSemantics, cache);
-	}
-	const cached = cache.byProperty.get(property);
-	if (cached) return cached;
-	const built = buildPaddingCascadeIndex(document, property);
-	cache.byProperty.set(property, built);
-	return built;
 }
 
 export function evaluatePortablePaddingTransportDecision(
@@ -809,22 +840,21 @@ export function evaluatePortablePaddingTransportDecision(
 		source instanceof HTMLElement || source instanceof SVGElement
 			? source.style
 			: null;
-	if (inlineStyle) {
-		for (const candidate of PORTABLE_PADDING_CASCADE_PROPERTY_LIST) {
-			if (inlineStyle.getPropertyValue(candidate).trim()) {
-				return {
-					signature: `state=effective;reason=inline;token=${token};effective=${effective}`,
-					value: null,
-				};
-			}
-		}
+	if (inlineStyle && styleAffectsPadding(inlineStyle, property)) {
+		return {
+			signature: `state=effective;reason=inline;token=${token};effective=${effective}`,
+			value: null,
+		};
 	}
 
-	const index = getPaddingCascadeIndex(
-		source.ownerDocument,
-		property,
-		dimensionSemantics,
-	);
+	const index = dimensionSemantics
+		? getPaddingCascadeIndex(
+				source.ownerDocument,
+				property,
+				dimensionSemantics,
+				compilePaddingCascadeIndex,
+			)
+		: buildPaddingCascadeIndex(source.ownerDocument, property);
 	if (
 		index.unreadableStyleSheet ||
 		index.nestedGuards.some((guard) =>

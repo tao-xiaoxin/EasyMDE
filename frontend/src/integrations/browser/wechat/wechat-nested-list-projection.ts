@@ -4,9 +4,14 @@ import {
 } from "./wechat-clone-metadata";
 import type { BrowserWechatClipboardRuntime } from "./wechat-clipboard-runtime";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
-import { cssColorAlpha } from "./wechat-list-table-layout";
+import { parseCssColorAlpha } from "./wechat-css-color";
+import { transferNativeListMarkerPaint } from "./wechat-native-list-marker-paint";
 import { finiteCssPixelValue } from "./wechat-preview-measurement";
 import { pseudoContent } from "./wechat-pseudo-content";
+import {
+	inlineTextMarkerEligibility,
+	inlineTextMarkerFreshnessSignature,
+} from "./wechat-pseudo-elements";
 import { appendDeclarations } from "./wechat-style-policy";
 
 const GEOMETRY_EPSILON = 0.01;
@@ -168,7 +173,7 @@ function hasUnsupportedDirectText(
 function isVisibleColor(value: string): boolean {
 	const color = normalized(value);
 	if (!color || ["none", "transparent"].includes(color)) return false;
-	const alpha = cssColorAlpha(color);
+	const alpha = parseCssColorAlpha(color);
 	return null === alpha || alpha > 0;
 }
 
@@ -209,6 +214,39 @@ function hasUnsupportedPseudo(
 	);
 }
 
+function isSupportedUnorderedListStyleType(rawValue: string): boolean {
+	const value = normalized(rawValue);
+	if (NATIVE_UNORDERED_TYPES.has(value)) return true;
+	// A CSS string list-style-type (e.g. `"—  "`) is a static non-counter
+	// unordered marker whose native semantics remain intact on the outer list.
+	return null !== pseudoContent(rawValue);
+}
+
+function hasUnsupportedListItemPseudo(
+	item: Element,
+	itemComputed: CSSStyleDeclaration,
+	runtime: BrowserWechatClipboardRuntime,
+): boolean {
+	if (
+		!pseudoIsAbsent(item, runtime, "::after") &&
+		!pseudoIsEmpty(item, runtime, "::after")
+	) {
+		return true;
+	}
+	if (
+		pseudoIsAbsent(item, runtime, "::before") ||
+		pseudoIsEmpty(item, runtime, "::before")
+	) {
+		return false;
+	}
+	if ("none" !== styleValue(itemComputed, "list-style-type")) return true;
+	return !inlineTextMarkerEligibility(
+		item,
+		itemComputed,
+		runtime.getComputedStyle(item, "::before"),
+	);
+}
+
 function hasTaskStructure(root: Element): boolean {
 	return Boolean(
 		root.closest(".task-list, .task-list-item") ||
@@ -230,7 +268,7 @@ function isOrdinaryUnorderedList(
 		hasUnsupportedFragmentation(computed)
 	)
 		return false;
-	if (!NATIVE_UNORDERED_TYPES.has(styleValue(computed, "list-style-type")))
+	if (!isSupportedUnorderedListStyleType(computed.getPropertyValue("list-style-type")))
 		return false;
 	if ("outside" !== styleValue(computed, "list-style-position")) return false;
 	if ("none" !== styleValue(computed, "list-style-image")) return false;
@@ -248,7 +286,7 @@ function isOrdinaryUnorderedList(
 		const item = runtime.getComputedStyle(child);
 		return (
 			"list-item" === styleValue(item, "display") &&
-			NATIVE_UNORDERED_TYPES.has(styleValue(item, "list-style-type")) &&
+			isSupportedUnorderedListStyleType(item.getPropertyValue("list-style-type")) &&
 			"outside" === styleValue(item, "list-style-position") &&
 			"none" === styleValue(item, "list-style-image") &&
 			"none" === styleValue(item, "counter-reset") &&
@@ -256,7 +294,7 @@ function isOrdinaryUnorderedList(
 			"none" === styleValue(item, "counter-set") &&
 			"horizontal-tb" === styleValue(item, "writing-mode") &&
 			!hasUnsupportedFragmentation(item) &&
-			!hasUnsupportedPseudo(child, runtime)
+			!hasUnsupportedListItemPseudo(child, item, runtime)
 		);
 	});
 }
@@ -265,23 +303,22 @@ function nestedOrdinaryListRoots(
 	owner: HTMLElement,
 	runtime: BrowserWechatClipboardRuntime,
 ): HTMLElement[] | null {
-	if (
-		"LI" !== owner.tagName ||
-		owner.closest("ol, .task-list, .task-list-item") ||
-		hasUnsupportedPseudo(owner, runtime)
-	)
+	if ("LI" !== owner.tagName || owner.closest("ol, .task-list, .task-list-item"))
 		return null;
 	const ownerStyle = runtime.getComputedStyle(owner);
 	if (
 		"list-item" !== styleValue(ownerStyle, "display") ||
-		!NATIVE_UNORDERED_TYPES.has(styleValue(ownerStyle, "list-style-type")) ||
+		!isSupportedUnorderedListStyleType(
+			ownerStyle.getPropertyValue("list-style-type"),
+		) ||
 		"outside" !== styleValue(ownerStyle, "list-style-position") ||
 		"none" !== styleValue(ownerStyle, "list-style-image") ||
 		"none" !== styleValue(ownerStyle, "counter-reset") ||
 		"none" !== styleValue(ownerStyle, "counter-increment") ||
 		"none" !== styleValue(ownerStyle, "counter-set") ||
 		"horizontal-tb" !== styleValue(ownerStyle, "writing-mode") ||
-		hasUnsupportedFragmentation(ownerStyle)
+		hasUnsupportedFragmentation(ownerStyle) ||
+		hasUnsupportedListItemPseudo(owner, ownerStyle, runtime)
 	)
 		return null;
 	const parentList = owner.parentElement;
@@ -564,14 +601,26 @@ function projectionSourceKey(
 			return [
 				list.tagName,
 				styleSignature(computed, PROJECTION_STYLE_PROPERTIES),
+				...("LI" === list.tagName
+					? [
+							inlineTextMarkerFreshnessSignature(list, runtime),
+							styleSignature(
+								runtime.getComputedStyle(list, "::after"),
+								PSEUDO_PAINT_PROPERTIES,
+							),
+						]
+					: []),
 			].join(":");
 		});
-	const pseudoTerms = ["::before", "::after"].map((pseudo) =>
-		styleSignature(
-			runtime.getComputedStyle(owner, pseudo),
-			PSEUDO_PAINT_PROPERTIES,
+	const pseudoTerms = [
+		...["::before", "::after"].map((pseudo) =>
+			styleSignature(
+				runtime.getComputedStyle(owner, pseudo),
+				PSEUDO_PAINT_PROPERTIES,
+			),
 		),
-	);
+		inlineTextMarkerFreshnessSignature(owner, runtime),
+	];
 	const paintTerm = paint
 		? [
 				geometry ? paint.left - geometry.wrapperOriginLeft : "unmeasured",
@@ -815,6 +864,7 @@ export function applyNestedOrdinaryListProjection(
 			section.setAttribute(attribute.name, attribute.value);
 		});
 		section.setAttribute("role", "LI" === source.tagName ? "listitem" : "list");
+		if ("LI" === source.tagName) transferNativeListMarkerPaint(clone, section);
 		while (clone.firstChild) section.appendChild(clone.firstChild);
 		clone.replaceWith(section);
 		WECHAT_STRUCTURE_REPLACEMENTS.set(clone, section);

@@ -1760,6 +1760,17 @@ describe("zero line-height normalization for inline script elements and task che
 		},
 	);
 
+	it.each(["sup", "sub"] as const)("preserves zero line-height on block <%s>", async (tag) => {
+		const font = '700 12px / 0px "Optima", sans-serif';
+		const { modern, legacy } = await serializeBothPaths(
+			document.createElement(tag),
+			style({ display: "block", font, "line-height": "0px" }),
+		);
+		expect(legacy).toEqual(modern);
+		expect(modern).toContain(`font:${font}`);
+		expect(modern).toContain("line-height:0px");
+	});
+
 	it.each(["0", "0px", "0.0px", "0.00", ".0px", "0em", "0rem", "0%", "0PX"])(
 		"normalizes zero line-height token %s on inline script elements",
 		async (zeroToken) => {
@@ -1782,7 +1793,7 @@ describe("zero line-height normalization for inline script elements and task che
 
 	it("respects quoted font names containing slashes when stripping zero line-height", () => {
 		const sup = document.createElement("sup");
-		const computed = style({});
+		const computed = style({ display: "inline" });
 
 		expect(
 			portableStyleValue(
@@ -1938,10 +1949,129 @@ describe("zero line-height normalization for inline script elements and task che
 	it("does not omit zero line-height on <sup> when omitDefaultValues is false", () => {
 		const sup = document.createElement("sup");
 		expect(
-			keepStyle("line-height", "0px", sup, { omitDefaultValues: true }),
+			keepStyle("line-height", "0px", sup, { computed: style({ display: "inline" }), omitDefaultValues: true }),
 		).toBe(false);
 		expect(
-			keepStyle("line-height", "0px", sup, { omitDefaultValues: false }),
+			keepStyle("line-height", "0px", sup, { computed: style({ display: "inline" }), omitDefaultValues: false }),
 		).toBe(true);
+	});
+
+	it("normalizes non-system/serif font stacks on task checkbox checkmark pseudos across both paths", async () => {
+		const list = document.createElement("ul");
+		list.className = "task-list";
+		const item = document.createElement("li");
+		item.className = "task-list-item";
+		const checkbox = document.createElement("input");
+		checkbox.type = "checkbox";
+		checkbox.checked = true;
+		item.append(checkbox);
+		list.append(item);
+
+		const webfontSerifStack =
+			'"Custom Serif", Lora, Georgia, "Times New Roman", serif';
+		const portableStack = 'Arial, "Helvetica Neue", Helvetica, sans-serif';
+
+		for (const glyph of ["✓", "✔", "✕"]) {
+			const withLineHeight = await serializeBothPaths(
+				checkbox,
+				style({
+					content: `"${glyph}"`,
+					display: "block",
+					font: `600 11px / 11px ${webfontSerifStack}`,
+					"font-family": webfontSerifStack,
+					"font-size": "11px",
+					"font-weight": "600",
+					"line-height": "11px",
+				}),
+				true,
+			);
+			expect(withLineHeight.legacy).toEqual(withLineHeight.modern);
+			expect(withLineHeight.modern).toContain(
+				`font:600 11px / 11px ${portableStack}`,
+			);
+			expect(withLineHeight.modern).toContain(`font-family:${portableStack}`);
+			expect(withLineHeight.modern).toContain("line-height:11px");
+		}
+
+		const withoutLineHeight = await serializeBothPaths(
+			checkbox,
+			style({
+				content: '"✓"',
+				display: "block",
+				font: `600 11px ${webfontSerifStack}`,
+				"font-family": webfontSerifStack,
+			}),
+			true,
+		);
+		expect(withoutLineHeight.legacy).toEqual(withoutLineHeight.modern);
+		expect(withoutLineHeight.modern).toContain(`font:600 11px ${portableStack}`);
+		expect(withoutLineHeight.modern).toContain(`font-family:${portableStack}`);
+
+		// Negative cases: already-portable system sans, owner element (non-pseudo),
+		// empty decoration pseudo, non-checkmark text, and ordinary element pseudo stay unchanged.
+		const alreadyPortable = await serializeBothPaths(
+			checkbox,
+			style({
+				content: '"✓"',
+				display: "block",
+				font: '600 11px / 11px -apple-system, BlinkMacSystemFont, sans-serif',
+				"font-family": "-apple-system, BlinkMacSystemFont, sans-serif",
+			}),
+			true,
+		);
+		expect(alreadyPortable.legacy).toEqual(alreadyPortable.modern);
+		expect(alreadyPortable.modern).toContain(
+			"font:600 11px / 11px -apple-system, BlinkMacSystemFont, sans-serif",
+		);
+		expect(alreadyPortable.modern).toContain(
+			"font-family:-apple-system, BlinkMacSystemFont, sans-serif",
+		);
+
+		const checkboxOwner = await serializeBothPaths(
+			checkbox,
+			style({
+				display: "inline-block",
+				font: `600 11px / 11px ${webfontSerifStack}`,
+				"font-family": webfontSerifStack,
+			}),
+			false,
+		);
+		expect(checkboxOwner.legacy).toEqual(checkboxOwner.modern);
+		expect(checkboxOwner.modern).toContain(
+			`font-family:${webfontSerifStack}`,
+		);
+
+		const nonCheckmarkPseudo = await serializeBothPaths(
+			checkbox,
+			style({
+				content: '"OK"',
+				display: "block",
+				font: `600 11px / 11px ${webfontSerifStack}`,
+				"font-family": webfontSerifStack,
+			}),
+			true,
+		);
+		expect(nonCheckmarkPseudo.legacy).toEqual(nonCheckmarkPseudo.modern);
+		expect(nonCheckmarkPseudo.modern).toContain(
+			`font-family:${webfontSerifStack}`,
+		);
+
+		const ordinarySpan = document.createElement("span");
+		const ordinaryCheckmarkPseudo = await serializeBothPaths(
+			ordinarySpan,
+			style({
+				content: '"✓"',
+				display: "inline",
+				font: `600 11px / 11px ${webfontSerifStack}`,
+				"font-family": webfontSerifStack,
+			}),
+			true,
+		);
+		expect(ordinaryCheckmarkPseudo.legacy).toEqual(
+			ordinaryCheckmarkPseudo.modern,
+		);
+		expect(ordinaryCheckmarkPseudo.modern).toContain(
+			`font-family:${webfontSerifStack}`,
+		);
 	});
 });

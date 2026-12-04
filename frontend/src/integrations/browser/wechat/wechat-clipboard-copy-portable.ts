@@ -5,7 +5,7 @@ import type {
 	WechatClipboardCopySharedState,
 } from "./wechat-clipboard-copy-transaction";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
-import { preparedLayoutSignature } from "./wechat-fidelity-signature";
+import { collectPreparedSignatures } from "./wechat-fidelity-signature";
 import type { MermaidContentBoxLease } from "./wechat-mermaid-content-box";
 import { WECHAT_CLIPBOARD_TRANSACTION_TIMEOUT_MS } from "./wechat-png-conversion-policy";
 import {
@@ -92,14 +92,14 @@ export function createPortableCopyTransaction(
 	const disposePortablePreparation = (): void => {
 		const owned = portablePreparation;
 		portablePreparation = null;
-		if (!owned) return;
+		if (!owned || owned.prepared.payload) return;
 		const current = preparedPayloads.get(owned.preview);
-		if (current !== owned.prepared || owned.prepared.payload) return;
 		const recovery = owned.prepared.fallback;
 		owned.prepared.cancel?.();
 		if (owned.prepared.contentBoxes !== recovery?.contentBoxes) {
 			owned.prepared.contentBoxes?.cleanup();
 		}
+		if (current !== owned.prepared) return;
 		if (recovery) {
 			preparedPayloads.set(owned.preview, {
 				backgroundCancel: owned.prepared.backgroundCancel,
@@ -110,6 +110,7 @@ export function createPortableCopyTransaction(
 				hasMathVectorAtlas: Boolean(recovery.hasMathVectorAtlas),
 				layoutOwner: owned.prepared.layoutOwner,
 				layoutSignature: recovery.layoutSignature,
+				owner: "background",
 				payload: recovery.payload,
 				promise: Promise.resolve(recovery.payload),
 				sequence: owned.prepared.sequence,
@@ -278,12 +279,12 @@ export function createPortableCopyTransaction(
 		}
 		portableDimensionSemantics.refresh();
 		if (
-			preparedLayoutSignature(
-				payloadPreview,
-				portableRuntime,
-				portableMeasurement?.root ?? payloadPreview,
-				portableDimensionSemantics,
-			) !== portableFidelitySignature
+			collectPreparedSignatures({
+				preview: portableMeasurement?.root ?? payloadPreview,
+				runtime: portableRuntime,
+				dimensionSemantics: portableDimensionSemantics,
+				includeDimension: false,
+			}).layout !== portableFidelitySignature
 		) {
 			throw new Error("wechat-copy-stale");
 		}

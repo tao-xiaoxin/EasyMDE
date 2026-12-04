@@ -15,7 +15,7 @@ import {
 describe('createBrowserWechatClipboard', () => {
   installClipboardTestEnvironment();
 
-  it('protects generated empty heading after markers across both Clipboard paths', async () => {
+  it('protects generated empty heading before and after markers across both Clipboard paths', async () => {
     const preview = document.createElement('article');
     preview.setAttribute('data-easymde-preview-html-sink', '1');
     preview.innerHTML = [
@@ -167,16 +167,20 @@ describe('createBrowserWechatClipboard', () => {
       )
     ];
     const markers = headingMarkers.filter((marker) => marker.textContent === '\u2060');
-    expect(markers).toHaveLength(4);
-    expect(headingMarkers.filter((marker) => marker.textContent === ' ')).toHaveLength(13);
+    expect(markers).toHaveLength(5);
+    expect(headingMarkers.filter((marker) => marker.textContent === ' ')).toHaveLength(12);
     markers.forEach((marker) => {
       expect(marker.textContent).toBe('\u2060');
       expect(marker.getAttribute('style')).toContain('width:12px');
       expect(marker.getAttribute('style')).toContain('height:6px');
       expect(marker.getAttribute('style')).toContain('background-color:rgb(1, 2, 3)');
     });
+    const beforeHeading = [...modernHolder.querySelectorAll('h2')].find(
+      (element) => element.textContent?.replaceAll('\u2060', '').trim() === 'Before'
+    );
+    expect(beforeHeading?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(beforeHeading?.firstElementChild?.textContent).toBe('\u2060');
     [
-      'Before',
       'Absolute',
       'Fixed',
       'Sticky',
@@ -205,7 +209,7 @@ describe('createBrowserWechatClipboard', () => {
     nativeLike.querySelectorAll('span[aria-hidden="true"]').forEach((marker) => {
       if (' ' === marker.textContent || '' === marker.textContent) marker.remove();
     });
-    expect(nativeLike.querySelectorAll('span[aria-hidden="true"]')).toHaveLength(4);
+    expect(nativeLike.querySelectorAll('span[aria-hidden="true"]')).toHaveLength(5);
     expect(
       [...nativeLike.querySelectorAll('span[aria-hidden="true"]')].every((marker) => marker.textContent === '\u2060')
     ).toBe(true);

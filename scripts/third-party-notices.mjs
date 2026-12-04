@@ -10,6 +10,16 @@ import {
 
 const defaultRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
+export const ALLOWED_RUNTIME_SPDX_LICENSES = Object.freeze([
+  'MIT',
+  'ISC',
+  'BSD-2-Clause',
+  'BSD-3-Clause',
+  'Apache-2.0',
+  'OFL-1.1'
+]);
+const allowedRuntimeSpdxLicenseSet = new Set(ALLOWED_RUNTIME_SPDX_LICENSES);
+
 const composerPurposes = {
   'dflydev/dot-access-data': 'Nested configuration data access used by league/config.',
   'league/commonmark': 'Production Markdown and GFM rendering.',
@@ -96,6 +106,115 @@ function licenseText(license) {
   return license || 'See upstream package metadata';
 }
 
+function stripOuterParens(value) {
+  let current = value.trim();
+  while (current.startsWith('(') && current.endsWith(')')) {
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let index = 0; index < current.length; index += 1) {
+      if ('(' === current[index]) depth += 1;
+      else if (')' === current[index]) depth -= 1;
+      if (0 === depth && index < current.length - 1) {
+        wrapsWhole = false;
+        break;
+      }
+    }
+    if (!wrapsWhole) {
+      break;
+    }
+    current = current.slice(1, -1).trim();
+  }
+  return current;
+}
+
+function splitTopLevelSpdxOperator(expression, operator) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  const token = ` ${operator} `;
+
+  for (let index = 0; index < expression.length; index += 1) {
+    const ch = expression[index];
+    if ('(' === ch) {
+      depth += 1;
+    } else if (')' === ch) {
+      depth = Math.max(0, depth - 1);
+    } else if (0 === depth && expression.startsWith(token, index)) {
+      parts.push(expression.slice(start, index));
+      index += token.length - 1;
+      start = index + 1;
+    }
+  }
+
+  parts.push(expression.slice(start));
+  return parts;
+}
+
+export function isAllowedRuntimeLicense(license) {
+  if (Array.isArray(license)) {
+    return license.length > 0 && license.some((entry) => isAllowedRuntimeLicense(entry));
+  }
+
+  if ('string' !== typeof license) {
+    return false;
+  }
+
+  const trimmed = stripOuterParens(license);
+  if (!trimmed) {
+    return false;
+  }
+
+  if (trimmed.includes(';')) {
+    const parts = trimmed.split(';').map((part) => part.trim());
+    return parts.length > 0 && parts.every((part) => {
+      if (!part) return false;
+      const unlabeled = part.replace(/^[A-Za-z0-9 _-]+:\s*/, '').trim();
+      return isAllowedRuntimeLicense(unlabeled);
+    });
+  }
+
+  const normalizedSpaces = trimmed.replace(/\s+/g, ' ');
+  const orBranches = splitTopLevelSpdxOperator(normalizedSpaces, 'OR');
+  if (orBranches.length > 1) {
+    return orBranches.some((branch) => isAllowedRuntimeLicense(branch));
+  }
+
+  const andBranches = splitTopLevelSpdxOperator(normalizedSpaces, 'AND');
+  if (andBranches.length > 1) {
+    return andBranches.every((branch) => isAllowedRuntimeLicense(branch));
+  }
+
+  const normalized = trimmed.replace(/^SIL\s+/i, '');
+  return allowedRuntimeSpdxLicenseSet.has(normalized);
+}
+
+export function assertAllowedRuntimeLicense(name, license) {
+  if (!isAllowedRuntimeLicense(license)) {
+    throw new Error(
+      `Disallowed runtime license for ${name}: "${licenseText(license)}". Allowed SPDX licenses: ${ALLOWED_RUNTIME_SPDX_LICENSES.join(', ')}.`
+    );
+  }
+}
+
+export function assertProductionDependenciesCovered(root = defaultRoot) {
+  const pkg = readJson(root, 'package.json');
+  const dependencies = Object.keys(pkg.dependencies || {}).sort();
+  const covered = new Set([
+    ...frontendRuntimeAssets
+      .map((component) => component.packageName)
+      .filter(Boolean),
+    ...Object.keys(bundledFrontendPackages)
+  ]);
+
+  const uncovered = dependencies.filter((name) => !covered.has(name));
+  if (uncovered.length) {
+    throw new Error([
+      'Production package.json dependencies must be accounted for in frontendRuntimeAssets or bundledFrontendPackages:',
+      ...uncovered.map((name) => `- ${name}`)
+    ].join('\n'));
+  }
+}
+
 export function composerRows(root = defaultRoot) {
   const lock = readJson(root, 'composer.lock');
   const packages = Array.isArray(lock.packages) ? lock.packages : [];
@@ -106,6 +225,7 @@ export function composerRows(root = defaultRoot) {
       if (!Object.hasOwn(composerPurposes, pkg.name)) {
         throw new Error(`Missing purpose entry for Composer package ${pkg.name}. Update composerPurposes.`);
       }
+      assertAllowedRuntimeLicense(pkg.name, pkg.license);
 
       return {
         name: pkg.name,
@@ -143,6 +263,8 @@ export function frontendRows(root = defaultRoot) {
       }
     }
 
+    assertAllowedRuntimeLicense(component.displayName, metadata.license);
+
     return {
       name: component.displayName,
       version: metadata.version,
@@ -164,6 +286,8 @@ export function bundledFrontendRows(root = defaultRoot) {
     if (!metadata) {
       throw new Error(`Missing bundled frontend package ${name} in package-lock.json.`);
     }
+
+    assertAllowedRuntimeLicense(name, metadata.license);
 
     return {
       name,
@@ -200,6 +324,8 @@ function table(rows) {
 }
 
 export function renderNotices(root = defaultRoot) {
+  assertProductionDependenciesCovered(root);
+
   return `${[
     '# Third-Party Notices',
     '',

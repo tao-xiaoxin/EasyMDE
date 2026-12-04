@@ -60,6 +60,11 @@ final class CustomCssController {
 						'required'          => true,
 						'sanitize_callback' => array( $this, 'sanitize_css_input' ),
 					),
+					'strictUpdate'     => array(
+						'type'     => 'boolean',
+						'required' => false,
+						'default'  => false,
+					),
 				),
 			)
 		);
@@ -126,7 +131,15 @@ final class CustomCssController {
 			);
 		}
 
-		$library              = $this->theme_state_repository->get_custom_css_library( $user_id );
+		$library       = $this->theme_state_repository->get_custom_css_library( $user_id );
+		$strict_update = rest_sanitize_boolean( $request->get_param( 'strictUpdate' ) );
+		if ( $strict_update && ( '' === $id || ! isset( $library[ $id ] ) ) ) {
+			return new WP_Error(
+				'easymde_custom_css_not_found',
+				__( 'Custom CSS style not found.', 'easymde' ),
+				array( 'status' => 404 )
+			);
+		}
 		$article_name_changed = ! isset( $library[ $id ] )
 			|| $library[ $id ]['article_theme_name'] !== $article_theme_name;
 		$code_name_changed    = ! isset( $library[ $id ] )
@@ -165,7 +178,13 @@ final class CustomCssController {
 			'updated_at'         => time(),
 		);
 
-		$this->theme_state_repository->update_custom_css_library( $user_id, $library );
+		if ( ! $this->theme_state_repository->update_custom_css_library( $user_id, $library ) ) {
+			return new WP_Error(
+				'easymde_custom_css_save_failed',
+				__( 'Could not save custom CSS theme.', 'easymde' ),
+				array( 'status' => 500 )
+			);
+		}
 
 		return rest_ensure_response(
 			array(
@@ -199,7 +218,13 @@ final class CustomCssController {
 		}
 
 		unset( $library[ $id ] );
-		$this->theme_state_repository->update_custom_css_library( $user_id, $library );
+		if ( ! $this->theme_state_repository->update_custom_css_library( $user_id, $library ) ) {
+			return new WP_Error(
+				'easymde_custom_css_delete_failed',
+				__( 'Could not delete custom CSS theme.', 'easymde' ),
+				array( 'status' => 500 )
+			);
+		}
 
 		return rest_ensure_response(
 			array(

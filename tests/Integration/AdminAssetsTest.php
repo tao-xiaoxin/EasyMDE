@@ -704,6 +704,9 @@ final class AdminAssetsTest extends WP_UnitTestCase {
 		$strings       = $this->get_custom_css_dialog_strings->invoke( $this->admin_assets );
 		$expected_keys = array(
 			'description',
+			'createTitle',
+			'editTitle',
+			'duplicateTitle',
 			'close',
 			'closeTitle',
 			'articleThemeName',
@@ -711,17 +714,33 @@ final class AdminAssetsTest extends WP_UnitTestCase {
 			'articleNamePlaceholder',
 			'codeNamePlaceholder',
 			'unsavedChanges',
+			'readyStatus',
+			'modifiedPendingSave',
 			'invalidColor',
 			'missingName',
 			'previewTitle',
 			'livePreview',
 			'previewHelp',
 			'previewInvalid',
+			'previewBlockedError',
+			'previewTooLargeError',
+			'previewInvalidBadge',
 			'previewUnavailable',
 			'themeVariables',
 			'themeVariableCategories',
 			'themeVariablePanelLabel',
 			'customCssCodeTitle',
+			'editorModeGroupLabel',
+			'customCssCodeHint',
+			'enableVariableLayer',
+			'legacyRawCssNotice',
+			'starterPresetLabel',
+			'presetBlue',
+			'presetWarmPaper',
+			'presetEmeraldInk',
+			'presetDarkSlate',
+			'duplicateSuffix',
+			'duplicateCodeSuffix',
 			'reset',
 			'expandCode',
 			'shrinkCode',
@@ -740,7 +759,10 @@ final class AdminAssetsTest extends WP_UnitTestCase {
 			'backToThemeVariables',
 			'cancel',
 			'resetAll',
+			'resetChanges',
+			'restoreDefaults',
 			'applyCustomTheme',
+			'saveChanges',
 			'defaultArticleName',
 			'defaultCodeName',
 			'colorPickerLabel',
@@ -1504,6 +1526,28 @@ final class AdminAssetsTest extends WP_UnitTestCase {
 				unset( $GLOBALS['current_screen'] );
 			}
 		}
+	}
+
+	public function test_snapshot_fallback_custom_css_item_sets_is_snapshot_fallback_flag() {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user_id );
+		$post_id = self::factory()->post->create(
+			array(
+				'post_author' => $user_id,
+				'post_status' => 'draft',
+			)
+		);
+		update_post_meta( $post_id, PostDocument::META_MARKDOWN_THEME, 'custom' );
+		update_post_meta( $post_id, PostDocument::META_CUSTOM_CSS_ID, 'deleted-theme-id' );
+		update_post_meta( $post_id, PostDocument::META_CUSTOM_CSS_SNAPSHOT, '.snapshot { color: teal; }' );
+
+		$bootstrap = $this->get_editor_root_bootstrap->invoke( $this->admin_assets, $post_id, 'post' );
+
+		$this->assertCount( 1, $bootstrap['appearance']['customCss'] );
+		$this->assertSame( 'deleted-theme-id', $bootstrap['appearance']['customCss'][0]['id'] );
+		$this->assertTrue( $bootstrap['appearance']['customCss'][0]['isSnapshotFallback'] );
+		$this->assertArrayHasKey( 'createCustomTheme', $bootstrap['appearance']['strings'] );
+		$this->assertArrayHasKey( 'saveAsMyTheme', $bootstrap['appearance']['strings'] );
 	}
 
 	public function tear_down() {

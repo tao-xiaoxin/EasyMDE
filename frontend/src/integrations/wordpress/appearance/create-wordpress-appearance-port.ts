@@ -7,6 +7,8 @@ import {
 } from '../../../contracts/bootstrap/appearance-bootstrap';
 import type {
   AppearancePort,
+  CustomCssDeleteResult,
+  CustomCssPreviewErrorCode,
   CustomCssPreviewResult,
   CustomCssSaveInput,
   CustomCssSaveResult
@@ -41,11 +43,13 @@ type PendingArticleTheme = Readonly<{
   cancel: () => void;
 }>;
 
-const CUSTOM_CSS_VALIDATION_ERRORS = new Set([
-  'easymde_blocked_custom_css',
-  'easymde_custom_css_too_large',
-  'easymde_invalid_custom_css'
-]);
+const CUSTOM_CSS_PREVIEW_ERROR_CODES: Readonly<
+  Record<string, CustomCssPreviewErrorCode>
+> = {
+  easymde_blocked_custom_css: 'blocked',
+  easymde_custom_css_too_large: 'too-large',
+  easymde_invalid_custom_css: 'invalid'
+};
 const ARTICLE_THEME_STYLESHEET_LOAD_TIMEOUT_MS = 15_000;
 
 function restErrorCode(error: unknown): string {
@@ -97,6 +101,27 @@ function sameOriginUrl(value: string, siteUrl: string, code: string): string {
   } catch {
     throw new Error(code);
   }
+}
+
+function appendCustomCssEndpointSegment(
+  endpoint: string,
+  segment: string,
+  siteUrl: string,
+  code: string
+): string {
+  const url = new URL(sameOriginUrl(endpoint, siteUrl, code));
+  const cleanSegment = segment.replace(/^\/+/, '');
+  if (url.searchParams.has('rest_route')) {
+    const baseRoute = (url.searchParams.get('rest_route') ?? '').replace(
+      /\/+$/,
+      ''
+    );
+    url.searchParams.set('rest_route', `${baseRoute}/${cleanSegment}`);
+  } else {
+    const basePath = url.pathname.replace(/\/+$/, '');
+    url.pathname = `${basePath}/${cleanSegment}`;
+  }
+  return sameOriginUrl(url.href, siteUrl, code);
 }
 
 function localAssetUrl(value: string, assetBaseUrl: string): string {
@@ -168,8 +193,9 @@ export function createWordPressAppearancePort({
     siteUrl,
     'appearance-custom-css-url-invalid'
   );
-  const previewEndpoint = sameOriginUrl(
-    `${endpoint.replace(/\/$/, '')}/preview`,
+  const previewEndpoint = appendCustomCssEndpointSegment(
+    endpoint,
+    'preview',
     siteUrl,
     'appearance-custom-css-preview-url-invalid'
   );
@@ -649,6 +675,55 @@ export function createWordPressAppearancePort({
       pendingArticleTheme = null;
     },
     closeOtherPopovers: () => undefined,
+    async deleteCustomCss(id: string): Promise<CustomCssDeleteResult> {
+      const cleanId = id.trim();
+      if (!cleanId) {
+        return { code: 'not-found', status: 'failed' };
+      }
+      const targetUrl = appendCustomCssEndpointSegment(
+        endpoint,
+        encodeURIComponent(cleanId),
+        siteUrl,
+        'appearance-custom-css-delete-url-invalid'
+      );
+      let response: unknown;
+      try {
+        response = await apiFetch({
+          headers: { 'X-WP-Nonce': nonce },
+          method: 'DELETE',
+          url: targetUrl
+        });
+      } catch (error) {
+        if ('easymde_custom_css_not_found' === restErrorCode(error)) {
+          return { code: 'not-found', status: 'failed' };
+        }
+        return { code: 'custom-css-delete-failed', status: 'failed' };
+      }
+
+      if (!response || 'object' !== typeof response || Array.isArray(response)) {
+        throw new Error('custom-css-delete-response-invalid');
+      }
+      const result = response as Record<string, unknown>;
+      const parsed = parseAppearanceSnapshot({
+        customCss: result.customCss,
+        state: {
+          codeTheme: snapshot.state.codeTheme,
+          customCssId: '',
+          markdownTheme: 'default'
+        }
+      }, bootstrap);
+      const preservedFallback = snapshot.customCss.filter(
+        (item) => true === item.isSnapshotFallback && item.id !== cleanId
+      );
+      const mergedCustomCss = [...parsed.customCss];
+      for (const fallbackItem of preservedFallback) {
+        if (!mergedCustomCss.some((item) => item.id === fallbackItem.id)) {
+          mergedCustomCss.push(fallbackItem);
+        }
+      }
+      snapshot = { ...snapshot, customCss: mergedCustomCss };
+      return { customCss: mergedCustomCss, status: 'deleted' };
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -669,8 +744,10 @@ export function createWordPressAppearancePort({
           url: previewEndpoint
         });
       } catch (error) {
-        if (CUSTOM_CSS_VALIDATION_ERRORS.has(restErrorCode(error))) {
-          return { status: 'invalid' };
+        const previewErrorCode =
+          CUSTOM_CSS_PREVIEW_ERROR_CODES[restErrorCode(error)];
+        if (previewErrorCode) {
+          return { code: previewErrorCode, status: 'invalid' };
         }
         throw error;
       }
@@ -693,9 +770,16 @@ export function createWordPressAppearancePort({
           url: endpoint
         });
       } catch (error) {
-        if ('easymde_duplicate_custom_css_name' === restErrorCode(error)) {
+        const code = restErrorCode(error);
+        if ('easymde_duplicate_custom_css_name' === code) {
           return {
             code: 'duplicate-name',
+            status: 'failed'
+          };
+        }
+        if ('easymde_custom_css_not_found' === code) {
+          return {
+            code: 'not-found',
             status: 'failed'
           };
         }

@@ -2,6 +2,7 @@ import {
   createElement,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -11,19 +12,21 @@ import type {
   CustomCssDialogStrings,
   CustomCssVariable
 } from '../../../contracts/bootstrap/appearance-bootstrap';
-import type { CustomCssPreviewResult } from '../../../contracts/ports/appearance-port';
+import type {
+  CustomCssPreviewErrorCode,
+  CustomCssPreviewResult
+} from '../../../contracts/ports/appearance-port';
 import type { ImmersiveEnvironmentPort } from '../../../contracts/ports/immersive-environment-port';
 import {
   CheckCircle2,
-  ChevronLeft,
   CircleAlert,
-  Code2,
   Info,
   Maximize,
   Minimize,
   RotateCcw,
   X
 } from '../../../generated/lucide-icons';
+import { scopeEditorStyleElement } from '../../../shared/css/editor-stylesheet-scope';
 import {
   EDITOR_MESSAGE_ALERT_AUTO_DISMISS_MS,
   EditorMessageAlert
@@ -38,6 +41,8 @@ import {
   buildPreviewStyle,
   CATEGORY_ORDER,
   CSS_TARGETS,
+  CUSTOM_CSS_PRESETS,
+  type CustomCssPresetId,
   type CustomCssSaveError,
   customCssPlaceholder,
   customThemeNameLength,
@@ -46,11 +51,14 @@ import {
   isHexColor,
   isThemeVariableKey,
   limitCustomThemeName,
+  parseImmersiveCustomCss,
   type ThemeVariableCategory,
   type ThemeVariables
 } from './immersive-custom-css-helpers';
 
 export { buildImmersiveCustomCss };
+
+export type CustomCssDialogMode = 'create' | 'edit' | 'duplicate';
 
 type MessageAlertTimer = Pick<
   ImmersiveEnvironmentPort,
@@ -62,6 +70,7 @@ type ImmersiveCustomCssDialogProps = Readonly<{
   initialArticleThemeName: string;
   initialCodeThemeName: string;
   messageAlertTimer: MessageAlertTimer;
+  mode?: CustomCssDialogMode;
   onApply: (input: Readonly<{
     articleThemeName: string;
     codeThemeName: string;
@@ -70,7 +79,7 @@ type ImmersiveCustomCssDialogProps = Readonly<{
     Readonly<{ status: 'saved' }> |
     Readonly<{
       status: 'failed';
-      code: 'duplicate-name' | 'save-failed';
+      code: 'duplicate-name' | 'not-found' | 'save-failed';
       message: string;
     }>
   >;
@@ -80,15 +89,35 @@ type ImmersiveCustomCssDialogProps = Readonly<{
     signal: AbortSignal
   ) => Promise<CustomCssPreviewResult>;
   strings: CustomCssDialogStrings;
-  title: string;
+  title?: string;
   variables: ReadonlyArray<CustomCssVariable>;
 }>;
+
+const FOCUSABLE_SELECTOR = [
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[contenteditable="true"]:not([aria-disabled="true"])',
+  '[href]',
+  '[tabindex]:not([tabindex="-1"])'
+].join(', ');
+
+function previewErrorMessage(
+  strings: CustomCssDialogStrings,
+  code?: CustomCssPreviewErrorCode
+): string {
+  if ('blocked' === code) return strings.previewBlockedError;
+  if ('too-large' === code) return strings.previewTooLargeError;
+  return strings.previewInvalid;
+}
 
 export function ImmersiveCustomCssDialog({
   initialCss,
   initialArticleThemeName,
   initialCodeThemeName,
   messageAlertTimer,
+  mode = 'create',
   onApply,
   onClose,
   onPreview,
@@ -104,7 +133,9 @@ export function ImmersiveCustomCssDialog({
   const cssTargetTabId = useId();
   const cssTargetPanelId = useId();
   const noticeId = useId();
+  const variableLayerToggleId = useId();
   const dialogRef = useRef<HTMLElement>(null);
+  const previewStyleRef = useRef<HTMLStyleElement>(null);
   const applyButtonRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   const activeRef = useRef(true);
@@ -119,28 +150,56 @@ export function ImmersiveCustomCssDialog({
     error: null,
     remaining: EDITOR_MESSAGE_ALERT_AUTO_DISMISS_MS
   });
-  const [articleName, setArticleName] = useState(
-    initialArticleThemeName || strings.defaultArticleName
+
+  const parsedInitial = useMemo(
+    () => parseImmersiveCustomCss(initialCss),
+    [initialCss]
   );
-  const [codeName, setCodeName] = useState(
-    initialCodeThemeName || strings.defaultCodeName
+  const hasInitialCss = '' !== initialCss.trim();
+  const defaultArticleName = initialArticleThemeName || strings.defaultArticleName;
+  const defaultCodeName = initialCodeThemeName || strings.defaultCodeName;
+
+  const [selectedPresetId, setSelectedPresetId] =
+    useState<CustomCssPresetId>('blue');
+  const [articleName, setArticleName] = useState(defaultArticleName);
+  const [codeName, setCodeName] = useState(defaultCodeName);
+  const [themeVariables, setThemeVariables] = useState<ThemeVariables>(
+    () => ({ ...parsedInitial.variables })
   );
-  const [themeVariables, setThemeVariables] = useState<ThemeVariables>({
-    ...DEFAULT_THEME_VARIABLES
-  });
-  const [articleCustomCss, setArticleCustomCss] = useState(initialCss);
-  const [codeCustomCss, setCodeCustomCss] = useState('');
+  const [articleCustomCss, setArticleCustomCss] = useState(
+    () => parsedInitial.articleCustomCss
+  );
+  const [codeCustomCss, setCodeCustomCss] = useState(
+    () => parsedInitial.codeCustomCss
+  );
+  const [useVariableLayer, setUseVariableLayer] = useState(
+    () => !hasInitialCss || parsedInitial.hasVariableSystem
+  );
   const [cssTarget, setCssTarget] = useState<'article' | 'code'>('article');
   const [activeCategory, setActiveCategory] =
     useState<ThemeVariableCategory>('foundation');
-  const [showCssEditor, setShowCssEditor] = useState(false);
+  const [showCssEditor, setShowCssEditor] = useState(
+    () => hasInitialCss && !parsedInitial.hasVariableSystem
+  );
   const [cssEditorExpanded, setCssEditorExpanded] = useState(false);
+  const cssEditorExpandedRef = useRef(cssEditorExpanded);
+  cssEditorExpandedRef.current = cssEditorExpanded;
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<CustomCssSaveError | null>(null);
   const [saveErrorFocused, setSaveErrorFocused] = useState(false);
   const [scopedPreviewCss, setScopedPreviewCss] = useState('');
   const [previewStatus, setPreviewStatus] =
     useState<'ready' | 'invalid' | 'unavailable'>('ready');
+  const [previewErrorCode, setPreviewErrorCode] =
+    useState<CustomCssPreviewErrorCode | undefined>(undefined);
+
+  const resolvedTitle =
+    title
+    ?? ('edit' === mode
+      ? strings.editTitle
+      : 'duplicate' === mode
+        ? strings.duplicateTitle
+        : strings.createTitle);
 
   useEffect(() => {
     activeRef.current = true;
@@ -203,13 +262,11 @@ export function ImmersiveCustomCssDialog({
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
+    if (!dialog) return undefined;
     const getFocusable = () =>
-      Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
-        )
-      ).filter((element) => !element.closest('[hidden]'));
+      Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (element) => !element.closest('[hidden], [inert]')
+      );
     getFocusable()[0]?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -217,7 +274,7 @@ export function ImmersiveCustomCssDialog({
         event.preventDefault();
         event.stopImmediatePropagation();
         if (savingRef.current) return;
-        if (cssEditorExpanded) {
+        if (cssEditorExpandedRef.current) {
           setCssEditorExpanded(false);
         } else {
           onCloseRef.current();
@@ -239,14 +296,58 @@ export function ImmersiveCustomCssDialog({
     const documentRef = dialog.ownerDocument;
     documentRef.addEventListener('keydown', onKeyDown, true);
     return () => documentRef.removeEventListener('keydown', onKeyDown, true);
-  }, [cssEditorExpanded]);
+  }, []);
 
-  const hasInvalidColor = Object.values(themeVariables).some(
-    (value) => !isHexColor(value)
-  );
+  useLayoutEffect(() => {
+    const styleElement = previewStyleRef.current;
+    if (!styleElement || !scopedPreviewCss || !styleElement.sheet) {
+      return undefined;
+    }
+    try {
+      const lease = scopeEditorStyleElement(styleElement, {
+        rootSelector: '#easymde-editor-root'
+      });
+      return () => lease.dispose();
+    } catch {
+      return undefined;
+    }
+  }, [scopedPreviewCss]);
+
+  const hasInvalidColor =
+    useVariableLayer
+    && Object.values(themeVariables).some((value) => !isHexColor(value));
   const hasMissingName = !articleName.trim() || !codeName.trim();
   const hasFormError =
     hasInvalidColor || hasMissingName || 'invalid' === previewStatus;
+
+  const isCssDirty = useMemo(() => {
+    if (!hasInitialCss) return true;
+    if (
+      articleCustomCss !== parsedInitial.articleCustomCss
+      || codeCustomCss !== parsedInitial.codeCustomCss
+      || useVariableLayer !== parsedInitial.hasVariableSystem
+    ) {
+      return true;
+    }
+    return Object.keys(themeVariables).some(
+      (key) =>
+        themeVariables[key as keyof ThemeVariables]
+        !== parsedInitial.variables[key as keyof ThemeVariables]
+    );
+  }, [
+    articleCustomCss,
+    codeCustomCss,
+    hasInitialCss,
+    parsedInitial,
+    themeVariables,
+    useVariableLayer
+  ]);
+
+  const isDirty =
+    articleName !== defaultArticleName
+    || codeName !== defaultCodeName
+    || isCssDirty;
+
   const categoryLabels: Readonly<Record<ThemeVariableCategory, string>> = {
     foundation: strings.foundationCategory,
     blocks: strings.blocksCategory,
@@ -254,20 +355,33 @@ export function ImmersiveCustomCssDialog({
     alerts: strings.alertsCategory
   };
   const previewStyle = useMemo(
-    () => buildPreviewStyle(themeVariables),
-    [themeVariables]
+    () => (useVariableLayer ? buildPreviewStyle(themeVariables) : {}),
+    [themeVariables, useVariableLayer]
   );
   const placeholder = useMemo(
     () => customCssPlaceholder(themeVariables, strings),
     [strings, themeVariables]
   );
   const previewCss = useMemo(
-    () => buildImmersiveCustomCss(
-      themeVariables,
+    () =>
+      isCssDirty
+        ? buildImmersiveCustomCss(
+            themeVariables,
+            articleCustomCss,
+            codeCustomCss,
+            useVariableLayer,
+            parsedInitial.preservedOrder
+          )
+        : initialCss,
+    [
       articleCustomCss,
-      codeCustomCss
-    ),
-    [articleCustomCss, codeCustomCss, themeVariables]
+      codeCustomCss,
+      initialCss,
+      isCssDirty,
+      parsedInitial.preservedOrder,
+      themeVariables,
+      useVariableLayer
+    ]
   );
 
   useEffect(() => {
@@ -279,11 +393,17 @@ export function ImmersiveCustomCssDialog({
             setPreviewStatus(result.status);
             if ('ready' === result.status) {
               setScopedPreviewCss(result.scopedCss);
+              setPreviewErrorCode(undefined);
+            } else {
+              setPreviewErrorCode(result.code);
             }
           }
         })
         .catch(() => {
-          if (!controller.signal.aborted) setPreviewStatus('unavailable');
+          if (!controller.signal.aborted) {
+            setPreviewStatus('unavailable');
+            setPreviewErrorCode(undefined);
+          }
         });
     }, 180);
     return () => {
@@ -292,18 +412,92 @@ export function ImmersiveCustomCssDialog({
     };
   }, [onPreview, previewCss]);
 
+  const selectStarterPreset = (presetId: CustomCssPresetId) => {
+    const preset = CUSTOM_CSS_PRESETS.find(({ id }) => id === presetId);
+    if (!preset) return;
+    setSelectedPresetId(preset.id);
+    setThemeVariables({ ...preset.variables });
+    setUseVariableLayer(true);
+
+    const knownArticleDefaults = new Set([
+      strings.defaultArticleName,
+      ...CUSTOM_CSS_PRESETS.map((item) => item.defaultArticleName),
+      ...CUSTOM_CSS_PRESETS.map((item) => strings[item.labelKey])
+    ]);
+    const knownCodeDefaults = new Set([
+      strings.defaultCodeName,
+      ...CUSTOM_CSS_PRESETS.map((item) => item.defaultCodeName),
+      ...CUSTOM_CSS_PRESETS.map(
+        (item) => `${strings[item.labelKey]} ${strings.codeCategory}`.trim()
+      )
+    ]);
+    if (!articleName.trim() || knownArticleDefaults.has(articleName)) {
+      setArticleName(
+        limitCustomThemeName(
+          'blue' === preset.id ? strings.defaultArticleName : strings[preset.labelKey]
+        )
+      );
+    }
+    if (!codeName.trim() || knownCodeDefaults.has(codeName)) {
+      setCodeName(
+        limitCustomThemeName(
+          'blue' === preset.id
+            ? strings.defaultCodeName
+            : `${strings[preset.labelKey]} ${strings.codeCategory}`
+        )
+      );
+    }
+  };
+
   const resetAll = () => {
-    setArticleName(strings.defaultArticleName);
-    setCodeName(strings.defaultCodeName);
-    setThemeVariables({ ...DEFAULT_THEME_VARIABLES });
-    setArticleCustomCss('');
-    setCodeCustomCss('');
+    if ('edit' === mode || 'duplicate' === mode || hasInitialCss) {
+      setArticleName(defaultArticleName);
+      setCodeName(defaultCodeName);
+      setThemeVariables({ ...parsedInitial.variables });
+      setArticleCustomCss(parsedInitial.articleCustomCss);
+      setCodeCustomCss(parsedInitial.codeCustomCss);
+      setUseVariableLayer(!hasInitialCss || parsedInitial.hasVariableSystem);
+    } else {
+      const preset =
+        CUSTOM_CSS_PRESETS.find(({ id }) => id === selectedPresetId)
+        ?? CUSTOM_CSS_PRESETS[0];
+      setArticleName(strings.defaultArticleName);
+      setCodeName(strings.defaultCodeName);
+      setSelectedPresetId('blue');
+      setThemeVariables({
+        ...(preset && 'blue' === preset.id
+          ? preset.variables
+          : DEFAULT_THEME_VARIABLES)
+      });
+      setArticleCustomCss('');
+      setCodeCustomCss('');
+      setUseVariableLayer(true);
+    }
     setCssTarget('article');
     setActiveCategory('foundation');
-    setShowCssEditor(false);
     setCssEditorExpanded(false);
     setSaveErrorFocused(false);
     setSaveError(null);
+  };
+
+  const resetCurrentPanel = () => {
+    if (showCssEditor) {
+      if ('article' === cssTarget) {
+        setArticleCustomCss('edit' === mode ? parsedInitial.articleCustomCss : '');
+      } else {
+        setCodeCustomCss('edit' === mode ? parsedInitial.codeCustomCss : '');
+      }
+      return;
+    }
+    if ('edit' === mode) {
+      setThemeVariables({ ...parsedInitial.variables });
+      return;
+    }
+    const preset =
+      CUSTOM_CSS_PRESETS.find(({ id }) => id === selectedPresetId)
+      ?? CUSTOM_CSS_PRESETS[0];
+    setThemeVariables({ ...(preset?.variables ?? DEFAULT_THEME_VARIABLES) });
+    setUseVariableLayer(true);
   };
 
   const closeDialog = () => {
@@ -322,11 +516,15 @@ export function ImmersiveCustomCssDialog({
       const result = await onApply({
         articleThemeName: articleName.trim(),
         codeThemeName: codeName.trim(),
-        css: buildImmersiveCustomCss(
-          themeVariables,
-          articleCustomCss,
-          codeCustomCss
-        )
+        css: isCssDirty
+          ? buildImmersiveCustomCss(
+              themeVariables,
+              articleCustomCss,
+              codeCustomCss,
+              useVariableLayer,
+              parsedInitial.preservedOrder
+            )
+          : initialCss
       });
       if (!activeRef.current) return;
       if ('saved' === result.status) {
@@ -340,6 +538,20 @@ export function ImmersiveCustomCssDialog({
     }
   };
 
+  const statusText = hasInvalidColor
+    ? strings.invalidColor
+    : hasMissingName
+      ? strings.missingName
+      : 'invalid' === previewStatus
+        ? strings.previewInvalidBadge
+        : 'edit' === mode
+          ? isDirty
+            ? strings.modifiedPendingSave
+            : strings.readyStatus
+          : strings.unsavedChanges;
+
+  const duplicateNameInvalid = 'duplicate-name' === saveError?.code;
+
   return (
     <div className="easymde-immersive-custom-css-backdrop">
       <section
@@ -352,13 +564,25 @@ export function ImmersiveCustomCssDialog({
           cssEditorExpanded ? ' is-code-expanded' : ''
         }`}
       >
-        <header className={saveError ? 'has-message-alert' : undefined}>
+        <header hidden={cssEditorExpanded}>
           <div>
             <ThemeSparkIcon />
-            <h1 id={titleId}>{title}</h1>
+            <h1 id={titleId}>{resolvedTitle}</h1>
           </div>
           <p>{strings.description}</p>
-          {saveError ? (
+          <button
+            type="button"
+            aria-label={strings.close}
+            title={strings.closeTitle}
+            disabled={isSaving}
+            onClick={closeDialog}
+          >
+            <X size={24} strokeWidth={1.8} />
+          </button>
+        </header>
+
+        {saveError && !cssEditorExpanded ? (
+          <div className="easymde-immersive-custom-css-error-row">
             <div className="easymde-editor-message-alert-host is-dialog-compact">
               <EditorMessageAlert
                 closeLabel={strings.close}
@@ -374,29 +598,19 @@ export function ImmersiveCustomCssDialog({
                 type="error"
               />
             </div>
-          ) : null}
-          <button
-            type="button"
-            aria-label={strings.close}
-            title={strings.closeTitle}
-            disabled={isSaving}
-            onClick={closeDialog}
-          >
-            <X size={24} strokeWidth={1.8} />
-          </button>
-        </header>
+          </div>
+        ) : null}
 
-        <div className="easymde-immersive-custom-css-names">
+        <div
+          className="easymde-immersive-custom-css-names"
+          hidden={cssEditorExpanded}
+        >
           <label htmlFor={articleNameId}>{strings.articleThemeName}</label>
           <div>
             <input
               id={articleNameId}
-              aria-describedby={
-                'duplicate-name' === saveError?.code ? noticeId : undefined
-              }
-              aria-invalid={
-                'duplicate-name' === saveError?.code ? true : undefined
-              }
+              aria-describedby={duplicateNameInvalid ? noticeId : undefined}
+              aria-invalid={duplicateNameInvalid ? true : undefined}
               disabled={isSaving}
               value={articleName}
               placeholder={strings.articleNamePlaceholder}
@@ -413,12 +627,8 @@ export function ImmersiveCustomCssDialog({
           <div>
             <input
               id={codeNameId}
-              aria-describedby={
-                'duplicate-name' === saveError?.code ? noticeId : undefined
-              }
-              aria-invalid={
-                'duplicate-name' === saveError?.code ? true : undefined
-              }
+              aria-describedby={duplicateNameInvalid ? noticeId : undefined}
+              aria-invalid={duplicateNameInvalid ? true : undefined}
               disabled={isSaving}
               value={codeName}
               placeholder={strings.codeNamePlaceholder}
@@ -441,17 +651,16 @@ export function ImmersiveCustomCssDialog({
             ) : (
               <CheckCircle2 size={18} strokeWidth={2} />
             )}
-            {hasInvalidColor
-              ? strings.invalidColor
-              : hasMissingName
-                ? strings.missingName
-                : strings.unsavedChanges}
+            <span>{statusText}</span>
           </div>
         </div>
 
         <div className="easymde-immersive-custom-css-main">
           <div className="easymde-immersive-custom-css-grid">
-            <section className="easymde-immersive-custom-css-preview">
+            <section
+              className="easymde-immersive-custom-css-preview"
+              hidden={cssEditorExpanded}
+            >
               <div>
                 <span>
                   <h2>{strings.previewTitle}</h2>
@@ -465,35 +674,53 @@ export function ImmersiveCustomCssDialog({
                 </small>
               </div>
               <div>
-                <style>{scopedPreviewCss}</style>
+                <style key={scopedPreviewCss} ref={previewStyleRef}>
+                  {scopedPreviewCss}
+                </style>
                 <PreviewContent strings={strings} style={previewStyle} />
               </div>
             </section>
 
             <section className="easymde-immersive-custom-css-controls">
               <div className="easymde-immersive-custom-css-controls-header">
-                <h2>
-                  {showCssEditor
-                    ? strings.customCssCodeTitle
-                    : strings.themeVariables}
-                </h2>
-                {showCssEditor ? (
-                  <div>
+                <fieldset
+                  aria-label={strings.editorModeGroupLabel}
+                  className="easymde-immersive-custom-css-mode-switch"
+                >
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    aria-pressed={!showCssEditor}
+                    onClick={() => {
+                      setCssEditorExpanded(false);
+                      setShowCssEditor(false);
+                    }}
+                  >
+                    {strings.themeVariables}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    aria-pressed={showCssEditor}
+                    onClick={() => setShowCssEditor(true)}
+                  >
+                    {strings.customCssCode}
+                  </button>
+                </fieldset>
+                <div className="easymde-immersive-custom-css-controls-actions">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={resetCurrentPanel}
+                  >
+                    <RotateCcw size={15} strokeWidth={1.8} />
+                    {strings.reset}
+                  </button>
+                  {showCssEditor ? (
                     <button
                       type="button"
                       disabled={isSaving}
-                      onClick={() =>
-                        'article' === cssTarget
-                          ? setArticleCustomCss('')
-                          : setCodeCustomCss('')
-                      }
-                    >
-                      <RotateCcw size={15} strokeWidth={1.8} />
-                      {strings.reset}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSaving}
+                      aria-expanded={cssEditorExpanded}
                       aria-label={
                         cssEditorExpanded
                           ? strings.shrinkCode
@@ -512,30 +739,8 @@ export function ImmersiveCustomCssDialog({
                         <Maximize size={15} strokeWidth={1.8} />
                       )}
                     </button>
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => {
-                        setCssEditorExpanded(false);
-                        setShowCssEditor(false);
-                      }}
-                    >
-                      <ChevronLeft size={15} />
-                      {strings.backToVariables}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={isSaving}
-                    onClick={() =>
-                      setThemeVariables({ ...DEFAULT_THEME_VARIABLES })
-                    }
-                  >
-                    <RotateCcw size={15} />
-                    {strings.reset}
-                  </button>
-                )}
+                  ) : null}
+                </div>
               </div>
 
               {showCssEditor ? (
@@ -580,9 +785,14 @@ export function ImmersiveCustomCssDialog({
                   >
                     <p>
                       <Info size={15} />
-                      {'article' === cssTarget
-                        ? strings.articleCssHelp
-                        : strings.codeCssHelp}
+                      <span>
+                        {'article' === cssTarget
+                          ? strings.articleCssHelp
+                          : strings.codeCssHelp}
+                        {useVariableLayer
+                          ? ` · ${strings.customCssCodeHint}`
+                          : ''}
+                      </span>
                     </p>
                     <CodeEditor
                       disabled={isSaving}
@@ -603,6 +813,55 @@ export function ImmersiveCustomCssDialog({
                 </div>
               ) : (
                 <div className="easymde-immersive-custom-css-variable-panel">
+                  {'create' === mode && !hasInitialCss ? (
+                    <fieldset
+                      className="easymde-immersive-custom-css-presets"
+                      aria-label={strings.starterPresetLabel}
+                    >
+                      <span className="easymde-immersive-custom-css-presets-label">
+                        {strings.starterPresetLabel}
+                      </span>
+                      <div className="easymde-immersive-custom-css-presets-list">
+                        {CUSTOM_CSS_PRESETS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            disabled={isSaving}
+                            aria-pressed={preset.id === selectedPresetId}
+                            onClick={() => selectStarterPreset(preset.id)}
+                          >
+                            <span
+                              className="easymde-immersive-custom-css-preset-dot"
+                              aria-hidden="true"
+                              style={{
+                                background: preset.variables.primaryColor
+                              }}
+                            />
+                            {strings[preset.labelKey]}
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
+                  ) : null}
+
+                  {hasInitialCss && !parsedInitial.hasVariableSystem ? (
+                    <div className="easymde-immersive-custom-css-legacy-notice">
+                      <label htmlFor={variableLayerToggleId}>
+                        <input
+                          id={variableLayerToggleId}
+                          type="checkbox"
+                          disabled={isSaving}
+                          checked={useVariableLayer}
+                          onChange={(event) =>
+                            setUseVariableLayer(event.currentTarget.checked)
+                          }
+                        />
+                        <span>{strings.enableVariableLayer}</span>
+                      </label>
+                      <p>{strings.legacyRawCssNotice}</p>
+                    </div>
+                  ) : null}
+
                   <div
                     role="tablist"
                     aria-label={strings.themeVariableCategories}
@@ -672,6 +931,7 @@ export function ImmersiveCustomCssDialog({
                                   onChange={(event) => {
                                     const nextValue =
                                       event.currentTarget.value.toUpperCase();
+                                    setUseVariableLayer(true);
                                     setThemeVariables((current) => ({
                                       ...current,
                                       [variable.id]: nextValue
@@ -693,6 +953,7 @@ export function ImmersiveCustomCssDialog({
                               onChange={(event) => {
                                 const nextValue =
                                   event.currentTarget.value.toUpperCase();
+                                setUseVariableLayer(true);
                                 setThemeVariables((current) => ({
                                   ...current,
                                   [variable.id]: nextValue
@@ -705,58 +966,47 @@ export function ImmersiveCustomCssDialog({
                   </div>
                 </div>
               )}
-
-              <button
-                type="button"
-                disabled={isSaving}
-                className="easymde-immersive-custom-css-code-toggle"
-                onClick={() => {
-                  if (showCssEditor) {
-                    setCssEditorExpanded(false);
-                    setShowCssEditor(false);
-                  } else {
-                    setShowCssEditor(true);
-                  }
-                }}
-              >
-                <span className="easymde-immersive-custom-css-code-toggle-label">
-                  <Code2 size={18} strokeWidth={2} />
-                  {showCssEditor
-                    ? strings.backToThemeVariables
-                    : strings.customCssCode}
-                </span>
-                <span className="easymde-immersive-custom-css-code-toggle-help">
-                  {showCssEditor
-                    ? strings.backToThemeVariables
-                    : strings.customCssCodeHelp}
-                </span>
-              </button>
             </section>
           </div>
         </div>
 
-        <footer>
+        <footer
+          hidden={
+            cssEditorExpanded
+            && 'invalid' !== previewStatus
+            && 'unavailable' !== previewStatus
+          }
+        >
           {'invalid' === previewStatus || 'unavailable' === previewStatus ? (
             <div
-              className="easymde-immersive-custom-css-notice is-info"
+              className={`easymde-immersive-custom-css-notice ${
+                'invalid' === previewStatus ? 'is-error' : 'is-info'
+              }`}
               role="status"
               aria-live="polite"
               aria-atomic="true"
             >
-              <Info size={18} strokeWidth={2} aria-hidden="true" />
+              {'invalid' === previewStatus ? (
+                <CircleAlert size={18} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <Info size={18} strokeWidth={2} aria-hidden="true" />
+              )}
               <span>
                 {'invalid' === previewStatus
-                  ? strings.previewInvalid
+                  ? previewErrorMessage(strings, previewErrorCode)
                   : strings.previewUnavailable}
               </span>
             </div>
           ) : null}
-          <div className="easymde-immersive-custom-css-actions">
+          <div
+            className="easymde-immersive-custom-css-actions"
+            hidden={cssEditorExpanded}
+          >
             <button type="button" disabled={isSaving} onClick={closeDialog}>
               {strings.cancel}
             </button>
             <button type="button" disabled={isSaving} onClick={resetAll}>
-              {strings.resetAll}
+              {'edit' === mode ? strings.resetChanges : strings.resetAll}
             </button>
             <button
               ref={applyButtonRef}
@@ -765,7 +1015,7 @@ export function ImmersiveCustomCssDialog({
               disabled={hasFormError || isSaving}
               onClick={applyCustomTheme}
             >
-              {strings.applyCustomTheme}
+              {'edit' === mode ? strings.saveChanges : strings.applyCustomTheme}
             </button>
           </div>
         </footer>

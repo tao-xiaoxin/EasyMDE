@@ -1,8 +1,9 @@
-import { createElement } from '@wordpress/element';
+import { createElement, useEffect, useRef } from '@wordpress/element';
 import type { CSSProperties } from 'react';
 
 import type { CustomCssDialogStrings } from '../../../contracts/bootstrap/appearance-bootstrap';
 import { Link2 } from '../../../generated/lucide-icons';
+import { CodeMirrorCssEditor } from './CodeMirrorCssEditor';
 
 export function ThemeSparkIcon() {
   return (
@@ -26,8 +27,26 @@ export function PreviewContent({
   strings: CustomCssDialogStrings;
   style: CSSProperties;
 }>) {
+  const previewRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const node = previewRef.current;
+    if (!node) return undefined;
+    const blockInteractiveDefaults = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('a, summary, input')) {
+        event.preventDefault();
+      }
+    };
+    node.addEventListener('click', blockInteractiveDefaults);
+    return () => {
+      node.removeEventListener('click', blockInteractiveDefaults);
+    };
+  }, []);
+
   return (
     <div
+      ref={previewRef}
       className="easymde-custom-theme-preview easymde-immersive-workspace__custom-css-preview-content"
       style={style}
     >
@@ -78,7 +97,8 @@ export function PreviewContent({
               type="checkbox"
               checked
               readOnly
-              aria-label={strings.previewCompletedTask}
+              tabIndex={-1}
+              aria-hidden="true"
             />
             {strings.previewCompletedTask}
           </li>
@@ -109,7 +129,11 @@ export function PreviewContent({
           </tr>
         </tbody>
       </table>
-      <a id="preview-link" href="#preview-link">
+      <a
+        id="preview-link"
+        href="#preview-link"
+        tabIndex={-1}
+      >
         <Link2 aria-hidden="true" size={15} />
         {strings.previewLink}
       </a>
@@ -132,7 +156,9 @@ export function PreviewContent({
         </aside>
       </div>
       <details open>
-        <summary>{strings.previewDetails}</summary>
+        <summary tabIndex={-1}>
+          {strings.previewDetails}
+        </summary>
         <p>{strings.previewDetailsContent}</p>
       </details>
       <dl>
@@ -144,7 +170,10 @@ export function PreviewContent({
       <p>
         {strings.previewSupplementalText}
         <sup>
-          <a href="#preview-footnote">
+          <a
+            href="#preview-footnote"
+            tabIndex={-1}
+          >
             [1]
           </a>
         </sup>
@@ -169,26 +198,13 @@ export function CodeEditor({
   placeholder: string;
   value: string;
 }>) {
-  const displayValue = value || placeholder;
-  const lineCount = displayValue.split('\n').length;
-
   return (
-    <div className="easymde-custom-css-code-editor">
-      <div aria-hidden="true" className="easymde-custom-css-code-lines">
-        {Array.from({ length: lineCount }, (_, index) => index + 1).map(
-          (lineNumber) => (
-            <span key={lineNumber}>{lineNumber}</span>
-          )
-        )}
-      </div>
-      <textarea
-        aria-label={label}
-        disabled={disabled}
-        value={value}
-        placeholder={placeholder}
-        spellCheck={false}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      />
-    </div>
+    <CodeMirrorCssEditor
+      disabled={disabled}
+      label={label}
+      onChange={onChange}
+      placeholder={placeholder}
+      value={value}
+    />
   );
 }

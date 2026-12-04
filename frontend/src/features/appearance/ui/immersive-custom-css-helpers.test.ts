@@ -1,0 +1,233 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  appendDuplicateSuffix,
+  buildImmersiveCustomCss,
+  CUSTOM_CSS_PRESETS,
+  DEFAULT_CUSTOM_ARTICLE_SWATCH,
+  DEFAULT_CUSTOM_CODE_SWATCH,
+  DEFAULT_THEME_VARIABLES,
+  deriveCustomCssCodeSwatch,
+  deriveCustomCssSwatch,
+  parseImmersiveCustomCss
+} from './immersive-custom-css-helpers';
+
+describe('immersive-custom-css-helpers', () => {
+  it('round-trips generated theme variables and non-canonical overrides without comment markers', () => {
+    const emerald = CUSTOM_CSS_PRESETS.find((preset) => 'emerald-ink' === preset.id);
+    if (!emerald) throw new Error('emerald-preset-missing');
+
+    const articleOverride = 'h2 {\n  border-bottom: 2px solid #059669;\n}';
+    const codeOverride = 'pre > code.hljs {\n  font-size: 13px;\n}';
+    const built = buildImmersiveCustomCss(
+      emerald.variables,
+      articleOverride,
+      codeOverride
+    );
+
+    // Simulate Sabberworm normalization (strips comments, lowercases & shortens hex).
+    const sabberwormNormalized = built
+      .replace(/#FFFFFF/gi, '#fff')
+      .replace(/#([0-9A-F]{6})/gi, (m) => m.toLowerCase());
+
+    const parsed = parseImmersiveCustomCss(sabberwormNormalized);
+    expect(parsed.hasVariableSystem).toBe(true);
+    expect(parsed.variables).toEqual(emerald.variables);
+    expect(parsed.articleCustomCss).toContain('border-bottom: 2px solid #059669');
+    expect(parsed.codeCustomCss).toContain('font-size: 13px');
+    expect(parsed.articleCustomCss).not.toContain('h1 {');
+    expect(parsed.codeCustomCss).not.toContain('.hljs-keyword');
+  });
+
+  it('preserves extra :root declarations while stripping canonical variable declarations', () => {
+    const built = buildImmersiveCustomCss(
+      DEFAULT_THEME_VARIABLES,
+      ':root {\n  padding: 24px;\n  border-radius: 16px;\n}',
+      ''
+    );
+
+    const parsed = parseImmersiveCustomCss(built);
+    expect(parsed.hasVariableSystem).toBe(true);
+    expect(parsed.articleCustomCss).toContain('padding: 24px;');
+    expect(parsed.articleCustomCss).toContain('border-radius: 16px;');
+    expect(parsed.articleCustomCss).not.toContain('--easymde-primary-color');
+  });
+
+  it('preserves legacy handwritten CSS without inventing a variable layer', () => {
+    const legacyCss = '.note { color: navy; }\n\npre { border-radius: 12px; }';
+    const parsed = parseImmersiveCustomCss(legacyCss);
+
+    expect(parsed.hasVariableSystem).toBe(false);
+    expect(parsed.variables).toEqual(DEFAULT_THEME_VARIABLES);
+    expect(parsed.articleCustomCss).toBe('.note { color: navy; }');
+    expect(parsed.codeCustomCss).toBe('pre { border-radius: 12px; }');
+
+    expect(
+      buildImmersiveCustomCss(
+        parsed.variables,
+        parsed.articleCustomCss,
+        parsed.codeCustomCss,
+        false
+      )
+    ).toBe('.note { color: navy; }\n\npre { border-radius: 12px; }');
+  });
+
+  it('derives article and code swatches dynamically from CSS variables with neutral fallbacks', () => {
+    const warm = CUSTOM_CSS_PRESETS.find((preset) => 'warm-paper' === preset.id);
+    if (!warm) throw new Error('warm-preset-missing');
+    const warmCss = buildImmersiveCustomCss(warm.variables, '', '')
+      .replace(/#B45309/g, '#b45309');
+
+    expect(deriveCustomCssSwatch(warmCss)).toBe('#B45309');
+    expect(deriveCustomCssCodeSwatch(warmCss)).toEqual(['#F5EFE4', '#B45309']);
+
+    expect(deriveCustomCssSwatch(':root { --easymde-primary-color: #abc; }')).toBe(
+      '#AABBCC'
+    );
+    expect(deriveCustomCssSwatch('.note { color: navy; }')).toBe(
+      DEFAULT_CUSTOM_ARTICLE_SWATCH
+    );
+    expect(deriveCustomCssCodeSwatch('.note { color: navy; }')).toEqual(
+      DEFAULT_CUSTOM_CODE_SWATCH
+    );
+  });
+
+  it('appends duplicate suffixes safely within the 30 code-point limit', () => {
+    expect(appendDuplicateSuffix('Ocean Theme', 'Copy')).toBe('Ocean Theme (Copy)');
+    const thirtyEmoji = '🎨'.repeat(30);
+    const duplicated = appendDuplicateSuffix(thirtyEmoji, '副本');
+    expect(Array.from(duplicated).length).toBeLessThanOrEqual(30);
+    expect(duplicated.endsWith(' (副本)')).toBe(true);
+  });
+
+  it('preserves original cascade order across code and article rules', () => {
+    const interleaved = 'pre span { color: red; }\n\ndiv span { color: blue; }';
+    const parsed = parseImmersiveCustomCss(interleaved);
+
+    expect(parsed.hasVariableSystem).toBe(false);
+    expect(parsed.codeCustomCss).toBe('pre span { color: red; }');
+    expect(parsed.articleCustomCss).toBe('div span { color: blue; }');
+    expect(
+      buildImmersiveCustomCss(
+        parsed.variables,
+        parsed.articleCustomCss,
+        parsed.codeCustomCss,
+        false,
+        parsed.preservedOrder
+      )
+    ).toBe('pre span { color: red; }\n\ndiv span { color: blue; }');
+    expect(
+      buildImmersiveCustomCss(
+        parsed.variables,
+        parsed.articleCustomCss,
+        'pre span { color: green; }',
+        false,
+        parsed.preservedOrder
+      )
+    ).toBe('pre span { color: green; }\n\ndiv span { color: blue; }');
+  });
+
+  it('treats partial or non-hex --easymde-* custom properties in :root as handwritten legacy CSS', () => {
+    const partialCss =
+      ':root {\n  --easymde-primary-color: #123456;\n  --easymde-background-color: var(--paper, ivory);\n}\n\np { color: navy; }';
+    const parsed = parseImmersiveCustomCss(partialCss);
+
+    expect(parsed.hasVariableSystem).toBe(false);
+    expect(parsed.articleCustomCss).toContain('--easymde-primary-color: #123456;');
+    expect(parsed.articleCustomCss).toContain(
+      '--easymde-background-color: var(--paper, ivory);'
+    );
+    expect(
+      buildImmersiveCustomCss(
+        parsed.variables,
+        parsed.articleCustomCss,
+        parsed.codeCustomCss,
+        false,
+        parsed.preservedOrder
+      )
+    ).toBe(partialCss);
+  });
+
+  it('preserves relative order of remaining interleaved rules after deleting an earlier rule and keeps unclosed/statement CSS', () => {
+    const interleaved =
+      'pre { color: red; }\n\npre, .note { color: blue; }\n\npre { color: green; }';
+    const parsed = parseImmersiveCustomCss(interleaved);
+
+    expect(parsed.codeCustomCss).toBe(
+      'pre { color: red; }\n\npre { color: green; }'
+    );
+    expect(parsed.articleCustomCss).toBe('pre, .note { color: blue; }');
+
+    // Deleting the first code rule keeps `pre, .note` BEFORE `pre { color: green; }`.
+    expect(
+      buildImmersiveCustomCss(
+        parsed.variables,
+        parsed.articleCustomCss,
+        'pre { color: green; }',
+        false,
+        parsed.preservedOrder
+      )
+    ).toBe('pre, .note { color: blue; }\n\npre { color: green; }');
+
+    // Appending unclosed CSS or top-level statement without {} never drops invalid draft syntax.
+    const withUnclosedAndStatement =
+      buildImmersiveCustomCss(
+        parsed.variables,
+        `${parsed.articleCustomCss}\n\n@import url("bad.css");\n\n.foo { color: red`,
+        parsed.codeCustomCss,
+        false,
+        parsed.preservedOrder
+      );
+    expect(withUnclosedAndStatement).toContain('@import url("bad.css");');
+    expect(withUnclosedAndStatement).toContain('.foo { color: red');
+  });
+
+  it('preserves mixed-case --* custom property names and pre-codeCss placement of code-targeting article overrides', () => {
+    const customVarCss = buildImmersiveCustomCss(
+      DEFAULT_THEME_VARIABLES,
+      ':root {\n  --BrandColor: #123456;\n}\n\nh2 { color: var(--BrandColor); }\n\npre, pre > code.hljs { border-radius: 12px; }',
+      ''
+    );
+    const parsed = parseImmersiveCustomCss(customVarCss);
+
+    expect(parsed.hasVariableSystem).toBe(true);
+    expect(parsed.articleCustomCss).toContain('--BrandColor: #123456;');
+    expect(parsed.articleCustomCss).not.toContain('--brandcolor');
+
+    const rebuilt = buildImmersiveCustomCss(
+      parsed.variables,
+      parsed.articleCustomCss,
+      parsed.codeCustomCss,
+      true,
+      parsed.preservedOrder
+    );
+    expect(rebuilt).toContain('--BrandColor: #123456;');
+    expect(rebuilt.indexOf('pre, pre > code.hljs { border-radius: 12px; }'))
+      .toBeLessThan(rebuilt.indexOf('code:not(.hljs):not([class*="language-"])'));
+  });
+
+  it('preserves case-sensitive --EasyMDE-* names and treats 28-var handwritten CSS without canonical rules as legacy raw CSS', () => {
+    const varOnlyDeclarations = Object.entries(DEFAULT_THEME_VARIABLES)
+      .map(([key, value]) => {
+        const kebab = key.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
+        return `  --easymde-${kebab}: ${value};`;
+      })
+      .join('\n');
+    const handwrittenAllVars =
+      `:root {\n${varOnlyDeclarations}\n  --EasyMDE-text-color: #112233;\n}\n\np { color: var(--EasyMDE-text-color); }`;
+
+    const parsed = parseImmersiveCustomCss(handwrittenAllVars);
+    expect(parsed.hasVariableSystem).toBe(false);
+    expect(parsed.articleCustomCss).toContain('--EasyMDE-text-color: #112233;');
+
+    const rebuilt = buildImmersiveCustomCss(
+      parsed.variables,
+      parsed.articleCustomCss,
+      parsed.codeCustomCss,
+      false,
+      parsed.preservedOrder
+    );
+    expect(rebuilt).toBe(handwrittenAllVars);
+    expect(rebuilt).not.toContain('h2, h3, h4, h5, h6');
+  });
+});

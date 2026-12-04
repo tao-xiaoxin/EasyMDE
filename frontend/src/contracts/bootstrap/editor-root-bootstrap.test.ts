@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { previewEnhancementBootstrapFixture } from '../../test/preview-enhancement-bootstrap-fixture';
 import {
   customCssDialogStrings,
+  customCssManagementStrings,
   customCssVariables
 } from '../../test/fixtures/appearance-bootstrap';
 import { parseEditorRootBootstrap } from './editor-root-bootstrap';
@@ -38,6 +39,7 @@ function validBootstrap() {
         themeApplyFailed: 'Theme could not be applied. The saved theme is still available.',
         customCss: 'Custom CSS',
         customCssTheme: 'Custom CSS theme',
+        ...customCssManagementStrings,
         customCssDialog: customCssDialogStrings,
         namedCustomCss: 'Named CSS',
         saveCss: 'Save CSS'

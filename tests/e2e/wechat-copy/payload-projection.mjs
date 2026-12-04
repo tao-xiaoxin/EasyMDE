@@ -641,6 +641,7 @@ export function assertPayloadMatchesProjection(payload, projection, label) {
 export async function createCustomBoundaryTheme(page, immersiveLabels) {
   const customCss = await page.evaluate(() => ({
     canManage: window.EasyMDEEditorRootBootstrap.appearance.canManageCustomCss,
+    createTheme: window.EasyMDEEditorRootBootstrap.appearance.strings.createCustomTheme,
     dialog: window.EasyMDEEditorRootBootstrap.appearance.strings.customCssDialog,
     theme: window.EasyMDEEditorRootBootstrap.appearance.strings.customCssTheme
   }));
@@ -649,8 +650,8 @@ export async function createCustomBoundaryTheme(page, immersiveLabels) {
   }
 
   const dialog = await openImmersiveAppearanceDialog(page, immersiveLabels);
-  await dialog.getByRole('button', { name: customCss.theme, exact: true }).click();
-  const customDialog = page.getByRole('dialog', { name: customCss.theme, exact: true });
+  await dialog.getByRole('button', { name: customCss.createTheme, exact: true }).click();
+  const customDialog = page.getByRole('dialog', { name: customCss.dialog.createTitle, exact: true });
   await expect(customDialog).toBeVisible();
   const suffix = randomUUID().slice(0, 8);
   await customDialog.getByLabel(customCss.dialog.articleThemeName)

@@ -257,7 +257,15 @@ final class ThemeStateRepository {
 	}
 
 	public function update_custom_css_library( $user_id, array $library ) {
-		update_user_meta( absint( $user_id ), $this->custom_css_user_meta_key, array_values( $library ) );
+		$uid        = absint( $user_id );
+		$next_value = array_values( $library );
+		$existing   = get_user_meta( $uid, $this->custom_css_user_meta_key, true );
+
+		if ( $existing === $next_value ) {
+			return true;
+		}
+
+		return false !== update_user_meta( $uid, $this->custom_css_user_meta_key, $next_value );
 	}
 
 	public function get_custom_css_item( $id ) {

@@ -22,6 +22,7 @@ import type {
 } from '../../contracts/ports/editor-session-port';
 import {
   customCssDialogStrings,
+  customCssManagementStrings,
   customCssVariables
 } from '../../test/fixtures/appearance-bootstrap';
 import type { PreparedToolbarShortcutBinding } from '../../contracts/ports/toolbar-shortcuts-port';
@@ -685,6 +686,7 @@ export function fixture(): EditorRootProps &
           'Theme could not be applied. The saved theme is still available.',
         customCss: 'Custom CSS',
         customCssTheme: 'Custom CSS theme',
+        ...customCssManagementStrings,
         customCssDialog: customCssDialogStrings,
         namedCustomCss: 'Named CSS',
         saveCss: 'Save CSS'
@@ -694,6 +696,10 @@ export function fixture(): EditorRootProps &
       applyState: vi.fn().mockResolvedValue(true),
       cancelPendingApply: vi.fn(),
       closeOtherPopovers: vi.fn(),
+      deleteCustomCss: vi.fn().mockResolvedValue({
+        customCss: [],
+        status: 'deleted'
+      }),
       dispose: vi.fn(),
       previewCustomCss: vi.fn().mockResolvedValue({
         scopedCss: '',

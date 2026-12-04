@@ -115,7 +115,7 @@ function placeTargetSegments(
     const extraSegments = unmatchedNext.slice(paired);
     if (extraSegments.length > 0) {
       const targetSlot = isSentinel
-        ? trailingSlotIndex
+        ? targetEntries[targetEntries.length - 1]?.origIndex ?? trailingSlotIndex
         : targetEntries[anchorOrig]?.origIndex ?? trailingSlotIndex;
       slotOutputs[targetSlot]?.push(...extraSegments);
     }

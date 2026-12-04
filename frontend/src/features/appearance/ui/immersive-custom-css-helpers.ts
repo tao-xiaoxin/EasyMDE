@@ -293,6 +293,8 @@ export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
   const codeBlocks: string[] = [];
   const orderedCustomBlocks: Array<PreservedCustomCssBlock> = [];
   let seenCanonicalCodeRule = false;
+  let consumedRootColor = false;
+  let consumedRootBackground = false;
 
   for (const block of blocks) {
     if (
@@ -300,21 +302,37 @@ export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
       && 'rule' === block.kind
       && ':root' === normalizeSelectorForCompare(block.selector)
     ) {
-      const remainingDecls = parseCssDeclarations(block.body).filter(
-        (decl) =>
-          !(decl.property in VARIABLE_NAME_TO_KEY)
-          && null === matchCanonicalRootBaseProperty(decl, variables)
+      const decls = parseCssDeclarations(block.body);
+      const isCanonicalVarRoot = decls.some(
+        (decl) => decl.property in VARIABLE_NAME_TO_KEY
       );
-      if (remainingDecls.length > 0) {
-        const formatted = formatBlock(':root', remainingDecls);
-        articleBlocks.push(formatted);
-        orderedCustomBlocks.push({
-          section: seenCanonicalCodeRule ? 'after-code' : 'before-code',
-          target: 'article',
-          raw: formatted
+      if (isCanonicalVarRoot) {
+        const remainingDecls = decls.filter((decl) => {
+          if (decl.property in VARIABLE_NAME_TO_KEY) {
+            return false;
+          }
+          const matchedBase = matchCanonicalRootBaseProperty(decl, variables);
+          if ('color' === matchedBase && !consumedRootColor) {
+            consumedRootColor = true;
+            return false;
+          }
+          if ('background' === matchedBase && !consumedRootBackground) {
+            consumedRootBackground = true;
+            return false;
+          }
+          return true;
         });
+        if (remainingDecls.length > 0) {
+          const formatted = formatBlock(':root', remainingDecls);
+          articleBlocks.push(formatted);
+          orderedCustomBlocks.push({
+            section: seenCanonicalCodeRule ? 'after-code' : 'before-code',
+            target: 'article',
+            raw: formatted
+          });
+        }
+        continue;
       }
-      continue;
     }
 
     if (hasVariableSystem && 'rule' === block.kind) {

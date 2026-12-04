@@ -284,7 +284,9 @@ export function CustomCssCodePanel({
             disabled={isSaving}
             role="tab"
             aria-selected={target === cssTarget}
-            aria-controls={`${cssTargetPanelId}-${target}`}
+            aria-controls={
+              target === cssTarget ? `${cssTargetPanelId}-${target}` : undefined
+            }
             tabIndex={target === cssTarget ? 0 : -1}
             onClick={() => onCssTargetChange(target)}
             onKeyDown={(event) =>
@@ -426,7 +428,11 @@ export function CustomCssVariablePanel({
             disabled={isSaving}
             role="tab"
             aria-selected={category === activeCategory}
-            aria-controls={`${categoryPanelId}-${category}`}
+            aria-controls={
+              category === activeCategory
+                ? `${categoryPanelId}-${category}`
+                : undefined
+            }
             tabIndex={category === activeCategory ? 0 : -1}
             onClick={() => onActiveCategoryChange(category)}
             onKeyDown={(event) =>

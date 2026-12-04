@@ -18,6 +18,14 @@ type CssScannerVisitor = Readonly<{
   onChar?: (ch: string, index: number, state: CssScanState) => void;
 }>;
 
+function trimCssWhitespace(value: string): string {
+  return value.replace(/^[ \t\r\n\f]+|[ \t\r\n\f]+$/g, '');
+}
+
+function collapseCssWhitespace(value: string): string {
+  return trimCssWhitespace(value.replace(/[ \t\r\n\f]+/g, ' '));
+}
+
 /** Walk unquoted, uncommented CSS characters while tracking brace, paren, and bracket depth. */
 function scanCss(css: string, visitor: CssScannerVisitor): void {
   let index = 0;
@@ -37,6 +45,11 @@ function scanCss(css: string, visitor: CssScannerVisitor): void {
         quote = null;
       }
       index += 1;
+      continue;
+    }
+
+    if ('\\' === ch) {
+      index += index + 1 < css.length ? 2 : 1;
       continue;
     }
 
@@ -102,7 +115,7 @@ export function splitTopLevelCssSegments(css: string): ReadonlyArray<string> {
   let statementStart = 0;
 
   const pushSegment = (end: number) => {
-    const segment = css.slice(statementStart, end).trim();
+    const segment = trimCssWhitespace(css.slice(statementStart, end));
     if (segment) segments.push(segment);
     statementStart = end;
   };
@@ -119,7 +132,7 @@ export function splitTopLevelCssSegments(css: string): ReadonlyArray<string> {
     }
   });
 
-  const trailing = css.slice(statementStart).trim();
+  const trailing = trimCssWhitespace(css.slice(statementStart));
   if (trailing) {
     segments.push(trailing);
   }
@@ -145,9 +158,9 @@ export function splitTopLevelCssBlocks(css: string): ReadonlyArray<CssTopLevelBl
         && 0 === state.braceDepthAfter
         && -1 !== openBraceIndex
       ) {
-        const header = clean.slice(statementStart, openBraceIndex).trim();
-        const body = clean.slice(openBraceIndex + 1, index).trim();
-        const raw = clean.slice(statementStart, index + 1).trim();
+        const header = trimCssWhitespace(clean.slice(statementStart, openBraceIndex));
+        const body = trimCssWhitespace(clean.slice(openBraceIndex + 1, index));
+        const raw = trimCssWhitespace(clean.slice(statementStart, index + 1));
         if (header) {
           blocks.push(
             header.startsWith('@')
@@ -173,15 +186,15 @@ export function parseCssDeclarations(body: string): ReadonlyArray<CssDeclaration
   let start = 0;
 
   const pushSlice = (end: number) => {
-    const chunk = body.slice(start, end).trim();
+    const chunk = trimCssWhitespace(body.slice(start, end));
     if (!chunk) return;
     const colon = chunk.indexOf(':');
     if (-1 === colon) return;
-    const rawProperty = chunk.slice(0, colon).trim();
+    const rawProperty = trimCssWhitespace(chunk.slice(0, colon));
     const property = rawProperty.startsWith('--')
       ? rawProperty
       : rawProperty.toLowerCase();
-    const value = chunk.slice(colon + 1).trim();
+    const value = trimCssWhitespace(chunk.slice(colon + 1));
     if (property && value) {
       declarations.push({ property, value });
     }
@@ -189,7 +202,12 @@ export function parseCssDeclarations(body: string): ReadonlyArray<CssDeclaration
 
   scanCss(body, {
     onChar: (ch, index, state) => {
-      if (0 === state.parenDepth && ';' === ch) {
+      if (
+        0 === state.parenDepth
+        && 0 === state.braceDepthAfter
+        && 0 === state.bracketDepth
+        && ';' === ch
+      ) {
         pushSlice(index);
         start = index + 1;
       }
@@ -206,32 +224,33 @@ export function splitTopLevelCommas(selectorList: string): ReadonlyArray<string>
   scanCss(selectorList, {
     onChar: (ch, index, state) => {
       if (0 === state.parenDepth && 0 === state.bracketDepth && ',' === ch) {
-        const part = selectorList.slice(start, index).trim();
+        const part = trimCssWhitespace(selectorList.slice(start, index));
         if (part) parts.push(part);
         start = index + 1;
       }
     }
   });
-  const tail = selectorList.slice(start).trim();
+  const tail = trimCssWhitespace(selectorList.slice(start));
   if (tail) parts.push(tail);
   return parts;
 }
 
 export function normalizeCssValueForCompare(value: string): string {
-  return value
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/#([0-9a-f]{3}|[0-9a-f]{6})\b/gi, (match) => {
+  return collapseCssWhitespace(value).replace(
+    /#([0-9a-f]{3}|[0-9a-f]{6})\b/gi,
+    (match) => {
       const normalized = normalizeHexColor(match);
       return normalized ? normalized.toLowerCase() : match.toLowerCase();
-    });
+    }
+  );
 }
 
 export function normalizeSelectorForCompare(selector: string): string {
-  return selector
-    .replace(/\s*,\s*/g, ', ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return trimCssWhitespace(
+    selector
+      .replace(/[ \t\r\n\f]*,[ \t\r\n\f]*/g, ', ')
+      .replace(/[ \t\r\n\f]+/g, ' ')
+  );
 }
 
 export function formatBlock(

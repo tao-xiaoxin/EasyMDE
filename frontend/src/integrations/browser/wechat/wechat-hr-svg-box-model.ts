@@ -398,7 +398,7 @@ export function resolveAxisSingleTileFlexAlign(
 	return null;
 }
 
-function parseNonNegativePercent(normalized: string): number | null {
+export function parseNonNegativePercent(normalized: string): number | null {
 	const match = /^(\d+(?:\.\d+)?|\.\d+)%$/u.exec(normalized);
 	if (!match?.[1]) return null;
 	const pct = Number(match[1]);

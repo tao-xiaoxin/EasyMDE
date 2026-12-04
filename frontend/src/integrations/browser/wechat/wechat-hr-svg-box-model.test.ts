@@ -11,7 +11,7 @@ import {
 	resolveHrBoxGeometry,
 	resolveHrMobileContainingBlockWidth,
 } from "./wechat-hr-svg-box-model";
-import { planWechatHrSvgLayout } from "./wechat-hr-svg-layout";
+import { mobileTileCap, planWechatHrSvgLayout } from "./wechat-hr-svg-layout";
 import {
 	serializeClipboardPayload,
 	serializeClipboardPayloadSynchronously,
@@ -1994,5 +1994,313 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 				el === preview ? absRootExp : el === wrapper ? normalAnc : hrSvgStyle,
 		);
 		expect(absRootSig).not.toBe(hrSingleColSig);
+	});
+
+	it("guards continuous repeat-x against non-flow root/ancestors and rejects multi-tile space/round/repeat whose tile exceeds mobile width (R13)", async () => {
+		// 1. mobileTileCap returns 0 when even a single tile exceeds mobile width.
+		expect(mobileTileCap(110, 106.56)).toBe(0);
+		expect(mobileTileCap(110, 112)).toBe(1);
+		expect(mobileTileCap(18, 86.4)).toBe(4);
+		expect(mobileTileCap(18, 0)).toBe(0);
+
+		const svg110 = {
+			viewBox: [0, 0, 110, 18] as const,
+			intrinsicWidth: 110,
+			intrinsicHeight: 18,
+			preserveAspectRatio: null,
+			rootAttributes: [] as const,
+			children: [] as const,
+		};
+		const wideRedSvg = svgBgUrl(
+			'<svg xmlns="http://www.w3.org/2000/svg" width="110" height="18" viewBox="0 0 110 18"><rect x="100" width="10" height="18" fill="#ff0000"/></svg>',
+		);
+
+		// 2. R13-R1-P1 #1: continuous repeat-x must reject out-of-flow previewRoot
+		// (`position:absolute`) and out-of-flow ancestors (`float:left`, etc.)
+		// across both sync and async serialization, while preserving normal flow.
+		const runContinuousRepeatScenario = async (
+			rootOverrides: Record<string, string>,
+			wrapperOverrides: Record<string, string>,
+		) => {
+			const preview = document.createElement("article");
+			const wrapper = document.createElement("div");
+			const hr = document.createElement("hr");
+			wrapper.appendChild(hr);
+			preview.appendChild(wrapper);
+			document.body.appendChild(preview);
+			Object.defineProperty(preview, "getBoundingClientRect", {
+				value: () => ({ width: 240, height: 100 }),
+			});
+			Object.defineProperty(hr, "getBoundingClientRect", {
+				value: () => ({ width: 240, height: 18 }),
+			});
+
+			const rootDecl = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				"padding-left": "0px",
+				"padding-right": "0px",
+				"border-left-style": "none",
+				"border-right-style": "none",
+				width: "240px",
+				...rootOverrides,
+			});
+			const wrapperDecl = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				"box-sizing": "border-box",
+				width: "100%",
+				"max-width": "none",
+				"padding-left": "0px",
+				"padding-right": "0px",
+				"margin-left": "0px",
+				"margin-right": "0px",
+				"border-left-style": "none",
+				"border-right-style": "none",
+				...wrapperOverrides,
+			});
+			const hrDecl = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				visibility: "visible",
+				opacity: "1",
+				"box-sizing": "border-box",
+				width: "100%",
+				"max-width": "none",
+				height: "18px",
+				"margin-left": "0px",
+				"margin-right": "0px",
+				"background-image": SOLID_RED_SVG,
+				"background-size": "18px 18px",
+				"background-repeat": "repeat-x",
+				"background-position": "center",
+			});
+
+			const resolver = (el: Element, pseudo?: string | null) => {
+				if (pseudo) return declaration({ content: "none" });
+				if ("ARTICLE" === el.tagName) return rootDecl;
+				if ("DIV" === el.tagName) return wrapperDecl;
+				return hrDecl;
+			};
+			const runtime = mockStyleRuntime(resolver);
+			const asyncPayload = await serializeClipboardPayload(
+				preview,
+				runtime,
+				new Map(),
+			);
+			const syncPayload = serializeClipboardPayloadSynchronously(
+				preview,
+				runtime,
+			);
+			expect(syncPayload).not.toBeNull();
+			const asyncHolder = document.createElement("div");
+			asyncHolder.innerHTML = asyncPayload.html;
+			const syncHolder = document.createElement("div");
+			syncHolder.innerHTML = syncPayload?.html ?? "";
+			return {
+				asyncSvgs: asyncHolder.querySelectorAll("svg").length,
+				syncSvgs: syncHolder.querySelectorAll("svg").length,
+				asyncHrs: asyncHolder.querySelectorAll("hr").length,
+				syncHrs: syncHolder.querySelectorAll("hr").length,
+				htmlEqual: asyncPayload.html === syncPayload?.html,
+			};
+		};
+
+		const absRootResult = await runContinuousRepeatScenario(
+			{ position: "absolute" },
+			{},
+		);
+		expect(absRootResult).toEqual({
+			asyncSvgs: 0,
+			syncSvgs: 0,
+			asyncHrs: 1,
+			syncHrs: 1,
+			htmlEqual: true,
+		});
+
+		const floatAncestorResult = await runContinuousRepeatScenario(
+			{},
+			{ float: "left" },
+		);
+		expect(floatAncestorResult).toEqual({
+			asyncSvgs: 0,
+			syncSvgs: 0,
+			asyncHrs: 1,
+			syncHrs: 1,
+			htmlEqual: true,
+		});
+
+		const normalFlowResult = await runContinuousRepeatScenario({}, {});
+		expect(normalFlowResult.asyncSvgs).toBe(14);
+		expect(normalFlowResult.syncSvgs).toBe(14);
+		expect(normalFlowResult.asyncHrs).toBe(0);
+		expect(normalFlowResult.htmlEqual).toBe(true);
+
+		// 3. R13-R1-P1 #2: desktop multi-tile space/round/repeat whose single tile
+		// (110px) exceeds mobile width (width:37% -> 106.56px at 288px) must fail
+		// closed instead of clamping mobileTileCap to 1.
+		for (const repeat of [
+			"space no-repeat",
+			"round no-repeat",
+			"repeat no-repeat",
+		] as const) {
+			const narrowMultiTileDecl = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				"box-sizing": "border-box",
+				width: "100%",
+				"max-width": "none",
+				height: "18px",
+				"background-size": "110px 18px",
+				"background-repeat": repeat,
+				"background-position": "center",
+			});
+			expect(
+				planWechatHrSvgLayout({
+					computed: narrowMultiTileDecl,
+					semanticComputed: narrowMultiTileDecl,
+					svg: svg110,
+					hrRectWidth: 222,
+					hrRectHeight: 18,
+					previewRectWidth: 600,
+					resolveMobileContainingBlockWidth: () => 288 * 0.37,
+				}),
+			).toBeNull();
+		}
+
+		// End-to-end sync/async serialization with 37% wrapper + 110px space tile.
+		{
+			const preview = document.createElement("article");
+			const wrapper = document.createElement("div");
+			const hr = document.createElement("hr");
+			wrapper.appendChild(hr);
+			preview.appendChild(wrapper);
+			document.body.appendChild(preview);
+			Object.defineProperty(preview, "getBoundingClientRect", {
+				value: () => ({ width: 600, height: 100 }),
+			});
+			Object.defineProperty(hr, "getBoundingClientRect", {
+				value: () => ({ width: 222, height: 18 }),
+			});
+			const rootDecl = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				"padding-left": "0px",
+				"padding-right": "0px",
+				"border-left-style": "none",
+				"border-right-style": "none",
+			});
+			const wrapperDecl = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				"box-sizing": "border-box",
+				width: "37%",
+				"max-width": "none",
+				"padding-left": "0px",
+				"padding-right": "0px",
+				"margin-left": "0px",
+				"margin-right": "0px",
+				"border-left-style": "none",
+				"border-right-style": "none",
+			});
+			const hrDecl = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				visibility: "visible",
+				opacity: "1",
+				"box-sizing": "border-box",
+				width: "100%",
+				"max-width": "none",
+				height: "18px",
+				"margin-left": "0px",
+				"margin-right": "0px",
+				"background-image": wideRedSvg,
+				"background-size": "110px 18px",
+				"background-repeat": "space no-repeat",
+				"background-position": "center",
+			});
+			const runtime = mockStyleRuntime((el, pseudo) => {
+				if (pseudo) return declaration({ content: "none" });
+				if ("ARTICLE" === el.tagName) return rootDecl;
+				if ("DIV" === el.tagName) return wrapperDecl;
+				return hrDecl;
+			});
+			const asyncPayload = await serializeClipboardPayload(
+				preview,
+				runtime,
+				new Map(),
+			);
+			const syncPayload = serializeClipboardPayloadSynchronously(
+				preview,
+				runtime,
+			);
+			expect(syncPayload).not.toBeNull();
+			expect(asyncPayload.html).toBe(syncPayload?.html);
+			const holder = document.createElement("div");
+			holder.innerHTML = asyncPayload.html;
+			expect(holder.querySelectorAll("svg")).toHaveLength(0);
+			expect(holder.querySelectorAll("hr")).toHaveLength(1);
+		}
+
+		// 4. When desktop fits 2 space tiles and mobile width (144px) fits 1 full
+		// 110px tile, tileCount caps to 1 and respects positionalJustify.
+		for (const [bgPos, expectedJustify] of [
+			["left center", "flex-start"],
+			["center", "center"],
+			["right center", "flex-end"],
+		] as const) {
+			const singleCapDecl = declaration({
+				display: "block",
+				"box-sizing": "border-box",
+				width: "50%",
+				"max-width": "none",
+				height: "18px",
+				"background-size": "110px 18px",
+				"background-repeat": "space no-repeat",
+				"background-position": bgPos,
+			});
+			expect(
+				planWechatHrSvgLayout({
+					computed: singleCapDecl,
+					semanticComputed: singleCapDecl,
+					svg: svg110,
+					hrRectWidth: 300,
+					hrRectHeight: 18,
+					previewRectWidth: 600,
+				}),
+			).toMatchObject({
+				tileCount: 1,
+				justifyContent: expectedJustify,
+				continuousTile: false,
+			});
+		}
 	});
 });

@@ -7,6 +7,7 @@ import {
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import {
 	hrContainingBlockFreshnessSignature,
+	isProvableNormalFlowHorizontalBlock,
 	resolveHrMobileContainingBlockWidth,
 } from "./wechat-hr-svg-box-model";
 import {
@@ -84,6 +85,8 @@ const HR_FRESHNESS_STYLE_PROPERTIES = [
 	"position",
 	"float",
 	"writing-mode",
+	"column-count",
+	"column-width",
 	"visibility",
 	"content-visibility",
 	"opacity",
@@ -161,7 +164,6 @@ export function captureWechatHrSvgBackground(
 	if ("HR" !== source.tagName || XHTML_NAMESPACE !== source.namespaceURI) {
 		return null;
 	}
-	const display = computed.getPropertyValue("display").trim().toLowerCase();
 	const visibility = computed
 		.getPropertyValue("visibility")
 		.trim()
@@ -170,17 +172,12 @@ export function captureWechatHrSvgBackground(
 		.getPropertyValue("content-visibility")
 		.trim()
 		.toLowerCase();
-	const writingMode = computed
-		.getPropertyValue("writing-mode")
-		.trim()
-		.toLowerCase();
 	const opacity = Number.parseFloat(computed.getPropertyValue("opacity"));
 	if (
-		"none" === display ||
+		!isProvableNormalFlowHorizontalBlock(computed) ||
 		"hidden" === visibility ||
 		"collapse" === visibility ||
 		"hidden" === contentVisibility ||
-		(writingMode && "horizontal-tb" !== writingMode) ||
 		(Number.isFinite(opacity) && opacity <= 0)
 	) {
 		return null;

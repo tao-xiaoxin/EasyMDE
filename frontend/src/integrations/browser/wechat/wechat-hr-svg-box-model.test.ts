@@ -1771,5 +1771,228 @@ describe("wechat HR SVG box model, clipping, and replay invariants", () => {
 
 		expect(rootTokenFresh.hrSig).not.toBe(baseFresh.hrSig);
 		expect(rootTokenFresh.bundle.layout).not.toBe(baseFresh.bundle.layout);
+
+		// 5. R12-R1-P1 #1: Hidden preview where rootExport has 0px padding while
+		// un-contextualized rootSemantic still carries editor.css calc(...) paper
+		// padding must preserve the 288px containing block (not fail closed).
+		const editorCalcRoot = declaration({
+			display: "block",
+			position: "static",
+			float: "none",
+			"writing-mode": "horizontal-tb",
+			"padding-left": "calc(max(clamp(14px, 4.5%, 22px), calc((100% - 680px) / 4)) - 5px)",
+			"padding-right": "calc(max(clamp(14px, 4.5%, 22px), calc((100% - 680px) / 4)) - 5px)",
+			"border-left-style": "none",
+			"border-right-style": "none",
+		});
+		const exportPlainRoot = declaration({
+			display: "block",
+			position: "static",
+			float: "none",
+			"writing-mode": "horizontal-tb",
+			"padding-left": "0px",
+			"padding-right": "0px",
+			"border-left-style": "none",
+			"border-right-style": "none",
+		});
+		expect(
+			resolveHrMobileContainingBlockWidth(
+				hr,
+				preview,
+				(el) =>
+					el === preview ? editorCalcRoot : el === wrapper ? normalAnc : normalHr,
+				makeSemantics(exportPlainRoot, editorCalcRoot, normalAnc),
+			),
+		).toBe(288);
+
+		// 6. R12-R1-P1 #2: Unpadded single-tile `space` inside a narrow `width:20%`
+		// container (288 * 0.2 = 57.6px < 110px tile) and `position:absolute` <hr>
+		// must fail closed rather than shrinking or bypassing containing-block checks.
+		const wide110Decl = declaration({
+			display: "block",
+			position: "static",
+			float: "none",
+			"writing-mode": "horizontal-tb",
+			"column-count": "auto",
+			"column-width": "auto",
+			width: "100%",
+			"max-width": "none",
+			height: "18px",
+			"box-sizing": "border-box",
+			"background-size": "110px 18px",
+			"background-repeat": "space no-repeat",
+			"background-position": "center",
+		});
+		expect(
+			planWechatHrSvgLayout({
+				computed: wide110Decl,
+				semanticComputed: wide110Decl,
+				svg: {
+					viewBox: [0, 0, 110, 18],
+					intrinsicWidth: 110,
+					intrinsicHeight: 18,
+					preserveAspectRatio: "none",
+					rootAttributes: [],
+					children: [],
+				},
+				hrRectWidth: 120,
+				hrRectHeight: 18,
+				previewRectWidth: 600,
+				resolveMobileContainingBlockWidth: () => 57.6,
+			}),
+		).toBeNull();
+		expect(
+			planWechatHrSvgLayout({
+				computed: wide110Decl,
+				semanticComputed: wide110Decl,
+				svg: {
+					viewBox: [0, 0, 110, 18],
+					intrinsicWidth: 110,
+					intrinsicHeight: 18,
+					preserveAspectRatio: "none",
+					rootAttributes: [],
+					children: [],
+				},
+				hrRectWidth: 120,
+				hrRectHeight: 18,
+				previewRectWidth: 600,
+				resolveMobileContainingBlockWidth: () => null,
+			}),
+		).toBeNull();
+
+		// 7. R12-R1-P2 #3: Symmetric checks reject root position:absolute/float:left
+		// and <hr> multi-column (column-count:2 / column-width:120px), and changes
+		// to those properties invalidate freshness signatures.
+		for (const badRootPos of [{ position: "absolute" }, { float: "left" }]) {
+			const badRoot = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"padding-left": "0px",
+				"padding-right": "0px",
+				"border-left-style": "none",
+				"border-right-style": "none",
+				...badRootPos,
+			});
+			expect(
+				resolveHrMobileContainingBlockWidth(
+					hr,
+					preview,
+					(el) =>
+						el === preview ? badRoot : el === wrapper ? normalAnc : normalHr,
+					makeSemantics(badRoot, badRoot, normalAnc),
+				),
+			).toBeNull();
+		}
+
+		for (const hrColOverrides of [
+			{ "column-count": "2" },
+			{ "column-width": "120px" },
+		]) {
+			const multiColHr = declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"column-count": "auto",
+				"column-width": "auto",
+				visibility: "visible",
+				opacity: "1",
+				width: "70%",
+				height: "18px",
+				"box-sizing": "border-box",
+				"background-image": SOLID_RED_SVG,
+				"background-size": "18px 18px",
+				"background-repeat": "space no-repeat",
+				"background-position": "center",
+				...hrColOverrides,
+			});
+			expect(
+				resolveHrMobileContainingBlockWidth(
+					hr,
+					preview,
+					(el) =>
+						el === preview
+							? exportPlainRoot
+							: el === wrapper
+								? normalAnc
+								: multiColHr,
+					makeSemantics(exportPlainRoot, exportPlainRoot, normalAnc),
+				),
+			).toBeNull();
+			expect(
+				captureWechatHrSvgBackground(
+					hr,
+					multiColHr,
+					makeSemantics(exportPlainRoot, exportPlainRoot, normalAnc),
+					preview,
+					(el) =>
+						el === preview
+							? exportPlainRoot
+							: el === wrapper
+								? normalAnc
+								: multiColHr,
+				),
+			).toBeNull();
+		}
+
+		const hrMultiColSig = hrSvgBackgroundFreshnessSignature(
+			hr,
+			declaration({
+				display: "block",
+				position: "static",
+				float: "none",
+				"writing-mode": "horizontal-tb",
+				"column-count": "2",
+				"column-width": "auto",
+				visibility: "visible",
+				opacity: "1",
+				width: "70%",
+				height: "36px",
+				"padding-top": "9px",
+				"padding-bottom": "9px",
+				"box-sizing": "border-box",
+				"background-image": SOLID_RED_SVG,
+				"background-size": "18px 18px",
+				"background-repeat": "no-repeat",
+				"background-position": "center",
+			}),
+			makeSemantics(exportPlainRoot, exportPlainRoot, normalAnc),
+			preview,
+			(el) =>
+				el === preview ? exportPlainRoot : el === wrapper ? normalAnc : hrSvgStyle,
+		);
+		const hrSingleColSig = hrSvgBackgroundFreshnessSignature(
+			hr,
+			hrSvgStyle,
+			makeSemantics(exportPlainRoot, exportPlainRoot, normalAnc),
+			preview,
+			(el) =>
+				el === preview ? exportPlainRoot : el === wrapper ? normalAnc : hrSvgStyle,
+		);
+		expect(hrMultiColSig).not.toBe(hrSingleColSig);
+
+		const absRootExp = declaration({
+			display: "block",
+			position: "absolute",
+			float: "none",
+			"writing-mode": "horizontal-tb",
+			"column-count": "auto",
+			"column-width": "auto",
+			"padding-left": "0px",
+			"padding-right": "0px",
+			"border-left-style": "none",
+			"border-right-style": "none",
+		});
+		const absRootSig = hrSvgBackgroundFreshnessSignature(
+			hr,
+			hrSvgStyle,
+			makeSemantics(absRootExp, absRootExp, normalAnc),
+			preview,
+			(el) =>
+				el === preview ? absRootExp : el === wrapper ? normalAnc : hrSvgStyle,
+		);
+		expect(absRootSig).not.toBe(hrSingleColSig);
 	});
 });

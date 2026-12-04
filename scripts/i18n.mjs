@@ -1072,6 +1072,96 @@ export function findPoPlaceholderMismatches(poEntries, pluralCount = 1) {
 	return mismatches;
 }
 
+export function findPoActiveEntriesAfterObsoleteBlock(content) {
+	const lines = content.split(/\r?\n/);
+	let firstObsoleteLine = null;
+	const violations = [];
+	let currentEntry = null;
+
+	function finishEntry() {
+		if (currentEntry) {
+			violations.push({
+				firstObsoleteLine: currentEntry.firstObsoleteLine,
+				line: currentEntry.line,
+				msgid: currentEntry.msgid,
+			});
+			currentEntry = null;
+		}
+	}
+
+	for (let index = 0; index < lines.length; index += 1) {
+		const line = lines[index];
+		const lineNumber = index + 1;
+
+		if (line.startsWith("#~")) {
+			finishEntry();
+			if (null === firstObsoleteLine) {
+				firstObsoleteLine = lineNumber;
+			}
+			continue;
+		}
+
+		if (null === firstObsoleteLine) {
+			continue;
+		}
+
+		if ("" === line.trim() || line.startsWith("#")) {
+			finishEntry();
+			continue;
+		}
+
+		if (line.startsWith("msgid ")) {
+			finishEntry();
+			currentEntry = {
+				firstObsoleteLine,
+				line: lineNumber,
+				msgid: decodePoQuoted(line.slice(6).trim()),
+				readingMsgid: true,
+			};
+			continue;
+		}
+
+		if (line.startsWith('"') && currentEntry?.readingMsgid) {
+			currentEntry.msgid += decodePoQuoted(line.trim());
+			continue;
+		}
+
+		if (currentEntry) {
+			currentEntry.readingMsgid = false;
+		}
+	}
+
+	finishEntry();
+
+	return violations;
+}
+
+function assertPoCatalogOrdering(root) {
+	const languagesDir = fromRoot(root, "languages");
+	if (!existsSync(languagesDir)) {
+		return;
+	}
+
+	const poFiles = readdirSync(languagesDir)
+		.filter((entry) => entry.endsWith(".po"))
+		.sort();
+
+	for (const file of poFiles) {
+		const relPath = `languages/${file}`;
+		const violations = findPoActiveEntriesAfterObsoleteBlock(
+			readFileSync(fromRoot(root, relPath), "utf8"),
+		);
+		if (violations.length) {
+			throw new Error(
+				[
+					`${relPath} has active msgid entry/entries after the obsolete #~ block starting at line ${violations[0].firstObsoleteLine} (place active entries before obsolete #~ entries):`,
+					...violations.map(({ line, msgid }) => `- line ${line}: ${msgid}`),
+				].join("\n"),
+			);
+		}
+	}
+}
+
 function assertPoCoversPot(root) {
 	const potEntries = parsePoEntries(fromRoot(root, potPath)).filter(
 		(entry) => "" !== entry.msgid,
@@ -1298,6 +1388,7 @@ export function checkI18n(options = {}) {
 		["--check", "--check-header", "-o", "/dev/null", fromRoot(root, zhPoPath)],
 		{ cwd: root },
 	);
+	assertPoCatalogOrdering(root);
 	assertPoCoversPot(root);
 	assertMoCurrent(root);
 	assertJsCatalogCurrent(root);

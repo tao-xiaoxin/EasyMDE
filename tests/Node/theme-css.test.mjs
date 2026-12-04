@@ -316,19 +316,23 @@ function parseCssRules(source) {
   return rules;
 }
 
-function splitCssDeclarations(body) {
+function splitCssDeclarations(body, { includeCustomProperties = false } = {}) {
   const declarations = [];
   let start = 0;
   let quote = null;
   let escaped = false;
   let parentheses = 0;
   let brackets = 0;
+  const propertyPattern = includeCustomProperties
+    ? /^\s*(--[\w-]+|[a-zA-Z_][\w-]*)\s*:/
+    : /^\s*([a-zA-Z_][\w-]*)\s*:/;
 
   function addDeclaration(segment) {
-    const match = segment.match(/^\s*([a-zA-Z_][\w-]*)\s*:/);
+    const match = segment.match(propertyPattern);
     if (!match) return;
+    const rawProperty = match[1];
     declarations.push({
-      property: match[1].toLowerCase(),
+      property: rawProperty.startsWith('--') ? rawProperty : rawProperty.toLowerCase(),
       value: segment.slice(match[0].length).trim()
     });
   }
@@ -423,10 +427,26 @@ function registeredArticleThemes() {
 
   return Array.from(
     registry.matchAll(
-      /=>\s*\$this->theme\(\s*'([^']+)'[\s\S]*?'(assets\/themes\/article\/[^']+\.css)'/g
+      /=>\s*\$this->theme\(\s*'([^']+)'[\s\S]*?'(assets\/themes\/article\/[^']+\.css)'\s*,\s*'([a-z0-9-]+)'(?:\s*,\s*(true|false))?(?:\s*,\s*(?:'#[0-9a-fA-F]{6}'|null))?\s*\)/g
     ),
-    ([, id, assetPath]) => ({ id, assetPath })
+    ([, id, assetPath, defaultCodeTheme, usesThemeFontFamily]) => ({
+      id,
+      assetPath,
+      defaultCodeTheme,
+      usesThemeFontFamily: usesThemeFontFamily !== 'false'
+    })
   );
+}
+
+function registeredOwnedCodeThemes() {
+  const registry = readFileSync(join(repoRoot, 'src/Theme/CodeThemeRegistry.php'), 'utf8');
+
+  return Array.from(
+    registry.matchAll(
+      /=>\s*\$this->theme\(\s*'([^']+)'\s*,\s*__\(\s*'((?:\\.|[^'])*)'\s*,\s*'easymde'\s*\)\s*,\s*'([^']+\.css)'\s*,\s*'([^']+)'\s*\)/g
+    ),
+    ([, id, , assetPath, origin]) => ({ id, assetPath, origin })
+  ).filter(({ origin }) => origin === 'owned');
 }
 
 function selectorPreludeFailures(css, dom) {
@@ -2301,4 +2321,414 @@ test('all theme and plugin stylesheets avoid @import, remote URLs, and broken or
     [],
     `CSS url() targets must be tracked by Git:\n${untrackedViolations.join('\n')}`
   );
+});
+
+const TYPORA_ARTICLE_THEME_ID_SET = new Set(TYPORA_ARTICLE_THEME_IDS);
+const LEGACY_ROOT_FONT_OVERRIDE_THEMES = new Set([
+  'orange-heart',
+  'yamabuki'
+]);
+const LEGACY_INLINE_CODE_WHITE_SPACE_NORMAL_THEMES = new Set([
+  'crimson-focus',
+  'qingbi-liujin',
+  'qinghe-zhusha'
+]);
+const LEGACY_ROOT_WORD_BREAK_ALL_THEMES = new Set([
+  'blue-ying'
+]);
+const REQUIRED_OWNED_CODE_THEME_HLJS_TOKENS = Object.freeze([
+  'hljs-attr',
+  'hljs-attribute',
+  'hljs-built_in',
+  'hljs-comment',
+  'hljs-doctag',
+  'hljs-emphasis',
+  'hljs-keyword',
+  'hljs-link',
+  'hljs-literal',
+  'hljs-name',
+  'hljs-number',
+  'hljs-quote',
+  'hljs-section',
+  'hljs-selector-tag',
+  'hljs-string',
+  'hljs-strong',
+  'hljs-subst',
+  'hljs-symbol',
+  'hljs-title',
+  'hljs-type',
+  'hljs-variable'
+]);
+const REQUIRED_STANDALONE_OWNED_CODE_THEME_HLJS_TOKENS = Object.freeze([
+  'hljs-meta'
+]);
+
+function stripCssImportant(value) {
+  return value.replace(/\s*!important\s*$/i, '').trim();
+}
+
+function articleFontPrecedenceViolations(
+  id,
+  css,
+  { isTyporaTheme = TYPORA_ARTICLE_THEME_ID_SET.has(id), allowLegacyFinalRootOverride = false } = {}
+) {
+  const root = scopedArticleRoot(id);
+  const violations = [];
+  let hasThemeFontVar = false;
+  let usedLegacyOverride = false;
+  const rootFontValues = [];
+
+  for (const rule of parseCssRules(css)) {
+    const normalizedSelectors = rule.selectors.map(normalizeCssSelector);
+    const targetsExactRoot = normalizedSelectors.includes(root);
+    const declarations = splitCssDeclarations(rule.body, { includeCustomProperties: true });
+
+    for (const declaration of declarations) {
+      if (targetsExactRoot && declaration.property === '--easymde-theme-font-family') {
+        hasThemeFontVar = true;
+      }
+      if (declaration.property !== 'font-family') continue;
+
+      const value = stripCssImportant(declaration.value);
+      if (
+        /--easymde-theme-font-family\b/.test(value)
+        && !/^var\(\s*--easymde-content-font-family\s*,/i.test(value)
+      ) {
+        violations.push(
+          `${id}: bare --easymde-theme-font-family without var(--easymde-content-font-family, ...) precedence (${value})`
+        );
+      }
+
+      if (targetsExactRoot) {
+        rootFontValues.push(value);
+      }
+    }
+  }
+
+  if (!isTyporaTheme || hasThemeFontVar) {
+    if (!hasThemeFontVar) {
+      violations.push(`${id}: missing --easymde-theme-font-family custom property on ${root}`);
+    }
+    if (rootFontValues.length === 0) {
+      violations.push(`${id}: missing root font-family declaration on ${root}`);
+    } else {
+      const hasContentFallback = rootFontValues.some((value) => (
+        /^var\(\s*--easymde-content-font-family\s*,[\s\S]*--easymde-theme-font-family\b/i.test(value)
+      ));
+      if (!hasContentFallback) {
+        violations.push(
+          `${id}: root font-family must resolve var(--easymde-content-font-family, var(--easymde-theme-font-family))`
+        );
+      }
+      const effectiveRootFont = rootFontValues.at(-1) ?? '';
+      if (!/^var\(\s*--easymde-content-font-family\s*,/i.test(effectiveRootFont)) {
+        if (allowLegacyFinalRootOverride) {
+          usedLegacyOverride = true;
+        } else {
+          violations.push(
+            `${id}: effective root font-family drops var(--easymde-content-font-family, ...) precedence (${effectiveRootFont})`
+          );
+        }
+      }
+    }
+  }
+
+  return { usedLegacyOverride, violations };
+}
+
+function coveredHljsTokensForCodeTheme(css, themeId) {
+  const themeSelectorPattern = new RegExp(
+    `\\.easymde-code-theme-${escapedRegExp(themeId)}(?=$|[.#:[\\]\\s>+~),])`
+  );
+  const tokens = new Set();
+  let hasBaseHljs = false;
+
+  for (const rule of parseCssRules(css)) {
+    const declarations = splitCssDeclarations(rule.body, { includeCustomProperties: true });
+    if (declarations.length === 0) continue;
+
+    for (const selector of rule.selectors) {
+      const normalized = normalizeCssSelector(selector);
+      if (!themeSelectorPattern.test(normalized)) continue;
+
+      if (/(?:^|[\s>+~(,])\.hljs(?=$|[.#:[\]\s>+~),])/.test(normalized)) {
+        hasBaseHljs = true;
+      }
+      for (const match of normalized.matchAll(/\.(hljs-[a-z0-9_-]+)/g)) {
+        tokens.add(match[1]);
+      }
+    }
+  }
+
+  return { hasBaseHljs, tokens };
+}
+
+function ownedCodeThemeTokenCoverageViolations(theme, css) {
+  const requiredTokens = theme.assetPath === 'assets/themes/code/typora-derived.css'
+    ? REQUIRED_OWNED_CODE_THEME_HLJS_TOKENS
+    : [...REQUIRED_OWNED_CODE_THEME_HLJS_TOKENS, ...REQUIRED_STANDALONE_OWNED_CODE_THEME_HLJS_TOKENS];
+  const { hasBaseHljs, tokens } = coveredHljsTokensForCodeTheme(css, theme.id);
+  const missing = [];
+
+  if (!hasBaseHljs) missing.push('hljs');
+  for (const token of requiredTokens) {
+    if (!tokens.has(token)) missing.push(token);
+  }
+
+  return missing;
+}
+
+function targetsInlineCodeSelector(selector) {
+  const normalized = normalizeCssSelector(selector);
+  if (targetsCodeFrame(normalized)) return false;
+  return /(?:^|[\s>+~(])code(?=$|[.#:[\]\s>+~),])/i.test(normalized);
+}
+
+function articleCodeIsolationViolations(
+  id,
+  css,
+  { allowLegacyInlineWhiteSpaceNormal = false, allowLegacyRootWordBreakAll = false } = {}
+) {
+  const root = scopedArticleRoot(id);
+  const violations = [];
+  let usedLegacyInlineWhiteSpaceNormal = false;
+  let usedLegacyRootWordBreakAll = false;
+
+  for (const rule of parseCssRules(css)) {
+    const normalizedSelectors = rule.selectors.map(normalizeCssSelector);
+    const declarations = splitCssDeclarations(rule.body);
+    if (declarations.length === 0) continue;
+
+    const inlineCodeSelectors = normalizedSelectors.filter(targetsInlineCodeSelector);
+    if (inlineCodeSelectors.length > 0) {
+      const whiteSpaceDecls = declarations.filter(({ property }) => property === 'white-space');
+      const effectiveWhiteSpace = whiteSpaceDecls.length > 0
+        ? stripCssImportant(whiteSpaceDecls.at(-1).value).toLowerCase()
+        : null;
+      if (effectiveWhiteSpace === 'normal') {
+        if (allowLegacyInlineWhiteSpaceNormal) {
+          usedLegacyInlineWhiteSpaceNormal = true;
+        } else {
+          violations.push(
+            `${id}: inline code selector (${inlineCodeSelectors.join(', ')}) must not declare white-space: normal`
+          );
+        }
+      }
+    }
+
+    if (normalizedSelectors.includes(root)) {
+      const wrapDecls = declarations.filter(
+        ({ property }) => property === 'overflow-wrap' || property === 'word-wrap'
+      );
+      const effectiveWrap = wrapDecls.length > 0
+        ? stripCssImportant(wrapDecls.at(-1).value).toLowerCase()
+        : null;
+      if (effectiveWrap === 'anywhere') {
+        violations.push(
+          `${id}: root selector ${root} must not set overflow-wrap/word-wrap: anywhere`
+        );
+      }
+
+      const breakDecls = declarations.filter(({ property }) => property === 'word-break');
+      const effectiveBreak = breakDecls.length > 0
+        ? stripCssImportant(breakDecls.at(-1).value).toLowerCase()
+        : null;
+      if (effectiveBreak === 'break-all') {
+        if (allowLegacyRootWordBreakAll) {
+          usedLegacyRootWordBreakAll = true;
+        } else {
+          violations.push(
+            `${id}: root selector ${root} must not set word-break: break-all`
+          );
+        }
+      }
+    }
+  }
+
+  return {
+    usedLegacyInlineWhiteSpaceNormal,
+    usedLegacyRootWordBreakAll,
+    violations
+  };
+}
+
+test('uses_theme_font_family article themes preserve var(--easymde-content-font-family, ...) precedence', () => {
+  const themes = registeredArticleThemes().filter((theme) => theme.usesThemeFontFamily);
+  assert.ok(themes.length >= 45, 'expected uses_theme_font_family=true article themes from registry');
+
+  const violations = [];
+  const observedLegacyOverrides = new Set();
+
+  for (const theme of themes) {
+    const css = readFileSync(join(repoRoot, theme.assetPath), 'utf8');
+    const result = articleFontPrecedenceViolations(theme.id, css, {
+      allowLegacyFinalRootOverride: LEGACY_ROOT_FONT_OVERRIDE_THEMES.has(theme.id)
+    });
+    if (result.usedLegacyOverride) observedLegacyOverrides.add(theme.id);
+    violations.push(...result.violations);
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Article theme font-family precedence violations:\n${violations.join('\n')}`
+  );
+  assert.deepEqual(
+    [...LEGACY_ROOT_FONT_OVERRIDE_THEMES].filter((id) => !observedLegacyOverrides.has(id)),
+    [],
+    'Stale entries remain in LEGACY_ROOT_FONT_OVERRIDE_THEMES; prune resolved themes.'
+  );
+
+  // Self-test: bare var(--easymde-theme-font-family) and hardcoded root stacks must fail.
+  const bareThemeVarCss = `
+    .easymde-rendered-content.easymde-markdown-theme-sample-theme {
+      --easymde-theme-font-family: Georgia, serif;
+      font-family: var(--easymde-theme-font-family);
+    }
+  `;
+  assert.ok(
+    articleFontPrecedenceViolations('sample-theme', bareThemeVarCss, { isTyporaTheme: false }).violations.length > 0,
+    'bare var(--easymde-theme-font-family) without --easymde-content-font-family must be rejected'
+  );
+
+  const hardcodedRootCss = `
+    .easymde-rendered-content.easymde-markdown-theme-sample-theme {
+      --easymde-theme-font-family: Georgia, serif;
+      font-family: Georgia, serif;
+    }
+  `;
+  assert.ok(
+    articleFontPrecedenceViolations('sample-theme', hardcodedRootCss, { isTyporaTheme: false }).violations.length > 0,
+    'hardcoded root font-family bypassing --easymde-content-font-family must be rejected'
+  );
+
+  const validCss = `
+    .easymde-rendered-content.easymde-markdown-theme-sample-theme {
+      --easymde-theme-font-family: Georgia, serif;
+      font-family: var(--easymde-content-font-family, var(--easymde-theme-font-family));
+    }
+  `;
+  assert.deepEqual(
+    articleFontPrecedenceViolations('sample-theme', validCss, { isTyporaTheme: false }).violations,
+    []
+  );
+});
+
+test('every origin=owned code theme covers the minimum core .hljs-* syntax token set', () => {
+  const ownedThemes = registeredOwnedCodeThemes();
+  assert.ok(ownedThemes.length >= 21, 'expected all registered owned code themes');
+
+  const violations = [];
+  for (const theme of ownedThemes) {
+    const css = readFileSync(join(repoRoot, theme.assetPath), 'utf8');
+    const missing = ownedCodeThemeTokenCoverageViolations(theme, css);
+    if (missing.length > 0) {
+      violations.push(`${theme.id} (${theme.assetPath}) missing: ${missing.join(', ')}`);
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Owned code themes missing required core .hljs-* token selectors:\n${violations.join('\n')}`
+  );
+
+  // Self-test: an incomplete owned code theme omitting meta/symbol/emphasis/strong must fail.
+  const incompleteCss = `
+    .easymde-rendered-content.easymde-code-theme-sample-code .hljs { color: #e2e8f0; background: #0f172a; }
+    .easymde-rendered-content.easymde-code-theme-sample-code .hljs-keyword { color: #93c5fd; }
+  `;
+  const missing = ownedCodeThemeTokenCoverageViolations(
+    { id: 'sample-code', assetPath: 'assets/themes/code/sample-code.css', origin: 'owned' },
+    incompleteCss
+  );
+  assert.ok(missing.includes('hljs-meta'));
+  assert.ok(missing.includes('hljs-symbol'));
+  assert.ok(missing.includes('hljs-emphasis'));
+  assert.ok(missing.includes('hljs-strong'));
+  assert.ok(missing.includes('hljs-name'));
+});
+
+test('article themes protect inline code whitespace and isolate pre/code blocks from aggressive wrapping', () => {
+  const themes = registeredArticleThemes();
+  assert.ok(themes.length >= 46, 'expected all registered article themes');
+
+  const baseCss = readFileSync(join(repoRoot, 'assets/css/frontend/base.css'), 'utf8');
+  const codeFrameCss = readFileSync(join(repoRoot, 'assets/css/frontend/code-frame.css'), 'utf8');
+  const staticViolations = [];
+  const cascadeViolations = [];
+  const observedInlineWhiteSpaceNormal = new Set();
+  const observedRootWordBreakAll = new Set();
+
+  for (const theme of themes) {
+    const css = readFileSync(join(repoRoot, theme.assetPath), 'utf8');
+    const result = articleCodeIsolationViolations(theme.id, css, {
+      allowLegacyInlineWhiteSpaceNormal: LEGACY_INLINE_CODE_WHITE_SPACE_NORMAL_THEMES.has(theme.id),
+      allowLegacyRootWordBreakAll: LEGACY_ROOT_WORD_BREAK_ALL_THEMES.has(theme.id)
+    });
+    if (result.usedLegacyInlineWhiteSpaceNormal) observedInlineWhiteSpaceNormal.add(theme.id);
+    if (result.usedLegacyRootWordBreakAll) observedRootWordBreakAll.add(theme.id);
+    staticViolations.push(...result.violations);
+
+    const dom = new JSDOM(`
+      <style>${baseCss}\n${css}\n${codeFrameCss}</style>
+      <article class="easymde-rendered-content easymde-markdown-theme-${theme.id} easymde-code-mac">
+        <pre><code class="hljs">const sample = "a  b";</code></pre>
+      </article>
+    `);
+    const preStyle = dom.window.getComputedStyle(dom.window.document.querySelector('pre'));
+    const codeStyle = dom.window.getComputedStyle(dom.window.document.querySelector('pre > code'));
+    if (
+      preStyle.overflowWrap !== 'normal'
+      || preStyle.wordBreak !== 'normal'
+      || codeStyle.overflowWrap !== 'normal'
+      || codeStyle.wordBreak !== 'normal'
+      || codeStyle.whiteSpace !== 'pre'
+    ) {
+      cascadeViolations.push({
+        id: theme.id,
+        preOverflowWrap: preStyle.overflowWrap,
+        preWordBreak: preStyle.wordBreak,
+        codeOverflowWrap: codeStyle.overflowWrap,
+        codeWordBreak: codeStyle.wordBreak,
+        codeWhiteSpace: codeStyle.whiteSpace
+      });
+    }
+  }
+
+  assert.deepEqual(
+    staticViolations,
+    [],
+    `Article inline-code / root wrap isolation violations:\n${staticViolations.join('\n')}`
+  );
+  assert.deepEqual(
+    cascadeViolations,
+    [],
+    `Article theme leaked wrapping/whitespace into pre > code: ${JSON.stringify(cascadeViolations)}`
+  );
+  assert.deepEqual(
+    [...LEGACY_INLINE_CODE_WHITE_SPACE_NORMAL_THEMES].filter(
+      (id) => !observedInlineWhiteSpaceNormal.has(id)
+    ),
+    [],
+    'Stale entries remain in LEGACY_INLINE_CODE_WHITE_SPACE_NORMAL_THEMES; prune resolved themes.'
+  );
+  assert.deepEqual(
+    [...LEGACY_ROOT_WORD_BREAK_ALL_THEMES].filter((id) => !observedRootWordBreakAll.has(id)),
+    [],
+    'Stale entries remain in LEGACY_ROOT_WORD_BREAK_ALL_THEMES; prune resolved themes.'
+  );
+
+  // Self-test: inline code white-space: normal and root overflow-wrap: anywhere / word-break: break-all fail.
+  const badFixture = `
+    .easymde-rendered-content.easymde-markdown-theme-sample-theme {
+      overflow-wrap: anywhere;
+      word-break: break-all;
+    }
+    .easymde-rendered-content.easymde-markdown-theme-sample-theme :not(pre) > code {
+      white-space: normal;
+    }
+  `;
+  const selfTest = articleCodeIsolationViolations('sample-theme', badFixture);
+  assert.equal(selfTest.violations.length, 3, selfTest.violations.join('\n'));
 });

@@ -819,6 +819,98 @@ describe('EditorRoot WeChat copy & preview presentation', () => {
     view.unmount();
   });
 
+  it.each(['settled', 'unmounted', 'replaced', 'theme-cancelled', 'interrupted-by-copy', 'second-copy-unmounted'] as const)('coalesces PNG preparation while Copy is pending (%s)', async (finish) => {
+    const props = fixture();
+    const pending = deferred<Awaited<ReturnType<typeof props.wechatClipboard.copy>>>();
+    const widths: number[] = [];
+    const prepare = vi.fn((surface: HTMLElement) => {
+      widths.push(surface.getBoundingClientRect().width);
+      return Promise.resolve();
+    });
+    const wechatClipboard = { ...props.wechatClipboard, prepare };
+    const pngProps = { ...props, wechatClipboard, wechatExport: { ...props.wechatExport, pngConversionEnabled: true } };
+    let copySignal: AbortSignal | undefined;
+    vi.mocked(wechatClipboard.copy).mockImplementationOnce((_surface, options) => {
+      copySignal = options?.signal;
+      return pending.promise;
+    });
+    const view = render(<EditorRoot {...pngProps} />);
+    await waitFor(() => expect(prepare).toHaveBeenCalled());
+    const surface = prepare.mock.calls.at(-1)?.[0];
+    if (!surface) throw new Error('preview unavailable');
+    let width = 400;
+    vi.spyOn(surface, 'getBoundingClientRect').mockImplementation(() => ({ width }) as DOMRect);
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Copy to WeChat' }));
+    });
+    expect(wechatClipboard.copy).toHaveBeenCalledOnce();
+    widths.length = 0;
+    act(() => {
+      props.triggerResize();
+      width = 675;
+      props.triggerPreviewLayout();
+    });
+    expect(widths).toEqual([]);
+    if (finish === 'unmounted') view.unmount();
+    if (finish === 'replaced') {
+      view.rerender(<EditorRoot {...pngProps} wechatClipboard={{ ...wechatClipboard, prepare: vi.fn() }} />);
+    }
+    if (finish === 'theme-cancelled') {
+      fireEvent.click(view.getByRole('button', { name: '编辑器设置' }));
+      fireEvent.click(view.getByRole('combobox', { name: 'Article theme' }));
+      fireEvent.click(view.getByRole('option', { name: 'Newsprint' }));
+      await waitFor(() => expect(copySignal?.aborted).toBe(true));
+      await waitFor(() => expect(widths).toHaveLength(1));
+      widths.length = 0;
+    }
+    await act(async () => pending.resolve({ method: 'clipboard', status: 'copied' }));
+    if (finish === 'interrupted-by-copy' || finish === 'second-copy-unmounted') {
+      const second = deferred<Awaited<ReturnType<typeof props.wechatClipboard.copy>>>();
+      vi.mocked(wechatClipboard.copy).mockReturnValueOnce(second.promise);
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: 'Copy to WeChat' }));
+      });
+      expect(wechatClipboard.copy).toHaveBeenCalledTimes(2);
+      expect(widths).toEqual([]);
+      if (finish === 'second-copy-unmounted') view.unmount();
+      await act(async () => second.resolve({ method: 'clipboard', status: 'copied' }));
+    }
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    expect(widths).toEqual(['settled', 'interrupted-by-copy'].includes(finish) ? [675] : []);
+    expect(props.imageUploadPort?.upload).not.toHaveBeenCalled();
+  });
+
+  it('does not recreate PNG geometry preparation after Copy interrupts an ordinary pre-Copy schedule', async () => {
+    const props = fixture();
+    const pending = deferred<Awaited<ReturnType<typeof props.wechatClipboard.copy>>>();
+    const prepare = vi.fn(() => Promise.resolve());
+    const wechatClipboard = { ...props.wechatClipboard, prepare };
+    const pngProps = {
+      ...props,
+      wechatClipboard,
+      wechatExport: { ...props.wechatExport, pngConversionEnabled: true }
+    };
+    vi.mocked(wechatClipboard.copy).mockReturnValueOnce(pending.promise);
+    const view = render(<EditorRoot {...pngProps} />);
+    await waitFor(() => expect(prepare).toHaveBeenCalled());
+    prepare.mockClear();
+
+    // Schedule an ordinary pre-Copy layout update and immediately start Copy
+    // before the debounce timer fires; Copy itself satisfies the current layout.
+    act(() => {
+      props.triggerPreviewLayout();
+    });
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Copy to WeChat' }));
+    });
+    expect(wechatClipboard.copy).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve({ method: 'clipboard', status: 'copied' }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(props.imageUploadPort?.upload).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   it('cancels queued portable preparation and starts geometry preparation when PNG conversion becomes enabled', async () => {
     const props = fixture();
     const prepare = props.wechatClipboard.prepare;
@@ -938,5 +1030,311 @@ describe('EditorRoot WeChat copy & preview presentation', () => {
 
     view.unmount();
     expect(signals[3]?.aborted).toBe(true);
+  });
+
+  it('clears stale immersive copied state, status notice, and reset timer on article theme change without racing a later Copy', async () => {
+    const props = fixture();
+    const view = render(<EditorRoot {...props} />);
+    fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
+    fireEvent.click(view.getByRole('button', { name: '预览' }));
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+        await Promise.resolve();
+      });
+      expect(view.getByRole('button', { name: '已复制' })).not.toBeNull();
+      expect(
+        view.container.querySelector('.easymde-editor-message-alert')?.textContent
+      ).toContain('Copied');
+      expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(view.getByRole('button', { name: '已复制' })).not.toBeNull();
+
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: '主题' }));
+      });
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: 'Article theme' }));
+      });
+      await act(async () => {
+        fireEvent.click(view.getByRole('option', { name: 'Newsprint' }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(
+        view.container
+          .querySelector('[data-easymde-preview-html-sink="1"]')
+          ?.classList.contains('easymde-markdown-theme-newsprint')
+      ).toBe(true);
+      expect(view.queryByRole('button', { name: '已复制' })).toBeNull();
+      expect(view.getByRole('button', { name: '复制到公众号' })).not.toBeNull();
+      expect(
+        view.container.querySelector('.easymde-editor-message-alert')
+      ).toBeNull();
+      expect(props.onFailure).not.toHaveBeenCalledWith(
+        'wechat-export-cancelled-theme-change',
+        'info'
+      );
+      expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+        await Promise.resolve();
+      });
+      expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(2);
+      expect(view.getByRole('button', { name: '已复制' })).not.toBeNull();
+      expect(
+        view.container.querySelector('.easymde-editor-message-alert')?.textContent
+      ).toContain('Copied');
+
+      // Advance past the first Copy's 1800ms mark; its cancelled timer must not
+      // prematurely clear the second Copy's copied state.
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(view.getByRole('button', { name: '已复制' })).not.toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(800);
+      });
+      expect(view.queryByRole('button', { name: '已复制' })).toBeNull();
+      expect(view.getByRole('button', { name: '复制到公众号' })).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears stale ordinary Copy success and failure notices on article theme change without implicit Copy', async () => {
+    const props = fixture();
+    vi.mocked(props.wechatClipboard.copy)
+      .mockResolvedValueOnce({ method: 'clipboard', status: 'copied' })
+      .mockResolvedValueOnce({ code: 'wechat-copy-failed', status: 'failed' })
+      .mockResolvedValueOnce({ method: 'clipboard', status: 'copied' });
+    const view = render(<EditorRoot {...props} />);
+    const copy = await view.findByRole('button', { name: 'Copy to WeChat' });
+
+    fireEvent.click(copy);
+    await waitFor(() =>
+      expect(view.getByRole('status').textContent).toContain('Copied')
+    );
+
+    fireEvent.click(view.getByRole('button', { name: '编辑器设置' }));
+    fireEvent.click(view.getByRole('combobox', { name: 'Article theme' }));
+    fireEvent.click(view.getByRole('option', { name: 'Newsprint' }));
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector('[data-easymde-preview-html-sink="1"]')
+          ?.classList.contains('easymde-markdown-theme-newsprint')
+      ).toBe(true)
+    );
+    expect(view.queryByRole('status')).toBeNull();
+    expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(1);
+    expect(props.onFailure).not.toHaveBeenCalledWith(
+      'wechat-export-cancelled-theme-change',
+      'info'
+    );
+
+    fireEvent.click(copy);
+    await waitFor(() =>
+      expect(view.getByRole('alert').textContent).toBe('Copy failed')
+    );
+
+    fireEvent.click(view.getByRole('button', { name: '编辑器设置' }));
+    fireEvent.click(view.getByRole('combobox', { name: 'Article theme' }));
+    fireEvent.click(view.getByRole('option', { name: 'Default' }));
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector('[data-easymde-preview-html-sink="1"]')
+          ?.classList.contains('easymde-markdown-theme-default')
+      ).toBe(true)
+    );
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(copy);
+    await waitFor(() =>
+      expect(view.getByRole('status').textContent).toContain('Copied')
+    );
+    expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(3);
+  });
+
+  it('clears stale immersive copied state and status notice on code theme change', async () => {
+    const props = fixture();
+    const view = render(<EditorRoot {...props} />);
+    fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
+
+    fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+    await waitFor(() =>
+      expect(view.getByRole('button', { name: '已复制' })).not.toBeNull()
+    );
+    expect(view.getByRole('status').textContent).toContain('Copied');
+
+    fireEvent.click(view.getByRole('button', { name: '主题' }));
+    fireEvent.click(view.getByRole('button', { name: 'Code theme' }));
+    fireEvent.click(view.getByRole('option', { name: 'GitHub' }));
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector('[data-easymde-preview-html-sink="1"]')
+          ?.classList.contains('easymde-code-theme-github')
+      ).toBe(true)
+    );
+    expect(view.queryByRole('button', { name: '已复制' })).toBeNull();
+    expect(view.getByRole('button', { name: '复制到公众号' })).not.toBeNull();
+    expect(view.queryByRole('status')).toBeNull();
+    expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+    await waitFor(() =>
+      expect(view.getByRole('button', { name: '已复制' })).not.toBeNull()
+    );
+    expect(view.getByRole('status').textContent).toContain('Copied');
+    expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears stale immersive copied state and status notice on Custom CSS switch and active Custom CSS edit', async () => {
+    const props = fixture();
+    const initialCustomCss = [
+      {
+        articleThemeName: 'Custom One',
+        codeThemeName: 'Custom Code',
+        css: '.easymde-preview { color: rgb(10, 20, 30); }',
+        id: 'css-1',
+        scopedCss: '.easymde-preview { color: rgb(10, 20, 30); }'
+      }
+    ];
+    const updatedCustomCss = [
+      {
+        articleThemeName: 'Custom One',
+        codeThemeName: 'Custom Code',
+        css: '.easymde-preview { color: rgb(40, 50, 60); }',
+        id: 'css-1',
+        scopedCss: '.easymde-preview { color: rgb(40, 50, 60); }'
+      }
+    ];
+    vi.mocked(props.appearancePort.saveCustomCss).mockResolvedValue({
+      snapshot: {
+        customCss: updatedCustomCss,
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'css-1',
+          markdownTheme: 'custom'
+        }
+      },
+      status: 'saved'
+    });
+    const view = render(
+      <EditorRoot
+        {...props}
+        appearance={{
+          ...props.appearance,
+          customCss: initialCustomCss
+        }}
+      />
+    );
+    fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
+
+    fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+    await waitFor(() =>
+      expect(view.getByRole('button', { name: '已复制' })).not.toBeNull()
+    );
+    expect(view.getByRole('status').textContent).toContain('Copied');
+
+    fireEvent.click(view.getByRole('button', { name: '主题' }));
+    fireEvent.click(view.getByRole('button', { name: 'Article theme' }));
+    fireEvent.click(view.getByRole('option', { name: 'Custom One' }));
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector('[data-easymde-preview-html-sink="1"]')
+          ?.classList.contains('easymde-markdown-theme-custom')
+      ).toBe(true)
+    );
+    expect(view.queryByRole('button', { name: '已复制' })).toBeNull();
+    expect(view.getByRole('button', { name: '复制到公众号' })).not.toBeNull();
+    expect(view.queryByRole('status')).toBeNull();
+    expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+    await waitFor(() =>
+      expect(view.getByRole('button', { name: '已复制' })).not.toBeNull()
+    );
+    expect(view.getByRole('status').textContent).toContain('Copied');
+
+    fireEvent.click(view.getByRole('button', { name: '主题' }));
+    fireEvent.click(view.getByRole('button', { name: 'Custom CSS theme' }));
+    fireEvent.click(await view.findByRole('button', { name: 'Apply theme' }));
+    await waitFor(() =>
+      expect(props.appearancePort.saveCustomCss).toHaveBeenCalledOnce()
+    );
+    await waitFor(() =>
+      expect(view.queryByRole('button', { name: '已复制' })).toBeNull()
+    );
+    expect(view.getByRole('button', { name: '复制到公众号' })).not.toBeNull();
+    expect(view.getByRole('status').textContent).toBe('CSS saved');
+    expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves immersive in-flight Copy cancellation on article theme change and accepts a subsequent explicit Copy', async () => {
+    const props = fixture();
+    type ClipboardResult = Awaited<
+      ReturnType<typeof props.wechatClipboard.copy>
+    >;
+    const pending = deferred<ClipboardResult>();
+    let copySignal: AbortSignal | undefined;
+    vi.mocked(props.wechatClipboard.copy)
+      .mockImplementationOnce((_preview, options) => {
+        copySignal = options?.signal;
+        return pending.promise;
+      })
+      .mockResolvedValueOnce({ method: 'clipboard', status: 'copied' });
+    const view = render(<EditorRoot {...props} />);
+    fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
+
+    fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+    expect(copySignal?.aborted).toBe(false);
+    expect(
+      view.getByRole('button', { name: '复制到公众号' }).getAttribute('aria-busy')
+    ).toBe('true');
+
+    fireEvent.click(view.getByRole('button', { name: '主题' }));
+    fireEvent.click(view.getByRole('button', { name: 'Article theme' }));
+    fireEvent.click(view.getByRole('option', { name: 'Newsprint' }));
+    await waitFor(() =>
+      expect(
+        view.container
+          .querySelector('[data-easymde-preview-html-sink="1"]')
+          ?.classList.contains('easymde-markdown-theme-newsprint')
+      ).toBe(true)
+    );
+    expect(copySignal?.aborted).toBe(true);
+    expect(props.onFailure).toHaveBeenCalledWith(
+      'wechat-export-cancelled-theme-change',
+      'info'
+    );
+
+    await act(async () => {
+      pending.resolve({ method: 'clipboard', status: 'copied' });
+    });
+    expect(view.queryByRole('button', { name: '已复制' })).toBeNull();
+    expect(view.getByRole('button', { name: '复制到公众号' })).not.toBeNull();
+    expect(view.queryByRole('status')).toBeNull();
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+    await waitFor(() =>
+      expect(view.getByRole('button', { name: '已复制' })).not.toBeNull()
+    );
+    expect(view.getByRole('status').textContent).toContain('Copied');
+    expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(2);
   });
 });

@@ -873,4 +873,119 @@ describe('createBrowserWechatClipboard', () => {
     });
   });
 
+  it('pins Mac code-frame header to direction:ltr under an RTL root without altering frame geometry', async () => {
+    const previousDir = document.documentElement.getAttribute('dir');
+    document.documentElement.setAttribute('dir', 'rtl');
+    const preview = document.createElement('article');
+    preview.setAttribute('dir', 'rtl');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML = '<pre><code>const rtl = true;</code></pre>';
+    const sourceMarkup = preview.innerHTML;
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'const rtl = true;' });
+    const frameComputedStyle = (element: Element, pseudoElement?: string): CSSStyleDeclaration => {
+      if ('PRE' === element.tagName && '::before' === pseudoElement) {
+        return declaration({
+          background: 'rgb(255, 95, 86)',
+          'border-radius': '50%',
+          'box-shadow': 'rgb(255, 189, 46) 20px 0 0, rgb(39, 201, 63) 40px 0 0',
+          content: '""',
+          direction: 'rtl',
+          display: 'inline',
+          height: '12px',
+          left: '14px',
+          'margin-bottom': '0px',
+          'margin-left': '0px',
+          'margin-right': '0px',
+          'margin-top': '0px',
+          position: 'absolute',
+          top: '13px',
+          width: '12px'
+        });
+      }
+      if ('::before' === pseudoElement || '::after' === pseudoElement)
+        return computedStyle(element, pseudoElement);
+      if ('PRE' === element.tagName) {
+        return declaration({
+          direction: 'rtl',
+          display: 'block',
+          'box-sizing': 'border-box',
+          'padding-left': '0px',
+          'padding-top': '34px',
+          'white-space': 'pre'
+        });
+      }
+      if ('CODE' === element.tagName) {
+        return declaration({ direction: 'rtl', display: 'block', 'white-space': 'pre' });
+      }
+      return declaration({ direction: 'rtl', display: 'block' });
+    };
+    class ClipboardItemStub {
+      constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+    }
+    const modernWrites: ClipboardItemStub[] = [];
+    const originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
+    let legacyHtml = '';
+    try {
+      const modern = createBrowserWechatClipboard({
+        blob: Blob,
+        clipboardItem: ClipboardItemStub,
+        document,
+        getComputedStyle: frameComputedStyle,
+        getSelection: window.getSelection.bind(window),
+        pageOffset: () => ({ x: 0, y: 0 }),
+        scrollTo: vi.fn(),
+        write: async (items) => {
+          modernWrites.push(items[0] as ClipboardItemStub);
+        }
+      });
+      await expect(modern.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+      const modernHtmlBlob = modernWrites[0]?.payload['text/html'];
+      const modernTextBlob = modernWrites[0]?.payload['text/plain'];
+      if (!modernHtmlBlob || !modernTextBlob) throw new Error('RTL Mac frame payload missing');
+      const modernHtml = await blobText(modernHtmlBlob);
+      expect(await blobText(modernTextBlob)).toBe('const rtl = true;');
+
+      Object.defineProperty(document, 'execCommand', {
+        configurable: true,
+        value: vi.fn(() => {
+          legacyHtml = document.querySelector('.easymde-copy-sandbox')?.innerHTML ?? '';
+          dispatchSuccessfulLegacyCopy();
+          return true;
+        })
+      });
+      const legacy = createBrowserWechatClipboard({
+        blob: Blob,
+        clipboardItem: null,
+        document,
+        getComputedStyle: frameComputedStyle,
+        getSelection: window.getSelection.bind(window),
+        pageOffset: () => ({ x: 0, y: 0 }),
+        scrollTo: vi.fn(),
+        write: null
+      });
+      await prepareClipboard(legacy, preview);
+      await expect(legacy.copy(preview)).resolves.toEqual({ method: 'legacy', status: 'copied' });
+      expect(legacyHtml).toBe(modernHtml);
+
+      const holder = document.createElement('div');
+      holder.innerHTML = modernHtml;
+      const header = holder.querySelector<HTMLElement>('pre > div[aria-hidden="true"]');
+      const marker = header?.querySelector<HTMLElement>(':scope > span[aria-hidden="true"]');
+      expect(header).not.toBeNull();
+      expect(header?.style.direction).toBe('ltr');
+      expect(header?.getAttribute('style')).toContain('direction:ltr!important');
+      expect(header?.style.height).toBe('34px');
+      expect(header?.style.paddingTop).toBe('13px');
+      expect(header?.style.paddingLeft).toBe('14px');
+      expect(marker?.style.marginLeft).toBe('0px');
+      expect(marker?.textContent).toBe('\u2060');
+      expect(preview.innerHTML).toBe(sourceMarkup);
+    } finally {
+      if (originalExecCommand) Object.defineProperty(document, 'execCommand', originalExecCommand);
+      else delete (document as unknown as { execCommand?: unknown }).execCommand;
+      if (null === previousDir) document.documentElement.removeAttribute('dir');
+      else document.documentElement.setAttribute('dir', previousDir);
+    }
+  });
+
 });

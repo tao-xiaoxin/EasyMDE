@@ -233,6 +233,7 @@ function ordinaryBlockShell(
 }
 
 export function mathCloneRole(source: Element): WechatMathCloneRoleName | null {
+  if (!source.hasAttribute('class')) return null;
   return source.classList.contains('easymde-math-block')
     ? 'block'
     : source.classList.contains('katex-display')
@@ -312,10 +313,12 @@ export function registerMathCloneRole(
 export const MERMAID_SVG_ROOTS = new WeakSet<Element>();
 export const MERMAID_FOREIGN_OBJECTS = new WeakSet<Element>();
 export const THEME_IMAGE_CLONES = new WeakSet<Element>();
+export const THEME_IMAGE_BACKDROP_CARRIERS = new WeakSet<Element>();
 export type WechatThemeImageClone = Readonly<{
   owner: Element;
   layerIndex: number;
   slot: 'leading' | 'trailing';
+  carrier?: Element;
 }>;
 export const THEME_IMAGE_CLONE_OWNERS = new WeakMap<Element, WechatThemeImageClone>();
 export type WechatGeneratedPseudoClone = Readonly<{
@@ -349,10 +352,13 @@ export function taskCheckboxOutputMarkers(owner: Element, pseudo: '::before' | '
 export const FULL_WIDTH_TABLE_CLONES = new WeakSet<Element>();
 export type TableScrollOwnerMetadata = Readonly<{
   borderCollapse: 'separate';
+}> & (Readonly<{
+  overflowX: 'visible';
+  overflowY: 'visible';
+}> | Readonly<{
   overflowX: 'hidden' | 'clip';
   overflowY: 'hidden' | 'clip';
-  radiusEligible: true;
-}>;
+}>);
 export const TABLE_SCROLL_OWNER_METADATA = new WeakMap<Element, TableScrollOwnerMetadata>();
 export const TABLE_HEADER_BACKGROUND_METADATA = new WeakMap<Element, string | null>();
 export const WECHAT_PNG_GENERATED_IMAGES = new WeakSet<Element>();
@@ -381,6 +387,7 @@ export const WECHAT_PNG_VISUAL_CLONES = new WeakMap<
 export const CODE_FRAME_PSEUDO_CLONES = new WeakSet<Element>();
 export const CODE_FRAME_HEADER_CLONES = new WeakSet<Element>();
 export const INLINE_TEXT_MARKER_CLONES = new WeakSet<Element>();
+export const GENERATED_TEXT_LEAF_WRAPPERS = new WeakSet<Element>();
 
 export function markVisualRasterizationClone(
   source: Element,

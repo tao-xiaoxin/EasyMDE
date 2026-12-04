@@ -577,4 +577,244 @@ describe("wechat nested list projection", () => {
 		).toThrow("wechat-nested-list-projection-clone-missing");
 		expect(fixture.cloneRoot.innerHTML).toBe(originalHtml);
 	});
+
+	it("admits static string outer list-style-type and static inline LI::before nested markers while preserving indentation and inline leaves", async () => {
+		const fixture = pairedFixture(
+			'<ul><li><p>Backend</p><ul class="nested"><li>Python</li><li>Node.js</li></ul></li></ul>',
+		);
+		Object.defineProperty(fixture.sourceRoot, "innerText", {
+			configurable: true,
+			value: "Backend\nPython\nNode.js",
+		});
+		const sourceHtml = fixture.sourceRoot.innerHTML;
+		const customMarkerRuntime = (
+			overrides: Readonly<{
+				beforeContent?: string;
+				beforeDisplay?: string;
+				beforePosition?: string;
+				nestedListStyleType?: string;
+				outerListStyleType?: string;
+				nestedAfterContent?: string;
+				nestedUlBeforeContent?: string;
+			}> = {},
+		): BrowserWechatClipboardRuntime => ({
+			blob: Blob,
+			clipboardItem: null,
+			document,
+			getComputedStyle: (element: Element, pseudoElement?: string) => {
+				const isNestedList =
+					element === fixture.sourceNested ||
+					fixture.sourceNested.contains(element);
+				if (pseudoElement) {
+					if (
+						isNestedList &&
+						"LI" === element.tagName &&
+						"::before" === pseudoElement
+					) {
+						return declaration({
+							background: "none",
+							"background-image": "none",
+							color: "rgb(15, 23, 42)",
+							content: overrides.beforeContent ?? '"*"',
+							"counter-increment": "none",
+							"counter-reset": "none",
+							"counter-set": "none",
+							display: overrides.beforeDisplay ?? "inline",
+							float: "none",
+							"margin-right": "6px",
+							mask: "none",
+							"mask-image": "none",
+							opacity: "1",
+							position: overrides.beforePosition ?? "static",
+							transform: "none",
+							visibility: "visible",
+						});
+					}
+					if (
+						isNestedList &&
+						"LI" === element.tagName &&
+						"::after" === pseudoElement &&
+						overrides.nestedAfterContent
+					) {
+						return declaration({
+							content: overrides.nestedAfterContent,
+							display: "inline",
+						});
+					}
+					if (
+						element === fixture.sourceNested &&
+						"::before" === pseudoElement &&
+						overrides.nestedUlBeforeContent
+					) {
+						return declaration({
+							content: overrides.nestedUlBeforeContent,
+							display: "inline",
+						});
+					}
+					return declaration({ content: "none", display: "none" });
+				}
+				if ("UL" === element.tagName && !isNestedList) {
+					return declaration({
+						...LIST_STYLE,
+						"list-style-type": overrides.outerListStyleType ?? '"—  "',
+						"padding-left": "22.5px",
+						position: "static",
+						"white-space": "normal",
+					});
+				}
+				if (element === fixture.sourceOwner) {
+					return declaration({
+						...ITEM_STYLE,
+						"list-style-type": overrides.outerListStyleType ?? '"—  "',
+						"margin-bottom": "3.75px",
+						"margin-top": "3.75px",
+						position: "static",
+						"white-space": "normal",
+					});
+				}
+				if (element === fixture.sourceNested) {
+					return declaration({
+						...LIST_STYLE,
+						"list-style-type": overrides.nestedListStyleType ?? "none",
+						"margin-bottom": "11.25px",
+						"margin-left": "-22.5px",
+						"margin-top": "11.25px",
+						"padding-left": "0px",
+						position: "static",
+						"white-space": "normal",
+					});
+				}
+				if (isNestedList && "LI" === element.tagName) {
+					return declaration({
+						...ITEM_STYLE,
+						background: "none",
+						"background-image": "none",
+						"list-style-type": overrides.nestedListStyleType ?? "none",
+						"margin-bottom": "11.25px",
+						"margin-top": "11.25px",
+						mask: "none",
+						"mask-image": "none",
+						position: "static",
+						"white-space": "normal",
+					});
+				}
+				return declaration({
+					clear: "none",
+					display: "block",
+					float: "none",
+					"margin-bottom": "0px",
+					"margin-top": "0px",
+					position: "static",
+					transform: "none",
+					"white-space": "normal",
+					"writing-mode": "horizontal-tb",
+				});
+			},
+			getSelection: () => window.getSelection(),
+			pageOffset: () => ({ x: 0, y: 0 }),
+			scrollTo: () => undefined,
+			write: null,
+		});
+
+		const runtime = customMarkerRuntime();
+		const captured = captureNestedOrdinaryListProjection(
+			fixture.sourceOwner,
+			runtime,
+		);
+		expect(captured).not.toBeNull();
+
+		const baseSignature = nestedOrdinaryListProjectionSignature(
+			fixture.sourceOwner,
+			runtime,
+		);
+		const changedMarkerSignature = nestedOrdinaryListProjectionSignature(
+			fixture.sourceOwner,
+			customMarkerRuntime({ beforeContent: '"•"' }),
+		);
+		expect(baseSignature).not.toBe("");
+		expect(changedMarkerSignature).not.toBe(baseSignature);
+
+		const asyncOff = await createMarkup(fixture.sourceRoot, runtime, new Map());
+		const asyncOn = await createMarkup(
+			fixture.sourceRoot,
+			runtime,
+			new Map(),
+			null,
+			pngConversionFor(fixture.sourceRoot),
+		);
+		const syncOff = createMarkupSynchronously(fixture.sourceRoot, runtime);
+		if (!syncOff)
+			throw new Error("nested-list-projection-custom-marker-sync-missing");
+
+		for (const clone of [asyncOff, asyncOn, syncOff]) {
+			const outerList = clone.querySelector(":scope > ul");
+			const outerItem = outerList?.querySelector(":scope > li");
+			const projectedList = outerItem?.querySelector(
+				":scope > section[role=list]",
+			);
+			const projectedItems = projectedList
+				? Array.from(
+						projectedList.querySelectorAll(":scope > section[role=listitem]"),
+					)
+				: [];
+			expect(outerList?.querySelectorAll("ul")).toHaveLength(0);
+			expect(projectedList).toBeTruthy();
+			expect(projectedList?.getAttribute("style")).toContain(
+				"margin-left:-22.5px",
+			);
+			expect(projectedItems).toHaveLength(2);
+			projectedItems.forEach((projectedItem, index) => {
+				const spans = Array.from(projectedItem.children);
+				expect(spans).toHaveLength(2);
+				expect(spans[0]?.getAttribute("aria-hidden")).toBe("true");
+				expect(spans[0]?.textContent).toBe("*");
+				expect(spans[1]?.hasAttribute("leaf")).toBe(false);
+				expect(spans[1]?.getAttribute("style")).toContain("display: inline");
+				expect(spans[1]?.textContent).toBe(0 === index ? "Python" : "Node.js");
+			});
+			expect(connectedPlainText(clone, fixture.sourceRoot)).toBe(
+				"Backend\nPython\nNode.js",
+			);
+		}
+		expect(fixture.sourceRoot.innerHTML).toBe(sourceHtml);
+
+		// Negative cases: positioned or block LI::before, duplicate native bullet alongside LI::before,
+		// textual LI::after, textual UL::before, and ordered list-style-type remain excluded.
+		expect(
+			captureNestedOrdinaryListProjection(
+				fixture.sourceOwner,
+				customMarkerRuntime({ beforePosition: "absolute" }),
+			),
+		).toBeNull();
+		expect(
+			captureNestedOrdinaryListProjection(
+				fixture.sourceOwner,
+				customMarkerRuntime({ beforeDisplay: "block" }),
+			),
+		).toBeNull();
+		expect(
+			captureNestedOrdinaryListProjection(
+				fixture.sourceOwner,
+				customMarkerRuntime({ nestedListStyleType: "disc" }),
+			),
+		).toBeNull();
+		expect(
+			captureNestedOrdinaryListProjection(
+				fixture.sourceOwner,
+				customMarkerRuntime({ nestedAfterContent: '"!"' }),
+			),
+		).toBeNull();
+		expect(
+			captureNestedOrdinaryListProjection(
+				fixture.sourceOwner,
+				customMarkerRuntime({ nestedUlBeforeContent: '"*"' }),
+			),
+		).toBeNull();
+		expect(
+			captureNestedOrdinaryListProjection(
+				fixture.sourceOwner,
+				customMarkerRuntime({ outerListStyleType: "decimal" }),
+			),
+		).toBeNull();
+	});
 });

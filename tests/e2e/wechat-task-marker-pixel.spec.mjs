@@ -20,6 +20,7 @@ import { assertTaskMarkerPixelParity } from './wechat-copy/payload-pixel-oracle.
 
 const MARKER_COUNT = 19;
 const VIEWPORT = { height: 900, width: 400 };
+test.use({ viewport: VIEWPORT });
 // A 20x20 marker paints a 2px ring (144 ink pixels) around a 4x4 center glyph
 // (16 ink pixels). The compensator fills the ring interior outside the center
 // window, so the total ink stays inside the measured raster tolerance and only
@@ -88,6 +89,12 @@ function fixtureHtml({
   </style></head><body><div class="markers">${markers}</div></body></html>`;
 }
 
+async function waitForPaintedFrame(page) {
+  await page.evaluate(() => new Promise((resolve) => (
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  )));
+}
+
 async function renderMarkers(page, fixture) {
   await page.setViewportSize(VIEWPORT);
   await page.setContent(fixtureHtml(fixture));
@@ -98,8 +105,10 @@ async function renderMarkers(page, fixture) {
     })
   ));
   expect(regions, 'fixture marker regions').toHaveLength(MARKER_COUNT);
+  await waitForPaintedFrame(page);
   const screenshot = await page.screenshot();
   await page.evaluate(() => document.body.classList.add('background'));
+  await waitForPaintedFrame(page);
   const backgroundScreenshot = await page.screenshot();
   return { backgroundScreenshot, regions, screenshot };
 }

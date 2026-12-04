@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBrowserWechatClipboard } from './create-browser-wechat-clipboard';
+import {
+  isZeroBorderSpacing,
+  tableHeaderBackgroundMetadata,
+  tableHeaderPaintFreshnessSignature,
+  tableScrollOwnerMetadata
+} from './wechat-list-table-layout';
 
 import {
   blobText,
   declaration,
   deferred,
   installClipboardTestEnvironment,
+  mockStyleRuntime,
   prepareClipboard,
   dispatchSuccessfulLegacyCopy
 } from './wechat-clipboard-test-fixtures';
@@ -628,6 +635,367 @@ describe('createBrowserWechatClipboard', () => {
       url: imageUrl
     } as unknown as Response);
     await expect(preparation).rejects.toThrow('wechat-copy-stale');
+  });
+
+  it('accepts Chromium two-token zero border-spacing and collapsed tables in tableHeaderBackgroundMetadata while rejecting non-zero separate spacing', () => {
+    expect(isZeroBorderSpacing('0px')).toBe(true);
+    expect(isZeroBorderSpacing('0px 0px')).toBe(true);
+    expect(isZeroBorderSpacing('0')).toBe(true);
+    expect(isZeroBorderSpacing('0 0')).toBe(true);
+    expect(isZeroBorderSpacing('0px 0')).toBe(true);
+    expect(isZeroBorderSpacing('0 0px')).toBe(true);
+    expect(isZeroBorderSpacing('0.0px 0.0px')).toBe(true);
+    expect(isZeroBorderSpacing('2px')).toBe(false);
+    expect(isZeroBorderSpacing('2px 2px')).toBe(false);
+    expect(isZeroBorderSpacing('0px 2px')).toBe(false);
+    expect(isZeroBorderSpacing('')).toBe(false);
+
+    const buildTable = (): { table: HTMLTableElement; thead: HTMLTableSectionElement } => {
+      const container = document.createElement('div');
+      container.innerHTML =
+        '<table><thead><tr><th>Col A</th><th>Col B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>';
+      const table = container.querySelector('table');
+      const thead = container.querySelector('thead');
+      if (!table || !thead) throw new Error('table fixture missing');
+      return { table, thead };
+    };
+
+    const runCase = (borderCollapse: string, borderSpacing: string): string | null => {
+      const { thead } = buildTable();
+      const runtime = mockStyleRuntime((element, pseudo) => {
+        if (pseudo) return declaration({ content: 'none' });
+        if ('TABLE' === element.tagName) {
+          return declaration({
+            'border-collapse': borderCollapse,
+            'border-spacing': borderSpacing,
+            display: 'table'
+          });
+        }
+        if ('THEAD' === element.tagName) {
+          return declaration({
+            'background-color': 'rgb(255, 243, 228)',
+            'background-image': 'none',
+            display: 'table-header-group'
+          });
+        }
+        if ('TR' === element.tagName) {
+          return declaration({
+            'background-color': 'rgba(0, 0, 0, 0)',
+            'background-image': 'none',
+            display: 'table-row'
+          });
+        }
+        if ('TH' === element.tagName) {
+          return declaration({
+            'background-color': 'rgba(0, 0, 0, 0)',
+            'background-image': 'none',
+            display: 'table-cell'
+          });
+        }
+        return declaration({ display: 'table-cell' });
+      });
+      return tableHeaderBackgroundMetadata(thead, runtime);
+    };
+
+    expect(runCase('separate', '0px 0px')).toBe('rgb(255, 243, 228)');
+    expect(runCase('separate', '0')).toBe('rgb(255, 243, 228)');
+    expect(runCase('separate', '0px 0')).toBe('rgb(255, 243, 228)');
+    expect(runCase('collapse', '2px 2px')).toBe('rgb(255, 243, 228)');
+    expect(runCase('collapse', '0px 0px')).toBe('rgb(255, 243, 228)');
+    expect(runCase('separate', '2px 2px')).toBeNull();
+    expect(runCase('separate', '2px')).toBeNull();
+    expect(runCase('separate', '0px 2px')).toBeNull();
+
+    const { table } = buildTable();
+    const collapseSig = tableHeaderPaintFreshnessSignature(
+      table,
+      mockStyleRuntime(() =>
+        declaration({
+          'border-collapse': 'collapse',
+          'border-spacing': '2px 2px',
+          display: 'table'
+        })
+      )
+    );
+    const separateSig = tableHeaderPaintFreshnessSignature(
+      table,
+      mockStyleRuntime(() =>
+        declaration({
+          'border-collapse': 'separate',
+          'border-spacing': '2px 2px',
+          display: 'table'
+        })
+      )
+    );
+    expect(collapseSig).not.toBe(separateSig);
+  });
+
+  it('projects THEAD background onto transparent TH cells for Chromium collapsed tables end-to-end and invalidates when border-collapse changes', async () => {
+    const writes: unknown[] = [];
+    class ClipboardItemStub { constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {  }  }
+    let borderCollapse = 'collapse';
+    const preview = document.createElement('article');
+    preview.setAttribute('data-easymde-preview-html-sink', '1');
+    preview.innerHTML =
+      '<table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody><tr><td>A</td><td>1</td></tr></tbody></table>';
+    Object.defineProperty(preview, 'innerText', { configurable: true, value: 'Name\tValue\nA\t1' });
+    const styleFor = (element: Element, pseudoElement?: string): CSSStyleDeclaration => {
+      if (pseudoElement) return declaration({ content: 'none' });
+      if ('TABLE' === element.tagName) {
+        return declaration({
+          'background-color': 'rgba(0, 0, 0, 0)',
+          'background-image': 'none',
+          'border-collapse': borderCollapse,
+          'border-spacing': '2px 2px',
+          display: 'table',
+          width: '100%'
+        });
+      }
+      if ('THEAD' === element.tagName) {
+        return declaration({
+          background: 'rgb(255, 243, 228) none repeat scroll 0% 0% / auto padding-box border-box',
+          'background-color': 'rgb(255, 243, 228)',
+          'background-image': 'none',
+          display: 'table-header-group'
+        });
+      }
+      if ('TR' === element.tagName) {
+        return declaration({
+          background: 'rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box',
+          'background-color': 'rgba(0, 0, 0, 0)',
+          'background-image': 'none',
+          display: 'table-row'
+        });
+      }
+      if ('TH' === element.tagName) {
+        return declaration({
+          background: 'rgba(0, 0, 0, 0) none repeat scroll 0% 0% / auto padding-box border-box',
+          'background-color': 'rgba(0, 0, 0, 0)',
+          'background-image': 'none',
+          'border-top-width': '1px',
+          'border-top-style': 'solid',
+          'border-top-color': 'rgb(243, 214, 179)',
+          display: 'table-cell',
+          'font-weight': '700',
+          'padding-top': '6px',
+          'padding-right': '13px',
+          'padding-bottom': '6px',
+          'padding-left': '13px'
+        });
+      }
+      if ('TD' === element.tagName) return declaration({ display: 'table-cell' });
+      return declaration({ display: 'block' });
+    };
+    const clipboard = createBrowserWechatClipboard({
+      blob: Blob,
+      clipboardItem: ClipboardItemStub,
+      document,
+      getComputedStyle: styleFor,
+      getSelection: window.getSelection.bind(window),
+      pageOffset: () => ({ x: 0, y: 0 }),
+      scrollTo: vi.fn(),
+      write: async (items) => {
+        writes.push(items);
+      }
+    });
+
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const firstItem = (writes[0] as ClipboardItemStub[])[0];
+    const firstHtmlBlob = firstItem?.payload['text/html'];
+    if (!firstHtmlBlob) throw new Error('collapsed table payload missing');
+    const firstHolder = document.createElement('div');
+    firstHolder.innerHTML = await blobText(firstHtmlBlob);
+    const firstHeaders = [...firstHolder.querySelectorAll('table th')];
+    expect(firstHeaders).toHaveLength(2);
+    firstHeaders.forEach((cell) => {
+      expect((cell.getAttribute('style') ?? '').replaceAll(/\s+/gu, '')).toContain(
+        'background-color:rgb(255,243,228)'
+      );
+    });
+
+    // Switching border-collapse to separate while border-spacing remains non-zero
+    // must invalidate the warm cache and stop projecting THEAD paint onto TH cells.
+    borderCollapse = 'separate';
+    await expect(clipboard.copy(preview)).resolves.toEqual({ method: 'clipboard', status: 'copied' });
+    const secondItem = (writes[1] as ClipboardItemStub[])[0];
+    const secondHtmlBlob = secondItem?.payload['text/html'];
+    if (!secondHtmlBlob) throw new Error('separate table payload missing');
+    const secondHolder = document.createElement('div');
+    secondHolder.innerHTML = await blobText(secondHtmlBlob);
+    const secondHeaders = [...secondHolder.querySelectorAll('table th')];
+    expect(secondHeaders).toHaveLength(2);
+    secondHeaders.forEach((cell) => {
+      expect((cell.getAttribute('style') ?? '').replaceAll(/\s+/gu, '')).not.toContain(
+        'background-color:rgb(255,243,228)'
+      );
+    });
+  });
+
+  it('classifies painted rounded table corners accurately across CSS Color 4, hex, named colors, and border-image-source normalization', () => {
+    const table = document.createElement('table');
+    const baseStyle = (overrides: Record<string, string>) =>
+      declaration({
+        display: 'table',
+        'border-collapse': 'separate',
+        'border-spacing': '0px 0px',
+        'table-layout': 'auto',
+        'overflow-x': 'visible',
+        'overflow-y': 'visible',
+        'border-image-source': 'none',
+        'border-top-left-radius': '8px',
+        'border-top-width': '1px',
+        'border-top-style': 'solid',
+        'border-top-color': 'rgb(0, 0, 0)',
+        ...overrides
+      });
+
+    // Transparent CSS Color 4 / hex / named border colors must NOT count as painted corners.
+    for (const transparentColor of [
+      'rgb(0, 0, 0, 0)',
+      'hsl(0, 0%, 0%, 0)',
+      'rgb(0% 0% 0% / 0)',
+      'oklch(0.5 0.1 120 / 0)',
+      '#0000',
+      '#11223300',
+      'transparent'
+    ]) {
+      expect(
+        tableScrollOwnerMetadata(table, baseStyle({ 'border-top-color': transparentColor })),
+        `transparent ${transparentColor}`
+      ).toBeNull();
+    }
+
+    // Visible hex, named, and CSS Color 4 border colors DO count as painted corners.
+    for (const visibleColor of ['#333', '#112233', '#11223380', 'red', 'rebeccapurple', 'rgb(0, 0, 0, 0.5)']) {
+      expect(
+        tableScrollOwnerMetadata(table, baseStyle({ 'border-top-color': visibleColor })),
+        `visible ${visibleColor}`
+      ).toEqual({ borderCollapse: 'separate', overflowX: 'visible', overflowY: 'visible' });
+    }
+
+    // Empty and whitespace/uppercase `none` border-image-source and normalized border-style work cleanly.
+    expect(
+      tableScrollOwnerMetadata(
+        table,
+        baseStyle({ 'border-image-source': '', 'border-top-style': ' SOLID ' })
+      )
+    ).toEqual({ borderCollapse: 'separate', overflowX: 'visible', overflowY: 'visible' });
+    expect(
+      tableScrollOwnerMetadata(
+        table,
+        baseStyle({ 'border-image-source': ' NONE ', 'border-top-style': ' NONE ' })
+      )
+    ).toBeNull();
+    expect(
+      tableScrollOwnerMetadata(
+        table,
+        baseStyle({ 'border-image-source': 'url("border.png")' })
+      )
+    ).toBeNull();
+  });
+
+  it('accepts positive calc() table corner radii while rejecting non-positive or invalid calc() radii', () => {
+    const table = document.createElement('table');
+    table.getBoundingClientRect = () =>
+      ({ width: 320, height: 100, top: 0, left: 0, right: 320, bottom: 100, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const baseStyle = (radius: string) =>
+      declaration({
+        display: 'table',
+        'border-collapse': 'separate',
+        'border-spacing': '0px 0px',
+        'table-layout': 'auto',
+        'overflow-x': 'visible',
+        'overflow-y': 'visible',
+        'border-image-source': 'none',
+        'border-top-left-radius': radius,
+        'border-top-width': '1px',
+        'border-top-style': 'solid',
+        'border-top-color': 'rgb(0, 0, 0)'
+      });
+    const expectedSeparate = { borderCollapse: 'separate', overflowX: 'visible', overflowY: 'visible' };
+
+    // Positive mixed calc() radii retain separate-border scroll-owner metadata.
+    for (const positiveRadius of [
+      'calc(10% + 2px)',
+      'calc(10% + 2px) calc(5% + 4px)',
+      'calc(10% + 2px) 6px',
+      'calc(10% - 2px)',
+      'calc(10% - 20px) 6px',
+      'calc((10% + 4px) / 2)',
+      'calc(2 * (5% + 1px))'
+    ]) {
+      expect(tableScrollOwnerMetadata(table, baseStyle(positiveRadius)), `positive ${positiveRadius}`).toEqual(
+        expectedSeparate
+      );
+    }
+
+    // Also works when box geometry is unavailable (0x0) for strictly positive calc() expressions.
+    const detachedTable = document.createElement('table');
+    expect(tableScrollOwnerMetadata(detachedTable, baseStyle('calc(10% + 2px)'))).toEqual(expectedSeparate);
+
+    // Non-positive, zero-axis, or invalid calc() expressions are rejected.
+    for (const rejectedRadius of [
+      'calc(0% + 0px)',
+      'calc(0px)',
+      'calc(0% - 2px)',
+      'calc(10% - 20px)',
+      'calc(10% + 2px) 0px',
+      'calc(10% + 2px) calc(0% + 0px)',
+      'calc(10% + 2em)',
+      'calc(10% / 0)',
+      'calc(10% + 2)',
+      'calc(10%-2px)',
+      'calc()'
+    ]) {
+      expect(tableScrollOwnerMetadata(table, baseStyle(rejectedRadius)), `rejected ${rejectedRadius}`).toBeNull();
+    }
+  });
+
+  it('uses the same safe calc() radius parser for overflow:hidden/clip tables via border-radius and corner longhands', () => {
+    const table = document.createElement('table');
+    table.getBoundingClientRect = () =>
+      ({ width: 320, height: 100, top: 0, left: 0, right: 320, bottom: 100, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const clippedStyle = (overrides: Record<string, string>) =>
+      declaration({
+        display: 'table',
+        'border-collapse': 'separate',
+        'border-spacing': '0px 0px',
+        'table-layout': 'auto',
+        'overflow-x': 'hidden',
+        'overflow-y': 'hidden',
+        ...overrides
+      });
+    const expectedHidden = { borderCollapse: 'separate', overflowX: 'hidden', overflowY: 'hidden' };
+
+    for (const positive of ['calc(10% + 2px)', 'calc(10px)', 'calc((10% + 4px) / 2)', 'calc(10% - 2px)']) {
+      expect(
+        tableScrollOwnerMetadata(table, clippedStyle({ 'border-radius': positive })),
+        `shorthand positive ${positive}`
+      ).toEqual(expectedHidden);
+      expect(
+        tableScrollOwnerMetadata(table, clippedStyle({ 'border-top-left-radius': positive })),
+        `corner positive ${positive}`
+      ).toEqual(expectedHidden);
+    }
+
+    for (const rejected of [
+      'calc(0% - 2px)',
+      'calc(0px)',
+      'calc(10% - 20px)',
+      'calc(10% + 2px) / 0px',
+      'calc(10% + 2em)'
+    ]) {
+      expect(
+        tableScrollOwnerMetadata(table, clippedStyle({ 'border-radius': rejected })),
+        `shorthand rejected ${rejected}`
+      ).toBeNull();
+    }
+    expect(
+      tableScrollOwnerMetadata(table, clippedStyle({ 'border-top-left-radius': 'calc(0% - 2px)' }))
+    ).toBeNull();
+    expect(
+      tableScrollOwnerMetadata(table, clippedStyle({ 'border-top-left-radius': 'calc(10% + 2px) 0px' }))
+    ).toBeNull();
   });
 
 });

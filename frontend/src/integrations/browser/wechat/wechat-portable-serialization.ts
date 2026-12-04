@@ -11,6 +11,7 @@ import { createWechatMarkupPreparationTimings } from "./wechat-copy-timing";
 import type { WechatDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import { createDimensionSemanticsContext } from "./wechat-dimension-semantics";
 import { preparedDimensionGeometrySignature } from "./wechat-fidelity-signature";
+import type { WechatHrSvgBackgroundCapture } from "./wechat-hr-svg-background";
 import type {
 	WechatInlinePseudoPaintRawCapture,
 	WechatInlinePseudoPaintReadiness,
@@ -102,6 +103,25 @@ export {
 	normalizedPlainText,
 } from "./wechat-portable-serialization-plaintext";
 
+function pendingInlinePseudoPaintLinkClones(
+	captures: readonly WechatInlinePseudoPaintRawCapture[],
+	omittedSources: ReadonlySet<Element>,
+	cloneIdentity: ReadonlyMap<Element, Element>,
+): ReadonlySet<Element> {
+	const linkClones = new Set<Element>();
+	if (!captures.length) return linkClones;
+	for (const raw of captures) {
+		if ("mask" !== raw.family) continue;
+		const omitted = [...omittedSources].some(
+			(entry) => entry === raw.source || entry.contains(raw.source),
+		);
+		if (omitted) continue;
+		const linkClone = cloneIdentity.get(raw.source);
+		if (linkClone) linkClones.add(linkClone);
+	}
+	return linkClones;
+}
+
 export async function createMarkup(
 	preview: HTMLElement,
 	runtime: BrowserWechatClipboardRuntime,
@@ -154,6 +174,7 @@ export async function createMarkup(
 	const cloneIdentity = new Map<Element, Element>();
 	const inlinePseudoPaintCaptures: WechatInlinePseudoPaintRawCapture[] = [];
 	const nestedListProjectionCaptures: WechatNestedListProjectionCapture[] = [];
+	const hrSvgBackgroundCaptures: WechatHrSvgBackgroundCapture[] = [];
 	const omittedInlinePseudoPaintSources = new Set<Element>();
 	let mathVectorPlan: WechatMathVectorBoundPlan | null = null;
 	const svgIntegration = createWechatSvgPortableIntegration(
@@ -190,26 +211,26 @@ export async function createMarkup(
 		Boolean(conversion),
 	);
 	try {
-		await inlineStyles(
-			preview,
-			clone,
-			runtime.getComputedStyle,
-			true,
-			runtime,
+		await inlineStyles({
 			cache,
-			preview,
-			sourceRoot,
-			dimensionSemantics,
-			yieldToBrowser,
-			conversion,
-			signal,
-			taskGeometry,
-			headingFlowCollector,
+			clone,
 			cloneIdentity,
-			quoteFlowCollector,
+			conversion,
+			dimensionSemantics,
+			headingFlowCollector,
+			hrSvgBackgroundCaptures,
 			inlinePseudoPaintCaptures,
 			nestedListProjectionCaptures,
-		);
+			previewRoot: preview,
+			quoteFlowCollector,
+			root: true,
+			runtime,
+			signal,
+			source: preview,
+			sourceRoot,
+			taskGeometry,
+			yieldToBrowser,
+		});
 		markupTimings.inlineStyles.finish("success");
 		throwIfBackgroundPreparationAborted(signal);
 		const tableNativeGridPlans = planWechatTableNativeGridForSerialization(
@@ -272,6 +293,11 @@ export async function createMarkup(
 			taskGeometryLease,
 		);
 		throwIfBackgroundPreparationAborted(signal);
+		const inlinePseudoPaintLinkClones = pendingInlinePseudoPaintLinkClones(
+			inlinePseudoPaintCaptures,
+			omittedInlinePseudoPaintSources,
+			cloneIdentity,
+		);
 		const finalized = runWechatSyncTiming(
 			clone.ownerDocument.defaultView?.performance,
 			WECHAT_COPY_TIMING_NAMES.finalizeMarkup,
@@ -283,6 +309,8 @@ export async function createMarkup(
 					tableNativeGridPlans,
 					nestedListProjectionCaptures,
 					cloneIdentity,
+					hrSvgBackgroundCaptures,
+					inlinePseudoPaintLinkClones,
 				),
 		);
 		materializeHeadingAfterEmptyPseudoFlows(
@@ -374,6 +402,7 @@ export function createMarkupSynchronously(
 	const cloneIdentity = new Map<Element, Element>();
 	const inlinePseudoPaintCaptures: WechatInlinePseudoPaintRawCapture[] = [];
 	const nestedListProjectionCaptures: WechatNestedListProjectionCapture[] = [];
+	const hrSvgBackgroundCaptures: WechatHrSvgBackgroundCapture[] = [];
 	const omittedInlinePseudoPaintSources = new Set<Element>();
 	let mathVectorPlan: WechatMathVectorBoundPlan | null = null;
 	const svgIntegration = createWechatSvgPortableIntegration(
@@ -407,22 +436,22 @@ export function createMarkupSynchronously(
 	const quoteFlowCollector: QuotePseudoFlowCollector = { expectations: [] };
 	try {
 		if (
-			!inlineStylesSynchronously(
-				preview,
+			!inlineStylesSynchronously({
 				clone,
-				runtime.getComputedStyle,
-				true,
-				runtime,
-				preview,
-				sourceRoot,
-				dimensionSemantics,
-				taskGeometry,
-				headingFlowCollector,
 				cloneIdentity,
-				quoteFlowCollector,
+				dimensionSemantics,
+				headingFlowCollector,
+				hrSvgBackgroundCaptures,
 				inlinePseudoPaintCaptures,
 				nestedListProjectionCaptures,
-			)
+				previewRoot: preview,
+				quoteFlowCollector,
+				root: true,
+				runtime,
+				source: preview,
+				sourceRoot,
+				taskGeometry,
+			})
 		)
 			return null;
 		const tableNativeGridPlans = planWechatTableNativeGridForSerialization(
@@ -468,6 +497,11 @@ export function createMarkupSynchronously(
 			runtime,
 			taskGeometryLease,
 		);
+		const inlinePseudoPaintLinkClones = pendingInlinePseudoPaintLinkClones(
+			inlinePseudoPaintCaptures,
+			omittedInlinePseudoPaintSources,
+			cloneIdentity,
+		);
 		const finalized = runWechatSyncTiming(
 			clone.ownerDocument.defaultView?.performance,
 			WECHAT_COPY_TIMING_NAMES.finalizeMarkup,
@@ -479,6 +513,8 @@ export function createMarkupSynchronously(
 					tableNativeGridPlans,
 					nestedListProjectionCaptures,
 					cloneIdentity,
+					hrSvgBackgroundCaptures,
+					inlinePseudoPaintLinkClones,
 				),
 		);
 		materializeHeadingAfterEmptyPseudoFlows(

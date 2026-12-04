@@ -329,6 +329,89 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
         if (!Number.isFinite(value)) throw new Error(`wechat-preview-projection-${name}-invalid`);
         return value;
       };
+      const isPortablePercentageToken = (value) => /^(?:0|(?:\d+(?:\.\d*)?|\.\d+))%$/u.test(value.trim());
+      const parseComputedPx = (value) => {
+        const match = /^([+-]?(?:\d+\.?\d*|\.\d+))px$/iu.exec(String(value ?? '').trim());
+        if (!match) return null;
+        const parsed = Number.parseFloat(match[1]);
+        return Number.isFinite(parsed) ? parsed : null;
+      };
+      const isZeroCssLength = (value) => /^-?0(?:\.0+)?(?:px|%)$/iu.test(String(value ?? '').trim());
+      const readHorizontalPaddingUnit = (property, tokenProperty, computedAtWidth) => {
+        const inlineValue = projectedRoot.style.getPropertyValue(property).trim();
+        if (inlineValue) {
+          if (isPortablePercentageToken(inlineValue)) return '%';
+          if (/^-?(?:\d+(?:\.\d*)?|\.\d+)px$/iu.test(inlineValue) || /^-?0(?:\.0+)?$/u.test(inlineValue)) {
+            return 'px';
+          }
+        }
+        const tokenValue = computed.getPropertyValue(tokenProperty).trim();
+        if (!isPortablePercentageToken(tokenValue)) {
+          return 'px';
+        }
+        const pct = Number.parseFloat(tokenValue);
+        if (!Number.isFinite(pct) || pct < 0) return 'px';
+        const baselinePx = parseComputedPx(computedAtWidth);
+        if (0 === pct) {
+          if (null === baselinePx) {
+            return isZeroCssLength(computedAtWidth) ? 'zero' : 'px';
+          }
+          if (Math.abs(baselinePx) > 1) return 'px';
+          if (
+            !Number.isFinite(width) ||
+            width <= 10 ||
+            'function' !== typeof projectedRoot.style.setProperty
+          ) {
+            return 'zero';
+          }
+          const previousToken = projectedRoot.style.getPropertyValue(tokenProperty);
+          const previousPriority =
+            'function' === typeof projectedRoot.style.getPropertyPriority
+              ? projectedRoot.style.getPropertyPriority(tokenProperty)
+              : '';
+          try {
+            projectedRoot.style.setProperty(tokenProperty, '10%', 'important');
+            const updatedComputed = getComputedStyle(projectedRoot);
+            if ('10%' !== updatedComputed.getPropertyValue(tokenProperty).trim()) {
+              return 'zero';
+            }
+            const probedPx = parseComputedPx(updatedComputed.getPropertyValue(property));
+            if (null === probedPx) return 'zero';
+            return Math.abs(probedPx - 0.1 * width) <= 1 ? '%' : 'px';
+          } finally {
+            if (previousToken) {
+              projectedRoot.style.setProperty(tokenProperty, previousToken, previousPriority);
+            } else if ('function' === typeof projectedRoot.style.removeProperty) {
+              projectedRoot.style.removeProperty(tokenProperty);
+            } else {
+              projectedRoot.style.setProperty(tokenProperty, '');
+            }
+          }
+        }
+        if (null === baselinePx || !Number.isFinite(width) || width <= 0) return 'px';
+        if (Math.abs(baselinePx - (pct / 100) * width) > 1) return 'px';
+        const previousHostWidth = host.style.width;
+        const probeWidth = width + 200;
+        try {
+          host.style.width = `${probeWidth}px`;
+          const probedPx = parseComputedPx(getComputedStyle(projectedRoot).getPropertyValue(property));
+          return null !== probedPx && Math.abs(probedPx - (pct / 100) * probeWidth) <= 1 ? '%' : 'px';
+        } finally {
+          host.style.width = previousHostWidth;
+        }
+      };
+      const padding = [
+        computed.paddingTop,
+        computed.paddingRight,
+        computed.paddingBottom,
+        computed.paddingLeft
+      ];
+      const paddingUnits = [
+        'px',
+        readHorizontalPaddingUnit('padding-right', '--easymde-portable-padding-right', padding[1]),
+        'px',
+        readHorizontalPaddingUnit('padding-left', '--easymde-portable-padding-left', padding[3])
+      ];
       return {
         backgroundColor: computed.backgroundColor,
         backgroundImage: computed.backgroundImage,
@@ -346,12 +429,8 @@ export async function readProjectedPreviewBoundary(page, destinationWidth = null
           computed.marginBottom,
           computed.marginLeft
         ],
-        padding: [
-          computed.paddingTop,
-          computed.paddingRight,
-          computed.paddingBottom,
-          computed.paddingLeft
-        ],
+        padding,
+        paddingUnits,
         marker: projectedRoot.getAttribute('data-easymde-wechat-export-style-context'),
         width: finite(rect.width, 'width')
       };
@@ -386,6 +465,18 @@ export async function readPayloadBoundary(page, html, destinationWidth = null) {
         if (!Number.isFinite(value)) throw new Error(`wechat-payload-boundary-${name}-invalid`);
         return value;
       };
+      const extractPaddingUnit = (value) => {
+        const trimmed = String(value ?? '').trim();
+        if (/%$/u.test(trimmed)) return '%';
+        if (/px$/iu.test(trimmed) || /^-?0(?:\.0+)?$/u.test(trimmed)) return 'px';
+        return '';
+      };
+      const declaredPadding = [
+        root.style.getPropertyValue('padding-top').trim(),
+        root.style.getPropertyValue('padding-right').trim(),
+        root.style.getPropertyValue('padding-bottom').trim(),
+        root.style.getPropertyValue('padding-left').trim()
+      ];
       return {
         backgroundColor: computed.backgroundColor,
         backgroundImage: computed.backgroundImage,
@@ -395,6 +486,7 @@ export async function readPayloadBoundary(page, html, destinationWidth = null) {
         borderRadius: computed.borderRadius,
         boxShadow: computed.boxShadow,
         connected: root.isConnected,
+        declaredPadding,
         display: computed.display,
         height: finite(rect.height, 'height'),
         margin: [
@@ -409,6 +501,7 @@ export async function readPayloadBoundary(page, html, destinationWidth = null) {
           computed.paddingBottom,
           computed.paddingLeft
         ],
+        paddingUnits: declaredPadding.map(extractPaddingUnit),
         materializedImageCount: root.querySelectorAll('img').length,
         clientWidth: root.clientWidth,
         overflowDelta: Math.max(0, root.scrollWidth - root.clientWidth),
@@ -444,10 +537,84 @@ export function assertLiveBoundaryStable(before, after, label) {
   expect(Math.abs(after.height - before.height), `${label} live height`).toBeLessThanOrEqual(0.5);
 }
 
+const MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX = 16;
+
+function clampPortableHorizontalPaddingValue(value) {
+  const match = /^([+-]?(?:\d+\.?\d*|\.\d+))px$/iu.exec(String(value).trim());
+  if (!match) return value;
+  const pixels = Number.parseFloat(match[1]);
+  if (!Number.isFinite(pixels) || pixels <= MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX) {
+    return value;
+  }
+  return `${MAX_PORTABLE_ROOT_HORIZONTAL_PADDING_PX}px`;
+}
+
+function isPercentagePaddingSpec(unitOrValue) {
+  if ('string' !== typeof unitOrValue) return false;
+  const trimmed = unitOrValue.trim();
+  return '%' === trimmed || /%$/u.test(trimmed);
+}
+
+function isIndeterminateZeroPaddingValue(value) {
+  return /^-?0(?:\.0+)?(?:px|%)$/iu.test(String(value ?? '').trim());
+}
+
+function normalizeIndeterminateZeroActualPadding(value, expectedUnit) {
+  if ('zero' === expectedUnit && isIndeterminateZeroPaddingValue(value)) {
+    return '0px';
+  }
+  return value;
+}
+
+function expectedHorizontalPaddingValue(value, unit) {
+  if ('zero' === unit && isIndeterminateZeroPaddingValue(value)) {
+    return '0px';
+  }
+  return isPercentagePaddingSpec(unit) ? value : clampPortableHorizontalPaddingValue(value);
+}
+
+export function expectedPortablePayloadPadding(projectionPadding, paddingUnits = null) {
+  const [top, right, bottom, left] = projectionPadding;
+  const rightUnit = Array.isArray(paddingUnits) ? paddingUnits[1] : null;
+  const leftUnit = Array.isArray(paddingUnits) ? paddingUnits[3] : null;
+  return [
+    top,
+    expectedHorizontalPaddingValue(right, rightUnit),
+    bottom,
+    expectedHorizontalPaddingValue(left, leftUnit)
+  ];
+}
+
 export function assertPayloadMatchesProjection(payload, projection, label) {
   expect(payload.connected, `${label} payload root should remain connected`).toBe(true);
   expect(payload.margin, `${label} payload margin`).toEqual(projection.margin);
-  expect(payload.padding, `${label} payload padding`).toEqual(projection.padding);
+  const projectionUnits = Array.isArray(projection.paddingUnits) ? projection.paddingUnits : null;
+  const actualPadding = Array.isArray(payload.padding) && 4 === payload.padding.length
+    ? [
+        payload.padding[0],
+        normalizeIndeterminateZeroActualPadding(payload.padding[1], projectionUnits?.[1] ?? null),
+        payload.padding[2],
+        normalizeIndeterminateZeroActualPadding(payload.padding[3], projectionUnits?.[3] ?? null)
+      ]
+    : payload.padding;
+  expect(actualPadding, `${label} payload padding`)
+    .toEqual(expectedPortablePayloadPadding(projection.padding, projectionUnits));
+  if (Array.isArray(projection.paddingUnits) && Array.isArray(payload.paddingUnits)) {
+    for (const [index, side] of [[1, 'right'], [3, 'left']]) {
+      const rawExpected = projection.paddingUnits[index];
+      const rawActual = payload.paddingUnits[index];
+      if ('zero' === rawExpected) {
+        expect(
+          '%' === rawActual || 'px' === rawActual,
+          `${label} payload padding-${side} unit should be % or px for indeterminate zero`
+        ).toBe(true);
+        continue;
+      }
+      const expectedUnit = isPercentagePaddingSpec(rawExpected) ? '%' : 'px';
+      const actualUnit = isPercentagePaddingSpec(rawActual) ? '%' : 'px';
+      expect(actualUnit, `${label} payload padding-${side} unit`).toBe(expectedUnit);
+    }
+  }
   expect(payload.backgroundColor, `${label} payload background color`)
     .toEqual(projection.backgroundColor);
   expect(payload.backgroundPosition, `${label} payload background position`)

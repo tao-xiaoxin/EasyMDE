@@ -16,7 +16,7 @@ import {
 	createDimensionSemanticsContext,
 	type WechatDimensionSemanticsContext,
 } from "./wechat-dimension-semantics";
-import { preparedLayoutSignature } from "./wechat-fidelity-signature";
+import { collectPreparedSignatures } from "./wechat-fidelity-signature";
 import {
 	styleDeclarations,
 	styleDeclarationsSynchronously,
@@ -135,6 +135,359 @@ describe("compiled and cached padding cascade index", () => {
 			fixture.cleanup();
 		}
 	});
+
+	it("ignores color-only :scope rules but fails closed for uncertain padding", () => {
+		const fixture = createNestedQuoteFixture();
+		const style = document.createElement("style");
+		document.head.append(style);
+		try {
+			style.textContent = ":scope .unrelated { color: red; }";
+			expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(false);
+			style.textContent = ":scope .unrelated { padding-inline-start: 10px; }";
+			expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(true);
+		} finally {
+			style.remove();
+			fixture.cleanup();
+		}
+	});
+
+	it.each([
+		["all", "unset"],
+		["padding-block", "24px"],
+		["padding-block-start", "24px"],
+		["padding-block-end", "24px"],
+	] as const)(
+		"includes %s: %s in uncertain horizontal padding, overrides, and inline styles",
+		(cssProperty, cssValue) => {
+			const declaration = `${cssProperty}: ${cssValue}`;
+			const fixture = createNestedQuoteFixture();
+			const style = document.createElement("style");
+			document.head.append(style);
+			const semantics = mockPaddingSemantics("9%", "5%");
+			const measured = mockStyle({
+				"padding-left": "24px",
+				"padding-right": "24px",
+				position: "static",
+			});
+			try {
+				for (const property of ["padding-left", "padding-right"] as const) {
+					style.textContent = `:scope blockquote { ${declaration} !important; }`;
+					expect(buildPaddingCascadeIndex(document, property).unreadableStyleSheet).toBe(true);
+
+					style.textContent = `blockquote { ${declaration} !important; }`;
+					expect(buildPaddingCascadeIndex(document, property).entries.some((entry) => entry.important)).toBe(true);
+					semantics.refresh();
+					expect(
+						semanticPaddingValue(
+							property,
+							fixture.source,
+							measured,
+							semantics,
+							semantics.getComputedStyle(fixture.source),
+						),
+					).toBeNull();
+
+					style.textContent = `.easymde-rendered-content blockquote blockquote { ${declaration}; }`;
+					semantics.refresh();
+					expect(
+						semanticPaddingValue(
+							property,
+							fixture.source,
+							measured,
+							semantics,
+							semantics.getComputedStyle(fixture.source),
+						),
+					).toBeNull();
+
+					style.textContent = "";
+					fixture.source.style.setProperty(cssProperty, cssValue);
+					semantics.refresh();
+					expect(
+						semanticPaddingValue(
+							property,
+							fixture.source,
+							measured,
+							semantics,
+							semantics.getComputedStyle(fixture.source),
+						),
+					).toBeNull();
+					fixture.source.style.removeProperty(cssProperty);
+				}
+			} finally {
+				style.remove();
+				fixture.cleanup();
+			}
+		},
+	);
+
+	it("does not treat a portable rule with a same-rule logical or pending-substitution override as portable", () => {
+		const fixture = createNestedQuoteFixture();
+		const sheet = fixture.stylesheet.sheet;
+		if (!sheet) throw new Error("stylesheet unavailable");
+		const original = [...Array.from(sheet.cssRules)];
+		const semantics = mockPaddingSemantics("9%", "5%");
+		const measured = mockStyle({ "padding-left": "24px", position: "static" });
+		try {
+			const sameRuleOverride = document.createElement("style");
+			sameRuleOverride.textContent = `
+				.easymde-rendered-content blockquote blockquote {
+					padding-left: var(--easymde-portable-padding-left);
+					padding-block-start: 24px;
+				}
+			`;
+			document.head.append(sameRuleOverride);
+			try {
+				const entries = buildPaddingCascadeIndex(document, "padding-left").entries;
+				expect(entries.at(-1)?.isPortable).toBe(false);
+				expect(
+					semanticPaddingValue(
+						"padding-left",
+						fixture.source,
+						measured,
+						semantics,
+						semantics.getComputedStyle(fixture.source),
+					),
+				).toBeNull();
+			} finally {
+				sameRuleOverride.remove();
+			}
+
+			const setSyntheticRule = (style: CSSStyleDeclaration): void => {
+				Object.defineProperty(sheet, "cssRules", {
+					configurable: true,
+					value: [
+						...original,
+						{
+							[Symbol.toStringTag]: "CSSStyleRule",
+							selectorText: ".easymde-rendered-content blockquote blockquote",
+							style,
+							cssRules: [],
+						},
+					],
+				});
+				semantics.refresh();
+			};
+
+			// 1. Non-important pending-substitution shorthand partially overridden by
+			// another longhand: every padding getPropertyValue/Priority is empty, so
+			// detection must reach `style.item(i)`.
+			const pendingItem = vi.fn((index: number) =>
+				0 === index ? "padding-left" : "padding-top",
+			);
+			setSyntheticRule({
+				length: 2,
+				item: pendingItem,
+				getPropertyPriority: () => "",
+				getPropertyValue: (name: string) => ("padding-top" === name ? "1px" : ""),
+			} as unknown as CSSStyleDeclaration);
+			const pendingIndex = buildPaddingCascadeIndex(document, "padding-left");
+			expect(pendingItem).toHaveBeenCalled();
+			expect(pendingIndex.entries).toHaveLength(2);
+			expect(pendingIndex.entries[1]?.important).toBe(false);
+			expect(pendingIndex.entries[1]?.isPortable).toBe(false);
+			expect(
+				semanticPaddingValue(
+					"padding-left",
+					fixture.source,
+					measured,
+					semantics,
+					semantics.getComputedStyle(fixture.source),
+				),
+			).toBeNull();
+
+			// 2. Same-rule portable token combined with a pending-substitution
+			// logical override observable only via `style.item(i)`.
+			const competingItem = vi.fn((index: number) =>
+				0 === index ? "padding-left" : "padding-inline-start",
+			);
+			setSyntheticRule({
+				length: 2,
+				item: competingItem,
+				getPropertyPriority: () => "",
+				getPropertyValue: (name: string) =>
+					"padding-left" === name ? "var(--easymde-portable-padding-left)" : "",
+			} as unknown as CSSStyleDeclaration);
+			const competingIndex = buildPaddingCascadeIndex(document, "padding-left");
+			expect(competingItem).toHaveBeenCalled();
+			expect(competingIndex.entries).toHaveLength(2);
+			expect(competingIndex.entries[1]?.isPortable).toBe(false);
+			expect(
+				semanticPaddingValue(
+					"padding-left",
+					fixture.source,
+					measured,
+					semantics,
+					semantics.getComputedStyle(fixture.source),
+				),
+			).toBeNull();
+
+			// 3. Chromium `all: unset !important; color: red !important;` where
+			// `getPropertyValue("all")` is empty while `getPropertyPriority("all")`
+			// remains `"important"`.
+			setSyntheticRule({
+				length: 2,
+				item: (index: number) => (0 === index ? "all" : "color"),
+				getPropertyPriority: (name: string) =>
+					"all" === name || "color" === name ? "important" : "",
+				getPropertyValue: (name: string) => ("color" === name ? "red" : ""),
+			} as unknown as CSSStyleDeclaration);
+			const importantAllIndex = buildPaddingCascadeIndex(document, "padding-left");
+			expect(importantAllIndex.entries).toHaveLength(2);
+			expect(importantAllIndex.entries[1]?.important).toBe(true);
+			expect(
+				semanticPaddingValue(
+					"padding-left",
+					fixture.source,
+					measured,
+					semantics,
+					semantics.getComputedStyle(fixture.source),
+				),
+			).toBeNull();
+		} finally {
+			delete (sheet as { cssRules?: CSSRuleList }).cssRules;
+			fixture.cleanup();
+		}
+	});
+
+	it.each(["CSSScopeRule", "CSSContainerRule"])(
+		"inspects readable %s subtrees without trusting their cascade",
+		(kind) => {
+			const fixture = createNestedQuoteFixture();
+			const sheet = fixture.stylesheet.sheet;
+			if (!sheet) throw new Error("stylesheet unavailable");
+			const original = [...Array.from(sheet.cssRules)];
+			const declarationRule = (style: Record<string, string>, cssRules: unknown[] = []) => ({
+				[Symbol.toStringTag]: "CSSStyleRule",
+				selectorText: ".inner",
+				style: mockStyle(style),
+				cssRules,
+			});
+			const group = (cssRules: unknown[]) => ({ [Symbol.toStringTag]: kind, cssRules });
+			const setRule = (rule: unknown) => Object.defineProperty(sheet, "cssRules", {
+				configurable: true,
+				value: [...original, rule],
+			});
+			try {
+				setRule(group([declarationRule({ color: "red" }, [group([declarationRule({ color: "blue" })])])]));
+				expect(buildPaddingCascadeIndex(document, "padding-left").entries).toHaveLength(1);
+				expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(false);
+				setRule(declarationRule({ color: "red" }, [group([declarationRule({ color: "blue" })])]));
+				expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(false);
+				setRule(declarationRule({ color: "red" }, [group([declarationRule({ padding: "29px" })])]));
+				expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(true);
+				for (const rule of [
+					declarationRule({ "padding-inline-start": "31px" }),
+					declarationRule({ all: "unset" }),
+					declarationRule({ "padding-block-start": "24px" }),
+					declarationRule({ color: "red" }, [group([declarationRule({ padding: "29px" })])]),
+					{ cssRules: [] },
+				]) {
+					setRule(group([rule]));
+					expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(true);
+				}
+				setRule({ [Symbol.toStringTag]: kind, get cssRules() { throw new Error("unreadable"); } });
+				expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(true);
+			} finally {
+				delete (sheet as { cssRules?: CSSRuleList }).cssRules;
+				fixture.cleanup();
+			}
+		},
+	);
+
+	it("rechecks top-level stylesheet applicability without refreshing the semantics context", () => {
+		const fixture = createNestedQuoteFixture();
+		const override = document.createElement("style");
+		override.textContent = "blockquote { padding-left: 12px !important; }";
+		document.head.append(override);
+		const sheet = override.sheet;
+		if (!sheet) throw new Error("stylesheet unavailable");
+		const media = { mediaText: "all" };
+		Object.defineProperty(sheet, "media", { value: media });
+		const matchMedia = window.matchMedia;
+		window.matchMedia = vi.fn((query: string) => ({
+			matches: query === "all",
+		})) as unknown as typeof window.matchMedia;
+		const measured = mockStyle({ "padding-left": "48px", position: "static" });
+		const semantics = mockPaddingSemantics("9%", "5%");
+		const readPadding = () => semanticPaddingValue(
+			"padding-left", fixture.source, measured, semantics,
+			semantics.getComputedStyle(fixture.source),
+		);
+		try {
+			expect(readPadding()).toBeNull();
+			sheet.disabled = true;
+			expect(readPadding()).toBe("9%");
+			sheet.disabled = false;
+			expect(readPadding()).toBeNull();
+			media.mediaText = "not all";
+			expect(readPadding()).toBe("9%");
+			Object.defineProperty(sheet, "cssRules", {
+				get: () => { throw new DOMException("Unreadable", "SecurityError"); },
+			});
+			expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(false);
+			media.mediaText = "all";
+			expect(readPadding()).toBeNull();
+			expect(buildPaddingCascadeIndex(document, "padding-left").unreadableStyleSheet).toBe(true);
+		} finally {
+			window.matchMedia = matchMedia;
+			override.remove();
+			fixture.cleanup();
+		}
+	});
+
+	it.each(["sheet", "@media", "@import"])(
+		"reuses live media dependencies for %s within one context generation",
+		(kind) => {
+			const fixture = createNestedQuoteFixture();
+			const override = document.createElement("style");
+			const condition = "(prefers-color-scheme: dark)";
+			const rule = "blockquote { padding-left: 12px !important; }";
+			override.textContent = kind === "@media" ? `@media ${condition} { ${rule} }` : rule;
+			document.head.append(override);
+			const sheet = override.sheet;
+			if (!sheet) throw new Error("stylesheet unavailable");
+			if (kind === "sheet") {
+				Object.defineProperty(sheet, "media", { value: { mediaText: condition } });
+			} else if (kind === "@import") {
+				Object.defineProperty(sheet, "cssRules", { value: [{
+					href: "imported.css",
+					media: { mediaText: condition },
+					styleSheet: { cssRules: sheet.cssRules },
+				}] });
+			}
+			const portableSheet = fixture.stylesheet.sheet;
+			if (!portableSheet) throw new Error("portable stylesheet unavailable");
+			Object.defineProperty(portableSheet, "media", { value: { mediaText: "all" } });
+			const originalMatchMedia = window.matchMedia;
+			let dark = false;
+			const matchMedia = vi.fn((text: string) => ({
+				get matches() { return text === condition && dark; },
+			}));
+			window.matchMedia = matchMedia as unknown as typeof window.matchMedia;
+			const semantics = mockPaddingSemantics("9%", "5%");
+			const measured = mockStyle({ "padding-left": "48px", position: "static" });
+			const read = () => semanticPaddingValue(
+				"padding-left", fixture.source, measured, semantics,
+				semantics.getComputedStyle(fixture.source),
+			);
+			try {
+				expect(read()).toBe("9%");
+				for (let index = 0; index < 20; index += 1) expect(read()).toBe("9%");
+				dark = true;
+				expect(read()).toBeNull();
+				dark = false;
+				expect(read()).toBe("9%");
+				expect(matchMedia.mock.calls).toEqual([[condition]]);
+				semantics.refresh();
+				expect(read()).toBe("9%");
+				expect(matchMedia.mock.calls).toEqual([[condition], [condition]]);
+			} finally {
+				window.matchMedia = originalMatchMedia;
+				override.remove();
+				fixture.cleanup();
+			}
+		},
+	);
 
 	it("respects @media and @supports conditions when building the cascade index", () => {
 		const fixture = createNestedQuoteFixture();
@@ -568,13 +921,23 @@ describe("tree predicate cache and isSvgElement fast path", () => {
 		const emptyStyle = mockStyle({ content: "none", display: "block" });
 		const rt = mockRuntime(() => emptyStyle);
 		try {
-			const before = preparedLayoutSignature(root, rt, root, null, undefined, true);
+			const before = collectPreparedSignatures({
+				preview: root,
+				runtime: rt,
+				conversionActive: true,
+				includeDimension: false,
+			}).layout;
 			// Mutate box into a visual rasterization root containing KaTeX
 			box.className = "easymde-math-block";
 			const katex = document.createElement("span");
 			katex.className = "katex";
 			box.append(katex);
-			const after = preparedLayoutSignature(root, rt, root, null, undefined, true);
+			const after = collectPreparedSignatures({
+				preview: root,
+				runtime: rt,
+				conversionActive: true,
+				includeDimension: false,
+			}).layout;
 			expect(after).not.toBe(before);
 
 			const freshCache = createWechatTreePredicateCache();

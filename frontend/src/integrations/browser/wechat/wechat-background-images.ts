@@ -1,20 +1,40 @@
-import { splitCssList } from './wechat-css-list';
 import {
-  THEME_IMAGE_CLONE_OWNERS,
-  THEME_IMAGE_CLONES,
-} from './wechat-clone-metadata';
+  attachNormalFlowBackdropCarrier,
+  BACKGROUND_POSITION_PERCENTAGE,
+  type BackgroundImagePosition,
+  type BackgroundImageSize,
+  backgroundPositionAxis,
+  isBackgroundPositionPercentage,
+  negateBackgroundPositionPercentage,
+  type PositionedBackdropLayer,
+  prepareNormalFlowOverlayHost,
+  supportsNormalFlowThemeBackgroundHost
+} from './wechat-background-backdrop';
+import { THEME_IMAGE_CLONE_OWNERS, THEME_IMAGE_CLONES } from './wechat-clone-metadata';
 import {
   type BrowserWechatClipboardRuntime,
+  THEME_IMAGE_FETCH_TIMEOUT_MS,
   throwIfBackgroundPreparationAborted
 } from './wechat-clipboard-runtime';
-import { appendDeclarations, CSS_URL, MAX_DATA_IMAGE_LENGTH, SAFE_DATA_IMAGE } from './wechat-style-policy';
+import { splitCssList } from './wechat-css-list';
+import { CSS_URL, MAX_DATA_IMAGE_LENGTH, SAFE_DATA_IMAGE } from './wechat-style-policy';
+
+export {
+  BACKGROUND_POSITION_PERCENTAGE,
+  type BackgroundImagePosition,
+  type BackgroundImageSize,
+  backgroundPositionAxis,
+  isBackgroundPositionPercentage,
+  negateBackgroundPositionPercentage,
+  supportsNormalFlowThemeBackgroundHost,
+  THEME_IMAGE_FETCH_TIMEOUT_MS
+};
 
 export const THEME_IMAGE_PATH = /\/assets\/images\/[a-z\d._/-]+\.(?:gif|jpe?g|png|webp)$/i;
 export const HAS_CSS_URL = /url\s*\(/i;
 
 export type BackgroundAssetCache = Map<string, Promise<string>>;
 export const MAX_BACKGROUND_ASSET_CACHE_ENTRIES = 32;
-export const THEME_IMAGE_FETCH_TIMEOUT_MS = 10_000;
 
 export type ThemeImageLayer = Readonly<{ src: string; layerIndex: number }>;
 
@@ -115,7 +135,8 @@ export async function materializeBackgroundValue(
   value: string,
   runtime: BrowserWechatClipboardRuntime,
   cache: BackgroundAssetCache,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onAsyncBoundary?: () => void
 ): Promise<string> {
   throwIfBackgroundPreparationAborted(signal);
   if (!['background', 'background-image'].includes(property) || !value.includes('url(')) {
@@ -143,7 +164,13 @@ export async function materializeBackgroundValue(
         continue;
       }
       const resolved = new URL(source, runtime.document.baseURI).href;
-      const dataUrl = await materializeThemeImage(resolved, runtime, cache);
+      onAsyncBoundary?.();
+      let dataUrl: string;
+      try {
+        dataUrl = await materializeThemeImage(resolved, runtime, cache);
+      } finally {
+        onAsyncBoundary?.();
+      }
       throwIfBackgroundPreparationAborted(signal);
       materialized = materialized.replace(match[0], `url("${dataUrl}")`);
     }
@@ -270,7 +297,10 @@ export function compactBackgroundLonghandDeclarations(
   });
 }
 
-export function removeDataImageBackgroundDeclarations(declarations: string[], preserveRepeatingBackground: boolean): string[] {
+export function removeDataImageBackgroundDeclarations(
+  declarations: string[],
+  preserveRepeatingBackground: boolean
+): string[] {
   const hasBackgroundImageLayers = declarations.some((declaration) => {
     const separator = declaration.indexOf(':');
     return (
@@ -310,11 +340,13 @@ export function hasRepeatingBackground(computed: CSSStyleDeclaration): boolean {
   );
 }
 
+export function shouldPreserveThemeBackgroundAsCss(computed: CSSStyleDeclaration): boolean {
+  return hasRepeatingBackground(computed) || !supportsNormalFlowThemeBackgroundHost(computed);
+}
+
 export function backgroundLength(value: string): string | null {
   return /^(?:0|(?:\d+(?:\.\d+)?)(?:px|em|rem|%|vw|vh))$/.test(value) ? value : null;
 }
-
-export type BackgroundImageSize = Readonly<{ fit: 'contain' | 'cover' | null; height: string | null; width: string | null }>;
 
 export function backgroundImageSize(computed: CSSStyleDeclaration, index: number): BackgroundImageSize {
   const layers = splitCssList(computed.getPropertyValue('background-size'));
@@ -330,8 +362,6 @@ export function backgroundImageSize(computed: CSSStyleDeclaration, index: number
   const height = backgroundLength(values[1] ?? '');
   return { fit: null, width, height };
 }
-
-export type BackgroundImagePosition = Readonly<{ x: string; xOffset: string | null; y: string; yOffset: string | null }>;
 
 export const HORIZONTAL_POSITION_KEYWORDS = new Set(['left', 'center', 'right']);
 export const VERTICAL_POSITION_KEYWORDS = new Set(['top', 'center', 'bottom']);
@@ -407,121 +437,53 @@ export function appendThemeImages(
   clone: Element,
   imageLayers: ThemeImageLayer[],
   computed: CSSStyleDeclaration,
-  emptyDecoration: boolean
+  emptyDecoration: boolean,
+  source?: Element
 ): void {
-  if (!imageLayers.length) return;
+  if (!imageLayers.length || !supportsNormalFlowThemeBackgroundHost(computed)) return;
   const document = clone.ownerDocument;
   const overlay = !emptyDecoration && Boolean(clone.textContent?.trim() || clone.children.length);
+  const hasPositionedLayer =
+    overlay ||
+    imageLayers.length > 1 ||
+    imageLayers.some(({ layerIndex }) => Boolean(backgroundImageSize(computed, layerIndex).fit));
 
+  if (hasPositionedLayer) {
+    prepareNormalFlowOverlayHost(clone, computed, overlay);
+  }
+
+  const positionedLayers: PositionedBackdropLayer[] = [];
   imageLayers.forEach(({ src, layerIndex }, index) => {
     const image = document.createElement('img');
     image.setAttribute('src', src);
     THEME_IMAGE_CLONES.add(image);
     const backgroundSize = backgroundImageSize(computed, layerIndex);
     const position = backgroundImagePosition(computed, layerIndex);
-    const positionX = backgroundPositionAxis(position.x, 'x');
-    const positionY = backgroundPositionAxis(position.y, 'y');
-    const declarations = ['display:block', 'max-width:none!important'];
-    if (backgroundSize.width) declarations.push(`width:${backgroundSize.width}`);
-    if (backgroundSize.height) declarations.push(`height:${backgroundSize.height}`);
-    else if (backgroundSize.width) declarations.push('height:auto');
-    if (!backgroundSize.width && backgroundSize.height) declarations.push('width:auto');
-    if (backgroundSize.fit) declarations.push(`object-fit:${backgroundSize.fit}`);
-    // A single empty-decoration image can remain in normal flow so it keeps
-    // the source decoration's intrinsic footprint. Once layers are present,
-    // every image must be an overlay so document flow cannot reorder or resize
-    // the background stack.
+    // A single empty-decoration image can remain directly in normal flow so it
+    // keeps the source decoration's intrinsic footprint. Overlays behind
+    // content, multi-layer stacks, and cover/contain layers use zero-height
+    // normal-flow backdrop carriers so WeChat's stripping of `position:absolute`
+    // and `<img>` static-wrapping cannot displace the backdrop or inflate height.
     const positioned = overlay || imageLayers.length > 1 || index > 0 || Boolean(backgroundSize.fit);
-    THEME_IMAGE_CLONE_OWNERS.set(image, {
-      layerIndex,
-      owner: clone,
-      slot: positioned ? 'leading' : 'trailing'
-    });
     if (positioned) {
-      const sourcePosition = computed.getPropertyValue('position').trim().toLowerCase();
-      const safeSourcePosition = ['relative', 'absolute'].includes(sourcePosition) ? sourcePosition : 'relative';
-      const neutralizeStaticOffsets = 'static' === sourcePosition || safeSourcePosition !== sourcePosition;
-      if ('static' === sourcePosition || neutralizeStaticOffsets) {
-        appendDeclarations(clone, ['position:relative']);
-      } else if (!clone.getAttribute('style')?.includes('position:')) {
-        appendDeclarations(clone, [`position:${safeSourcePosition}`]);
-      }
-      // Isolate the cloned element so a negative stacking level paints above
-      // its background but below normal-flow text. This preserves the source
-      // background-image semantics after materializing it as an <img> child.
-      appendDeclarations(clone, ['isolation:isolate']);
-      if (neutralizeStaticOffsets) {
-        // `top`/`left` are inert for static nodes but become active when this
-        // exporter creates the relative containing block for an overlay.
-        // Fixed/sticky positioning is never portable into a pasted article.
-        appendDeclarations(clone, ['top:auto', 'right:auto', 'bottom:auto', 'left:auto']);
-      }
-      declarations.push('position:absolute', `z-index:-${layerIndex + 1}`, 'pointer-events:none');
-      const transforms: string[] = [];
-      if ('center' === positionX) {
-        declarations.push(position.xOffset ? `left:calc(50% + ${position.xOffset})` : 'left:50%');
-        transforms.push('translateX(-50%)');
-      } else if ('end' === positionX) {
-        declarations.push(`right:${position.xOffset ?? '0'}`);
-      } else if ('start' === positionX) {
-        declarations.push(`left:${position.xOffset ?? '0'}`);
-      } else {
-        declarations.push(`left:${positionX}`);
-        if (isBackgroundPositionPercentage(positionX)) {
-          // CSS background percentages are applied to the remaining free
-          // space (container size minus image size), not the container origin.
-          // Match that equation with an absolute left plus the inverse image
-          // percentage in the transform.
-          transforms.push(`translateX(${negateBackgroundPositionPercentage(positionX)})`);
-        }
-      }
-      if ('center' === positionY) {
-        declarations.push(position.yOffset ? `top:calc(50% + ${position.yOffset})` : 'top:50%');
-        transforms.push('translateY(-50%)');
-      } else if ('end' === positionY) {
-        declarations.push(`bottom:${position.yOffset ?? '0'}`);
-      } else if ('start' === positionY) {
-        declarations.push(`top:${position.yOffset ?? '0'}`);
-      } else {
-        declarations.push(`top:${positionY}`);
-        if (isBackgroundPositionPercentage(positionY)) {
-          transforms.push(`translateY(${negateBackgroundPositionPercentage(positionY)})`);
-        }
-      }
-      if (transforms.length) declarations.push(`transform:${transforms.join(' ')}`);
-      clone.insertBefore(image, clone.firstChild);
+      positionedLayers.push({ backgroundSize, image, layerIndex, position });
     } else {
+      const declarations = ['display:block', 'max-width:none!important'];
+      if (backgroundSize.width) declarations.push(`width:${backgroundSize.width}`);
+      if (backgroundSize.height) declarations.push(`height:${backgroundSize.height}`);
+      else if (backgroundSize.width) declarations.push('height:auto');
+      if (!backgroundSize.width && backgroundSize.height) declarations.push('width:auto');
+      image.setAttribute('style', declarations.join(';'));
+      THEME_IMAGE_CLONE_OWNERS.set(image, {
+        layerIndex,
+        owner: clone,
+        slot: 'trailing'
+      });
       clone.appendChild(image);
     }
-    image.setAttribute('style', declarations.join(';'));
   });
-}
 
-export function backgroundPositionAxis(value: string, axis: 'x' | 'y'): 'center' | 'start' | 'end' | string {
-  const normalized = value.trim().toLowerCase();
-  if ('center' === normalized || /^50(?:\.0+)?%$/.test(normalized)) return 'center';
-  if (
-    ('x' === axis && 'left' === normalized) ||
-    ('y' === axis && 'top' === normalized) ||
-    /^0(?:\.0+)?%$/.test(normalized)
-  )
-    return 'start';
-  if (
-    ('x' === axis && 'right' === normalized) ||
-    ('y' === axis && 'bottom' === normalized) ||
-    /^100(?:\.0+)?%$/.test(normalized)
-  )
-    return 'end';
-  return value;
-}
-
-export const BACKGROUND_POSITION_PERCENTAGE = /^-?(?:0|\d+(?:\.\d+)?)%$/;
-
-export function isBackgroundPositionPercentage(value: string): boolean {
-  return BACKGROUND_POSITION_PERCENTAGE.test(value.trim());
-}
-
-export function negateBackgroundPositionPercentage(value: string): string {
-  const normalized = value.trim();
-  return normalized.startsWith('-') ? normalized.slice(1) : `-${normalized}`;
+  if (positionedLayers.length) {
+    attachNormalFlowBackdropCarrier(clone, positionedLayers, computed, source);
+  }
 }

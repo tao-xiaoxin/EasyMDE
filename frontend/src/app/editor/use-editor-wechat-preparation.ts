@@ -48,6 +48,7 @@ export function useEditorWechatPreparation({
   wechatExportEnabled,
   wechatPngConversionEnabled
 }: UseEditorWechatPreparationOptions) {
+  const deferredWechatSurfaceRef = useRef<HTMLElement | null>(null);
   const scheduledWechatPreparationRef = useRef<(() => void) | null>(null);
   const wechatBackgroundPreparationRef = useRef<{
     controller: AbortController;
@@ -86,6 +87,7 @@ export function useEditorWechatPreparation({
 
   const cancelWechatBackgroundPreparation = useCallback(() => {
     clearScheduledWechatPreparation();
+    deferredWechatSurfaceRef.current = null;
     const preparation = wechatBackgroundPreparationRef.current;
     wechatBackgroundPreparationRef.current = null;
     preparation?.controller.abort();
@@ -112,7 +114,8 @@ export function useEditorWechatPreparation({
         || visualPreviewLockingRef.current
         || 'ready' !== previewSurfaceStatusRef.current
         || !wechatExportEnabled
-        || !surface
+        || !surface?.isConnected
+        || surface !== previewRuntimeRef.current?.surface
         || !prepare
       )
         return;
@@ -169,6 +172,7 @@ export function useEditorWechatPreparation({
         });
     },
     [
+      previewRuntimeRef,
       previewSurfaceStatusRef,
       rootActiveRef,
       visualPreviewEditingRef,
@@ -181,20 +185,27 @@ export function useEditorWechatPreparation({
     ]
   );
 
-  const scheduleWechatPreviewPreparation = useCallback(
-    (surface: HTMLElement | null) => {
+  const schedulePreparationForSurface = useCallback(
+    (surface: HTMLElement | null, preserveDeferred: boolean) => {
       const prepare = wechatClipboard.prepare;
       if (!wechatExportEnabled || !surface || !prepare) return;
+      clearScheduledWechatPreparation();
       if (wechatCopyPendingRef.current) {
-        clearScheduledWechatPreparation();
+        if (wechatPngConversionEnabled) deferredWechatSurfaceRef.current = surface;
         return;
       }
       if (wechatPngConversionEnabled) {
         rememberWechatPreviewWidth(surface);
+        // Keep a Copy-deferred request pending until its resumed timer fires so
+        // another Copy can stop the timer without losing the deferred warm-up,
+        // while an ordinary pre-Copy schedule is satisfied by Copy itself.
+        deferredWechatSurfaceRef.current = preserveDeferred ? surface : null;
+      } else {
+        deferredWechatSurfaceRef.current = null;
       }
-      clearScheduledWechatPreparation();
       const cancel = immersiveEnvironment.schedule(() => {
         scheduledWechatPreparationRef.current = null;
+        deferredWechatSurfaceRef.current = null;
         prepareWechatPreview(surface);
       }, WECHAT_PREPARATION_DEBOUNCE_MS);
       scheduledWechatPreparationRef.current = cancel;
@@ -211,6 +222,13 @@ export function useEditorWechatPreparation({
     ]
   );
 
+  const scheduleWechatPreviewPreparation = useCallback(
+    (surface: HTMLElement | null) => {
+      schedulePreparationForSurface(surface, false);
+    },
+    [schedulePreparationForSurface]
+  );
+
   const scheduleCurrentWechatPreviewPreparation = useCallback(() => {
     if (visualPreviewEditingRef.current) return;
     scheduleWechatPreviewPreparation(
@@ -220,6 +238,26 @@ export function useEditorWechatPreparation({
     previewRuntimeRef,
     scheduleWechatPreviewPreparation,
     visualPreviewEditingRef
+  ]);
+
+  const resumeWechatPreparationAfterCopy = useCallback(() => {
+    const deferredSurface = deferredWechatSurfaceRef.current;
+    deferredWechatSurfaceRef.current = null;
+    if (!wechatPngConversionEnabled) {
+      scheduleCurrentWechatPreviewPreparation();
+    } else if (
+      deferredSurface?.isConnected
+      && deferredSurface === previewRuntimeRef.current?.surface
+      && !visualPreviewEditingRef.current
+    ) {
+      schedulePreparationForSurface(deferredSurface, true);
+    }
+  }, [
+    previewRuntimeRef,
+    scheduleCurrentWechatPreviewPreparation,
+    schedulePreparationForSurface,
+    visualPreviewEditingRef,
+    wechatPngConversionEnabled
   ]);
 
   useEffect(() => {
@@ -290,6 +328,7 @@ export function useEditorWechatPreparation({
     cancelWechatBackgroundPreparation,
     clearScheduledWechatPreparation,
     rememberWechatPreviewWidth,
+    resumeWechatPreparationAfterCopy,
     scheduleCurrentWechatPreviewPreparation,
     scheduleWechatPreviewPreparation
   };

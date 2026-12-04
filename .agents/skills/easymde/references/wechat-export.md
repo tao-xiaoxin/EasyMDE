@@ -58,14 +58,19 @@ activation. The static WeChat glyph retains the control's geometry while Copy
 is pending; only an unavailable capability uses native `disabled`.
 
 An article-theme, code-theme, or Custom CSS change owns cancellation of an
-active Copy. The session returns `status: cancelled` with
-`wechat-copy-cancelled`, emits an info diagnostic for the intentional
-cancellation, and emits neither a success nor a failure status. A real Adapter
-failure or residual upload remains an explicit diagnostic and side-effect
-result; cancellation does not erase it. The appearance change refreshes
-Preview only and never starts Copy automatically, so a new theme requires a
-new explicit Copy. While the new style is loading, both Copy controls remain
-focusable and expose `aria-disabled="true"` without `aria-busy`.
+active Copy and invalidation of stale Copy feedback. While Copy is in flight,
+the session returns `status: cancelled` with `wechat-copy-cancelled`, emits an
+info diagnostic for the intentional cancellation, and emits neither a success
+nor a failure status. A real Adapter failure or residual upload remains an
+explicit diagnostic and side-effect result; cancellation does not erase it. When
+an appearance change happens while idle after a previous Copy succeeded or
+failed, the editor clears stale `copied` control feedback, dismisses any stale
+`wechat-export` status notice, and cancels pending feedback reset timers without
+emitting a cancellation diagnostic or racing a subsequent explicit Copy. The
+appearance change refreshes Preview only and never starts Copy automatically, so
+a new theme requires a new explicit Copy. While the new style is loading, both
+Copy controls remain focusable and expose `aria-disabled="true"` without
+`aria-busy`.
 
 ## Activation and preparation
 
@@ -186,7 +191,7 @@ root pseudo `box-sizing` remain covered, and the relevant style/layout sets
 remain covered for each node class. Any such optimization must still visit all
 nodes, retain source markup, element dimensions, viewport signature,
 cancellation, and the initial/current/final comparisons.
-For each pseudo-element, a non-emitted value (`pseudoContent(rawContent) ===
+For `::before` and `::after`, a non-emitted value (`pseudoContent(rawContent) ===
 null`, including `none`, `normal`, and unsupported values) contributes only its
 raw `content` sentinel to freshness and skips unused pseudo-style reads,
 serialization, and asset fetch. Quoted empty and text pseudos retain full styles
@@ -275,7 +280,15 @@ width, height, baseline, vertical margins, paint offsets, and the optional
 overflow viewport; an outer inline wrapper owns that allocation without adding
 decorative paint. `R` is the measured owner border box: the styled target keeps
 its source background, border, and padding once, and the generated scene
-replaces only the target's visual descendants. For block owners, there is no
+replaces only the target's visual descendants. For inline owners, the wrapper
+aligns its bottom edge from the captured baseline, with layout containment
+keeping the child baseline out of the line. The decorated owner and SVG stay
+in normal flow so native paste can disable CSS positioning. Signed margins
+place the owner within `A` and the SVG at the captured paint offset from the
+owner's content edge after subtracting border and padding. Complementary
+horizontal margins preserve the physical offsets in RTL. The decorated owner
+retains the captured clipping or scrolling axes and its inherited context.
+For block owners, there is no
 inline `A`: the styled target remains the responsive, border-box outer scroll
 owner rather than retaining its source column's physical pixel width. An
 undecorated normal-flow `section` carrier owns the intrinsic visual width, auto
@@ -361,6 +374,13 @@ portable-HTML path.
 When PNG conversion is enabled, background preparation skips portable
 serialization, PNG rasterization, and image upload. It may still prewarm a
 hidden Preview geometry-only lease through the existing resize/layout schedule.
+During Copy, coalesce resize/layout requests for the Preview surface. After
+settlement, schedule at most one geometry preparation for the latest connected,
+current surface. Another Copy can stop that resumed debounce timer while keeping
+the deferred request pending through its own settlement. An ordinary pre-Copy
+schedule interrupted by Copy is satisfied by that Copy itself and does not
+recreate a hidden measurement lease after settlement. Discard pending requests
+on owner disposal and invalidation.
 That lease is keyed by the current source markup and measured width; source,
 theme, width, Preview disposal, abort, and owner teardown invalidate it. An
 explicit Copy may transfer one matching pending lease to its transaction, and
@@ -404,10 +424,15 @@ native-visual-only path.
 The original Safe Preview remains the source, prepared-cache key, and freshness
 owner. The Root keeps `preview`/`split` presentation separate from source mode;
 ordinary entry is `split`, and source-mode entry records the last visible width.
-If pending portable background preparation started against a visible live
-Preview that is now hidden, foreground Copy cancels that exact old producer
-and acquires the current measurement lease without waiting for obsolete shared
-resource or transition promises. The old signal still prevents late geometry
+If pending portable preparation started against a mismatched layout owner
+(either a visible live Preview that is now hidden, or a hidden measurement
+lease while the Preview is now visible), foreground Copy cancels that exact old
+producer and acquires the current owner without waiting for obsolete shared
+resource or transition promises. Raw dimension semantics always read from a
+non-layout `display:none` mirror—even when the measurement root is separate from
+the live Preview—and throw stale on structural drift during refresh. Releasing
+cached prepared state removes the cache entry without aborting an active
+foreground Copy on an unchanged Preview. The old signal still prevents late geometry
 reads and cache publication. Repeated background demands share one pending
 hidden measurement lease. An explicit Copy transfers one matching lease to its
 transaction and cleans it on success, failure, abort, stale result, timeout,
@@ -487,8 +512,10 @@ retain semantic width growth and `height:auto`. Raw `box-sizing` and dimensions
 participate in initial, current, final, and warm freshness signatures, so equal
 used geometry does not hide a raw semantic change. Raw context and
 serialization clones are separate and bounded, and all temporary display,
-attributes, and clones are restored or removed in `finally`; the batch uses at
-most two deep clones.
+attributes, and clones are restored or removed in `finally`; the visible-preview
+serialization batch uses at most two deep clones (separate from any hidden-preview
+measurement clone). Raw mirror refresh validates full element identity and
+parent-child topology atomically before synchronizing attributes.
 The ordinary portable, background, legacy, table, and ordinary-SVG mechanics
 otherwise retain their existing limits, except for the documented detached
 eligible-math SVG scene replacement and its reserved source-tree exclusions.
@@ -651,13 +678,17 @@ splitting during async image transfer): horizontal allocation deltas
 (`paintOffsetX` and `width - (paintOffsetX + imageWidth)`) are folded into the
 image's static `margin-left`/`margin-right` along with source `float`/`clear`,
 while source `vertical-align:top` and `bottom` retain their original neighboring
-line-box keywords and other modes use the measured
-`baseline - (paintOffsetY + imageHeight)` relation. When inline overflow
+line-box keywords. For every alignment, the image margin box has the measured
+allocation height. Set the top margin to `paintOffsetY` and the bottom margin
+to `height - paintOffsetY - imageHeight`. Baseline-relative modes align the
+margin-box bottom with the measured `baseline - height` offset. When inline overflow
 clipping or scrolling is active (`auto`/`scroll`/`hidden`/`clip`), replacement
 keeps a single non-positioned `display:inline-block` overflow wrapper owning the
-viewport dimensions, overflow axes, folded outer horizontal margins, and
-vertical alignment (`baseline - (viewport.offsetY + viewport.height)` or
-`baseline - inlineLayout.height`), containing one static-flow
+viewport dimensions, overflow axes, folded outer horizontal margins, and the
+same measured margin-box alignment. The wrapper uses the viewport offset and
+height to preserve the remaining vertical allocation. The
+viewport uses layout containment to keep the child line baseline out of the
+parent line calculation while preserving overflow on both axes. It contains one static-flow
 `display:inline-block` `<img>` positioned via static `margin-left`/`margin-top`
 offsets and `vertical-align:top` rather than `position:relative`/`absolute`.
 Paint placement still uses only root-local union and viewport offsets; no fixed
@@ -714,18 +745,36 @@ WeChat would otherwise replace, on each node and pseudo-element:
 `text-transform`, `white-space`, `text-indent`, `text-shadow`, `tab-size`, and
 `list-style-position`; layout defaults remain omitted. Anchors retain their
 computed `text-decoration`, including `none`, rather than inheriting a
-destination platform default. For this portable text rule, `overflow-wrap`
+destination platform default. Because WeChat's editor unwraps external `<a>`
+elements on paste, finalization also protects direct generated text-leaf
+`<span>` children of HTML `<a>` elements: idempotent text-presentation
+declarations (`color`, `text-decoration`, `font-weight`, `font-style`) are
+copied onto those leaves while remaining on `<a>`, and non-inherited
+box-decoration declarations (`border-bottom*`, non-zero `padding-bottom`, solid
+non-gradient `background-color`, and non-zero `border-radius` without other
+visible borders) move from `<a>` onto those leaves when `<a>` wraps bare text
+cleanly (ignoring generated `aria-hidden` pseudo markers) and is not owned by
+the inline-pseudo-paint link bridge, avoiding double borders or paint when `<a>`
+remains intact. Existing styled inner elements (`<span>`, `<code>`, `<strong>`,
+`<em>`) and explicit leaf overrides are never clobbered, and plain-text output
+remains unchanged. For this portable text rule, `overflow-wrap`
 alone preserves its computed source value with
 `!important` to outrank WeChat's global `word-wrap:break-word!important`
 alias; there is no blanket `!important`, platform-value hardcoding, extra
 computed read, or native PNG capture change.
-For non-SVG, non-pseudo inline `<sub>` and `<sup>` elements (alongside task
+For non-SVG, non-pseudo `<sub>` and `<sup>` elements with computed `display:inline` (alongside task
 checkbox owners and empty decoration pseudos), portable style serialization
 strips any zero line-height segment from the `font` shorthand and omits zero
 `line-height` declarations so Normalize-style `line-height: 0` rules do not
 trigger WeChat's `#1.3 line-height` structure warning; non-zero line heights,
-ordinary elements, task checkbox text pseudos, SVG nodes, and native PNG
-capture remain unchanged.
+block script elements, ordinary elements, task checkbox text pseudos, SVG nodes, and native PNG
+capture remain unchanged. For a task checkbox pseudo whose parsed content is a
+single checkmark/cross glyph (`✓`, `✔`, `✕`, `✖`, `✗`, `✘`), when its computed
+font stack relies on a non-system `@font-face` or non-sans-serif family that
+WeChat cannot load, portable style serialization normalizes the `font` shorthand
+family list and `font-family` to a portable system sans-serif stack while
+preserving size, weight, line-height, and already-portable system sans-serif
+declarations unchanged.
 
 For ordinary flow elements and generated pseudo-elements, map computed logical
 `text-align:start` and `text-align:end` to physical `left` or `right` using the
@@ -742,13 +791,49 @@ retain their existing values.
 Materialize only bounded same-origin theme backgrounds as data images. Preserve
 repeating backgrounds as CSS instead of flattening them. For a non-repeating
 multi-layer background retain gradients and materialize every safe image in
-source order with its matching size, position, and isolated stacking level.
+CSS paint order (lower layers earlier in DOM, upper layers later, all preceding
+host content) with its matching size and position.
 Expand and compact `background-repeat`, `background-position`, and
 `background-size` with CSS repeated-final-layer semantics after removed layers.
 Preserve omitted/`auto` intrinsic sizing, `cover`/`contain` object-fit
 equivalence, numeric size tokens, four-value edge offsets, and `max-width:none`
 for fixed decoration images. Generated image dimensions must not be overwritten
 by generic responsive media rules.
+
+For a visible HTML `<hr>` whose computed background is a single safe static
+`data:image/svg+xml` URL, both asynchronous and synchronous serialization
+capture a strictly validated static geometric SVG AST (`svg`, `g`, `path`,
+`circle`, `ellipse`, `rect`, `line`, `polygon`, `polyline` only; finite bounded
+numeric attributes and safe solid colors; no scripts, event handlers, external
+references, `url()`, `foreignObject`, `use`, `image`, `style`, `text`, or
+animation) and project the finalized `<hr>` clone into a portable responsive
+`section` flexbox container (`max-width:100%`, preserved semantic margins,
+explicitly retained `box-sizing:content-box` when present rather than forcing
+`border-box`, responsive width, height, and opacity, with no fixed desktop width
+override and no plain-text artifacts) holding inline `<svg>` tiles sized and
+distributed from `background-repeat`, `background-size`, and
+`background-position` on physical axes. Preserve SVG stroke width, dash lengths,
+and positive opacity values at round-trip precision, require fillable
+polylines/polygons to enclose area, and admit stroked zero-length
+lines/polylines/polygons only when effective `stroke-linecap` is `round` or
+`square`.
+`contain`, `cover`, and single-`auto` sizes resolve the tile aspect ratio from
+intrinsic width and height when both are present, otherwise from the `viewBox`
+ratio. `preserveAspectRatio` controls the SVG artwork inside that tile; `none`
+and `slice` preserve the full slot viewport. An intrinsic fit retains its
+letterboxed viewport for internal alignment and clipping. If repeat needs more
+than one letterboxed tile, keep the ordinary divider.
+Ignore floating-point noise symmetrically when comparing tile dimensions,
+counting spaced tiles, or checking scaled `cover` bounds against the divider in
+pixels. Evaluate tile placement, clipping, and vertical repetition against the
+background positioning and painting areas: admit a padded or bordered divider
+when its single positioned tile fits inside and aligns identically with the
+projected content box, and keep the ordinary divider when vertical or horizontal
+repetition, asymmetric insets, or clipping cannot be reproduced faithfully or
+when `cover` cannot guarantee an uncropped box across narrower destinations. Unsafe, unsupported, multi-layer, invalid, or
+oversized SVG data URLs remain stripped to `none`. Source `<hr>` SVG background
+inputs participate in freshness signatures so style changes invalidate prepared
+payloads.
 
 An empty generated pseudo retains an invisible whitespace carrier only when no
 image child is actually materialized, except for the task checkbox paint path
@@ -758,6 +843,20 @@ materialized image would otherwise start after the inherited line box and paint
 outside the pseudo's fixed geometry. Repeating raster backgrounds, gradients,
 colors, shadows, filtered SVG/remote URLs, and other CSS-only empty decorations
 still retain the whitespace carrier because they do not append an image child.
+Omit an out-of-flow (`position: absolute` or `position: fixed`) empty or
+whitespace-only pseudo-element without SVG content when its computed `transform`
+collapses painted 2D area to zero (singular 2D `matrix(...)`, dependent 3D basis
+vectors in `matrix3d(...)`, a singular projection in the pasted flat context, or
+an explicit zero-scale function in a planar CSSOM transform list). WeChat
+strips positioning on Save+Refresh and
+turns zero-area overlays into phantom normal-flow blocks. Preserve non-singular
+transforms, authored textual pseudos, and normal-flow (`static`/`relative`)
+pseudos whose layout box participates in Preview spacing. Host `transform-style`
+and `perspective` are absent from the exported context. Zero-angle and pure Z-axis
+pseudo rotations retain the flat projection. Preserve a candidate conservatively
+when its independent `rotate` cannot be parsed or may tilt it out of plane.
+Pseudo transform, rotation, and the zero-area decision participate in freshness
+across root and non-root elements.
 
 Eligible static inline pseudo paint is captured once while the existing
 asynchronous or synchronous XHTML style walk already owns the computed owner
@@ -775,12 +874,36 @@ transaction boundaries; DOM mutation freshness alone is insufficient.
 Textual pseudo content remains unchanged. The modern and synchronous serializers
 use the same actual-appended-layer decision.
 
-Materialized overlays sit at an isolated negative stacking level behind copied
-text. Normalize percentage positions before centered-axis composition; follow
-CSS missing-axis defaults for one-token positions and axis order for
-keyword/offset pairs. Do not reactivate fixed/sticky positioning; neutralize
-offsets inert under static positioning when creating a relative containing
-block. Preserve safe non-root decoration dimensions, positioning, flex sizing,
+Single empty-decoration theme images stay direct normal-flow `<img>` children to
+preserve intrinsic decoration footprints. Inline phrasing hosts
+(`display:inline`) keep safe inline `data:image/*` CSS backgrounds instead of
+inserting block-level backdrop carriers that would split inline text flow.
+Materialized overlays behind content, multi-layer stacks, and `cover`/`contain`
+layers on eligible container hosts use normal-flow `aria-hidden` backdrop
+carriers. A flow-root shell with the host's top padding as its height and the
+opposite top margin consumes zero flow space, emitting responsive negative
+percentage horizontal bleed only when the host is a block-level container with
+an exact horizontal content-box fraction (zero horizontal border, zero
+horizontal margin when `width:auto`, unclamped `min-width`/`max-width`, and no
+non-zero fixed `px` padding mixed with percentage padding), falling back to
+resolved pixel bleed otherwise. The full-height inner
+flex paint box overflows the shell and uses left-to-right axes, so sibling
+margins and content direction are preserved. It wraps a non-positioned slot
+`<span>` and static `<img>`
+with no `position:absolute`, no `z-index`, no `transform` on `<img>`, and no
+`line-height:0`, so native WeChat Paste/Save `position` stripping and `<img>`
+static-wrapping cannot displace the backdrop or inflate host height. When a
+`flex`/`inline-flex` host carries a materialized overlay, convert the outer host
+to `block`/`inline-block` and move its flex-container declarations and original
+children into a following `isolation:isolate` flex wrapper so prepended backdrop
+carriers stack behind the content row without collapsing flex-item margins or
+changing DOM paint order. Detach generated backdrop carriers during connected
+plain-text measurement and restore them before final checks so `text/plain`
+stays unchanged. Normalize percentage positions before centered-axis
+composition; follow CSS missing-axis defaults for one-token positions and axis
+order for keyword/offset pairs. Do not reactivate fixed/sticky positioning;
+neutralize stale offset declarations when a source host was `fixed`/`sticky`.
+Preserve safe non-root decoration dimensions, positioning, flex sizing,
 float, overflow, box sizing, borders, and quoted-literal pseudo-element
 decoration. Omit `attr()` and counter pseudo content. Exporter-owned
 `aria-hidden` and `leaf` markers may remain.
@@ -848,8 +971,9 @@ retains the original padding. The outer SECTION keeps quote paint and spacing;
 the float keeps the captured marker position without allocating an extra row
 when native Save removes absolute positioning. Preserve percentage padding on
 the inner carrier rather than subtracting source-column pixels from marker
-offsets. Admission rejects responsive or opposite-edge pseudo anchoring,
-unsupported owner sizing and incompatible geometry before projection. In
+offsets. Admission falls back to the ordinary pseudo-element path for RTL quotes and
+rejects responsive or opposite-edge pseudo anchoring, unsupported owner sizing
+and incompatible geometry before projection. In
 horizontal writing, physical and logical owner width caps must describe the
 same admitted axis; the neutral `none` and full-column `100%` cases are valid.
 Read and freeze every physical and logical pseudo sizing bound explicitly; an
@@ -866,7 +990,24 @@ container-relative only while the authored portable rule still wins the CSS
 cascade. It records the qualification and effective padding in freshness; an
 inline, logical, shorthand, higher-specificity, or `!important` override
 falls back to the effective source padding instead of silently replacing the
-Preview semantics. Viewport functions such as `clamp()` and `calc()` are not
+Preview semantics. Uncertain padding-affecting selectors still trigger this
+fallback. A rule with only color declarations and no padding-affecting children
+does not affect qualification. Disabled stylesheets and stylesheets with
+nonmatching media are skipped before rule access. The per-property cache checks
+sheet identity, disabled state, and top-level media text. It samples live media
+queries for the sheets, rules, and imports encountered during compilation,
+including when the viewport dimensions are unchanged. Rebuilding replaces the
+set of queries and reuses queries still needed by that index. Empty media and
+`all` need no query object. Rule edits inside an existing sheet require a
+semantics refresh, as with other in-place CSSOM rule edits. Readable `@scope`
+and `@container` groups are skipped only when their complete subtree has no
+possible padding declaration.
+The index treats `all`, both logical padding axes, same-rule logical/reset
+declarations alongside the portable token, and pending-substitution CSSOM
+padding declarations as possible horizontal padding overrides because vertical
+writing can map block padding to either side and `all` resets padding.
+The index still falls back for padding in a context-dependent group or when
+it cannot inspect a rule. Viewport functions such as `clamp()` and `calc()` are not
 portable through the WeChat editor because its Save path removes them. Wrap
 text leaves and encode code-line breaks while keeping each source line
 non-wrapping.
@@ -907,7 +1048,8 @@ validated. The asynchronous and synchronous style serializers share this owner,
 and its raw semantic participates in ordinary fidelity freshness signatures so
 equal used pixels with different source semantics are not reused.
 The generated, empty absolute `pre::before` frame decoration uses a portable
-normal-flow header in the copied tree. Its band transfers the source's reserved
+normal-flow header in the copied tree with `direction:ltr` so traffic-light
+dots keep their physical left anchor under RTL. Its band transfers the source's reserved
 top padding; offsets, margins, dimensions, borders, and paint come from the
 effective source styles. Only copied PRE top padding is transferred, and code
 padding remains intact. Neither header nor marker depends on positioning that
@@ -920,29 +1062,38 @@ node containing one ASCII space with U+2060 so native Save retains its paint.
 Keep other marker content, ordinary whitespace, other pseudos, Source and all
 frame styles unchanged; the paint-only header still adds no plaintext character.
 The PHP-generated H1-H4 prefix/content/suffix template may preserve an empty
-painted suffix with one U+2060 Text node. Identify the complete ordered template
-in the paired Source/clone walk; require an empty Source suffix, finite positive
-geometry, its own visible computed state and background paint. Measurement-host
+painted prefix or suffix with one U+2060 Text node. Identify the complete
+ordered non-special-layout template in the paired Source/clone walk; require an
+empty Source prefix or suffix, finite positive geometry, its own visible
+computed state, and visible retained paint (background paint, a visible border
+edge with positive width, or a visible non-zero `box-shadow`). Measurement-host
 opacity does not suppress a valid candidate. After normalizing text leaves,
-append only to a marked suffix still contained in the output and still empty.
-Keep image, pseudo, authored, hidden, transparent and ordinary nodes unchanged.
-Root-scoped export Text records restore its empty original value during connected
-plaintext measurement and restore encoded values in `finally`, alongside the
-fenced-code records; this must add no plaintext character or line boundary.
-The paired pseudo serializer may apply the same transport only to a generated
-H1-H4 `::after` whose parsed content is empty or whitespace-only, whose visible
-block-flow box has positive emitted dimensions, and whose emitted CSS retains
-paint after URL filtering or materialization. Retained paint is background
-paint or at least one border edge with a visible color and positive emitted
-width; zero-alpha transparent edges supply geometry only, while nonzero-alpha
-colors count as visible paint. A shape whose every border color is transparent
-or invisible stays on the existing path. Root, special-layout, textual, hidden,
+append only to a marked prefix or suffix still contained in the output and
+still empty. Keep image, pseudo, authored, hidden, transparent and ordinary
+nodes unchanged. Both template prefix and suffix visibility participate in
+freshness. Root-scoped export Text records restore its empty original value
+during connected plaintext measurement and restore encoded values in `finally`,
+alongside the fenced-code records; this must add no plaintext character or line
+boundary.
+The paired pseudo serializer may apply the same transport to a generated
+normal-flow (`block` or `inline-block`) H1-H4 `::before` or `::after` whose
+parsed content is empty or whitespace-only, whose visible box has positive
+emitted dimensions (preserving raw positive bounded percentage `width`/`height`
+for normal-flow pseudos), and whose emitted CSS retains paint after URL
+filtering or materialization. Retained paint is background paint, at least one
+border edge with a visible color and positive emitted width (excluding explicit
+`none`/`hidden` styles), or a visible non-zero `box-shadow`; zero-alpha
+transparent edges supply geometry only, while nonzero-alpha colors count as
+visible paint. A shadow with no offset or blur requires positive spread in both
+inset and outset modes. A shape whose paint is transparent, hidden, or zero-extent stays
+on the existing path. Root, special-layout, textual, hidden,
 absolute/fixed/sticky, zero-size, and unexportable pseudos remain on the
 existing path. Replace only
 the generated clone's whitespace Text (space, tab, or non-breaking space) with
 one U+2060 glyph, and register its original whitespace content and the encoded
-glyph with the same root Text owner. The heading-after visibility input
-participates in freshness without widening unrelated pseudo signatures.
+glyph with the same root Text owner. Heading `::before` and `::after`
+visibility inputs and raw normal-flow pseudo percentage dimensions participate
+in freshness without widening unrelated pseudo signatures.
 The canonical `pseudoContent()` boundary decodes CSSOM quoted strings with CSS
 character escapes before this qualification: up to six hexadecimal digits and
 one following CSS whitespace code point form one code point (`\9 ` and
@@ -973,10 +1124,23 @@ plaintext normalization, which restores and then reinstates only that owned
 Text record. Source remains unchanged. This transport requires independent
 native Paste/Save retention verification; PRE or heading-after evidence does
 not prove this before-carrier's native behavior or cross-width fidelity.
-The exporter-owned portable root projection adds only `max-width:100%` and
-`margin:0 auto` after computed Preview styles. This root-level declaration step
-is separate from hidden-surface measurement, whose lease retains the original paper
-geometry; it does not encode a fixed MDNice spacing value.
+For eligible empty absolute heading `::after` bars below the heading border,
+the shared normal-flow projection preserves the gap to the following content
+using the existing adjoining-margin calculation. When walking into a
+following block, a leading in-flow `inline` or `inline-block` with a finite,
+positive first box ends the margin chain just like direct text. Keep the
+adjoining block margins already found and exclude the inline box's margins.
+An unmeasurable leading box or an out-of-flow child retains the conservative
+fallback. The following sibling itself must still meet the block admission.
+The exporter-owned portable root projection adds `max-width:100%` and
+`margin:0 auto` after computed Preview styles, and clamps finite positive pixel
+`padding-left` and `padding-right` values exceeding `16px` on the serialized
+root `<section>` to `16px` so wide desktop theme side padding cannot crush
+narrow mobile WeChat Reader columns; values at or below `16px`, non-pixel
+values, vertical root padding, borders, backgrounds, and descendant padding
+remain unchanged. This root-level declaration step is separate from
+hidden-surface measurement, whose lease retains the original paper geometry; it
+does not encode a fixed MDNice spacing value.
 
 ## Layout and special content
 
@@ -1046,9 +1210,11 @@ paint is admitted only when the source owner has the approved zero-border and
 zero-padding, auto-height flow, finite first/last direct child border edges,
 non-negative margins, and no inline, float, transform, clearance,
 fragmentation, authored inline text, or unsupported paint semantics; its
-source-relative offsets become one neutral wrapper gradient. Tasks, `ol`,
-counters, custom marker/image semantics, and mixed unsupported list trees stay
-on the existing path. The exporter never emits `ol > section`; projecting a
+source-relative offsets become one neutral wrapper gradient. Admission also
+covers unordered lists whose `list-style-type` is a static quoted string and
+unordered items with `list-style-type: none` whose `::before` is a proven
+visible, static inline text marker. Tasks, `ol`, counters, `list-style-image`,
+unsupported pseudos, and mixed unsupported list trees stay on the existing path. The exporter never emits `ol > section`; projecting a
 mixed list into task sections plus rebuilt ordinary list runs inside a legal
 block container remains UNVERIFIED. Never change source controls, invent platform colors or
 emoji, duplicate native list bullets, or keep an INPUT as proof of a
@@ -1156,8 +1322,22 @@ positive padding, task lists, custom counters/images/pseudos, mixed directions,
 and non-horizontal writing remain unchanged. Measurement uses a temporary
 native marker probe, participates in freshness, cleans up on every exit, and
 fails explicitly when geometry is unavailable.
+For ordinary native `ol`/`ul` markers, the portable serializer copies computed
+`::marker` foreground color, font weight, and font size only when they differ
+from the item's text. After structural normalization, surviving native `li`
+clones and nested-list `section[role=listitem]` replacements that still draw
+native markers carry those values for marker inheritance. The nested-list
+projection transfers the sampled paint to the replacement before finalization.
+Direct content keeps its original text paint through existing text leaves and
+child styles.
+No marker glyph, stylesheet, or replacement numbering is emitted. The same
+paint inputs participate in prepared-payload freshness on both Copy paths.
+Task owners, custom marker content, counters, marker images, and non-native
+types keep their existing handling. This paint transfer is independent of the
+zero-padding gutter measurement and does not change Preview.
 An exporter-generated direct text leaf immediately following a proven visible,
-static inline `LI::before` text marker omits the internal `leaf` attribute and
+static inline `LI::before` text marker (including after that `LI` is projected
+to `section[role=listitem]`) omits the internal `leaf` attribute and
 keeps ordinary inline display. This prevents WeChat from upgrading that one
 text run to a block `SECTION`; every other generated or authored leaf retains
 the existing path. Eligibility is generation-owned and excludes tasks,
@@ -1170,13 +1350,20 @@ Save keeps the caption in the task item's inline formatting context. Nested
 formatting, atomic elements, authored or unregistered text, intervening nodes,
 and ambiguous ownership retain the existing text-leaf path; no other text leaf
 may use this exception.
-For an ordinary zero-spacing table, an opaque solid `THEAD` paint may be copied
-onto otherwise transparent `TH` cells because WeChat removes group background
-paint. Cell/row paint, images, gradients, alpha, row spans, contents layout, and
-math/SVG tables remain unchanged. A separate ordinary table whose Source owns
+For an ordinary table with `border-collapse: collapse` or zero
+`border-spacing` (including multi-token CSSOM values such as `0px 0px` and
+unitless zero tokens), an opaque solid `THEAD` paint may be copied onto
+otherwise transparent `TH` cells because WeChat removes group background
+paint; both `border-collapse` and `border-spacing` participate in table header
+paint freshness. Cell/row paint, images, gradients, alpha, row spans, contents
+layout, non-zero `separate` border spacing, and math/SVG tables remain
+unchanged. A separate ordinary table whose Source owns
 `separate` borders, a positive radius, and two-axis `hidden`/`clip` retains that
 collapse and clip metadata while the outer generated section remains the sole
 horizontal scroll owner.
+A native auto-layout table with separate borders, zero spacing and visible
+overflow on both axes also keeps separate borders when a rounded corner meets
+a painted border. Its generated section continues to own horizontal scrolling.
 The ordinary dimension matrix must also cover modern/legacy parity for eligible
 raw tuples, the seven-field grammar and positive percentage-edge requirement,
 invalid `calc()`/negative/unit/zero-edge cases, and the excluded root, pseudo,

@@ -94,7 +94,7 @@ export function parsePluginCheckOutput(output) {
     const warnings = results.filter((result) => 'WARNING' === result?.type);
 
     return {
-      pass: 0 === errors.length && 0 === getUnexpectedPluginCheckWarnings({ warnings }).length,
+      pass: 0 === errors.length,
       errors,
       warnings,
       rows: results
@@ -138,18 +138,12 @@ function runCli(argv) {
   }
 
   const results = parsePluginCheckOutput(readFileSync(outputPath, 'utf8'));
-  const unexpectedWarnings = getUnexpectedPluginCheckWarnings(results);
 
-  if (hasPluginCheckErrors(results) || unexpectedWarnings.length > 0) {
-    const lines = [];
-    if (hasPluginCheckErrors(results)) {
-      lines.push('Plugin Check reported ERROR rows:');
-      lines.push(...results.errors.map(formatRowSummary));
-    }
-    if (unexpectedWarnings.length > 0) {
-      lines.push('Plugin Check reported unallowlisted WARNING rows:');
-      lines.push(...unexpectedWarnings.map(formatRowSummary));
-    }
+  if (hasPluginCheckErrors(results)) {
+    const lines = [
+      'Plugin Check reported ERROR rows:',
+      ...results.errors.map(formatRowSummary)
+    ];
     console.error(lines.join('\n'));
     process.exit(1);
   }

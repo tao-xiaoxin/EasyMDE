@@ -1372,6 +1372,20 @@ test("hasRuntimeWordPressI18nImport does not misclassify multi-statement value i
 		true,
 	);
 
+	// Import syntax inside string or template literals must not trigger false positives.
+	assert.equal(
+		hasRuntimeWordPressI18nImport(
+			'const example = \'import("@wordpress/i18n")\';\nconst req = `require("@wordpress/i18n")`;',
+		),
+		false,
+	);
+	assert.equal(
+		hasRuntimeWordPressI18nImport(
+			'const mod = await import("@wordpress/i18n");',
+		),
+		true,
+	);
+
 	const root = makeTempRoot();
 	try {
 		writeText(
@@ -1451,6 +1465,7 @@ test("JS i18n static validator rejects dynamic msgid/context, wrong domain, and 
 				'const b = _x("Open", "button", "easymde");',
 				'const c = i18n._n("%s item", "%s items", count, "easymde");',
 				'const d = _nx("%s item", "%s items", count, "list", "easymde");',
+				"class Example { constructor() {} toString() { return ''; } }",
 			].join("\n"),
 			"valid.ts",
 		),

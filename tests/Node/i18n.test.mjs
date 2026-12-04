@@ -19,9 +19,17 @@ import {
 	collectPhpSourceFiles,
 	compileJsCatalog,
 	compileMo,
+	discoverJsI18nImporters,
+	extractPrintfPlaceholders,
+	findPoActiveEntriesAfterObsoleteBlock,
+	findPoPlaceholderMismatches,
+	hasRuntimeWordPressI18nImport,
 	makePot,
+	managedJsCatalogs,
 	normalizePotSourceReferences,
 	parsePoEntries,
+	validateJsI18nCalls,
+	validateJsI18nSources,
 } from "../../scripts/i18n.mjs";
 
 const repoRoot = new URL("../..", import.meta.url).pathname;
@@ -30,8 +38,7 @@ const productionRoots = [
 	"includes",
 	"src",
 	"templates",
-	"assets/js/admin",
-	"frontend/src/integrations/preview-runtime",
+	"frontend/src",
 ];
 const translationFunctions = [
 	"__",
@@ -69,9 +76,20 @@ function collectFiles(path, predicate, files = []) {
 	return files;
 }
 
+function isProductionTextFile(file) {
+	const normalized = file.replaceAll("\\", "/");
+	if (normalized.includes("/frontend/src/test/")) {
+		return false;
+	}
+	if (/(?:\.(?:test|spec)|-test-harness|\.test-harness)\.(?:ts|tsx|js|jsx)$/.test(normalized)) {
+		return false;
+	}
+	return /\.(?:php|js|ts|tsx)$/.test(normalized);
+}
+
 function productionText() {
 	return productionRoots
-		.flatMap((root) => collectFiles(root, (file) => /\.(?:php|js|ts)$/.test(file)))
+		.flatMap((root) => collectFiles(root, isProductionTextFile))
 		.map((file) => readFileSync(file, "utf8"))
 		.join("\n");
 }
@@ -83,6 +101,43 @@ function sourceSlice(file, marker) {
 	assert.notEqual(index, -1, `${marker} not found in ${file}`);
 
 	return source.slice(index);
+}
+
+function sourceBetween(file, startMarker, endMarker) {
+	const source = readFileSync(join(repoRoot, file), "utf8");
+	const start = source.indexOf(startMarker);
+	assert.notEqual(start, -1, `${startMarker} not found in ${file}`);
+
+	const contentStart = start + startMarker.length;
+	if (!endMarker) {
+		return source.slice(contentStart);
+	}
+
+	const end = source.indexOf(endMarker, contentStart);
+	assert.notEqual(
+		end,
+		-1,
+		`${endMarker} not found after ${startMarker} in ${file}`,
+	);
+
+	return source.slice(contentStart, end);
+}
+
+function phpMethodBody(file, methodSignature) {
+	const source = readFileSync(join(repoRoot, file), "utf8");
+	const start = source.indexOf(methodSignature);
+	assert.notEqual(start, -1, `${methodSignature} not found in ${file}`);
+	const nextMethod = source.indexOf(
+		"\n\tpublic ",
+		start + methodSignature.length,
+	);
+	const nextPrivate = source.indexOf(
+		"\n\tprivate ",
+		start + methodSignature.length,
+	);
+	const boundaries = [nextMethod, nextPrivate].filter((idx) => idx !== -1);
+	const end = boundaries.length ? Math.min(...boundaries) : source.length;
+	return source.slice(start, end);
 }
 
 function makeTempRoot() {
@@ -103,38 +158,179 @@ function phpStringKeys(source) {
 	);
 }
 
-function jsAdminStringKeys() {
-	const keys = new Set();
-
-	collectFiles("assets/js/admin", (file) => file.endsWith(".js")).forEach(
-		(file) => {
-			const source = readFileSync(file, "utf8");
-			for (const match of source.matchAll(
-				/getString\(\s*['"]([A-Za-z][A-Za-z0-9]*)['"]/g,
-			)) {
-				keys.add(match[1]);
-			}
-		},
+function tsQuotedStringKeys(source) {
+	return new Set(
+		[...source.matchAll(/['"]([A-Za-z][A-Za-z0-9]*)['"]/g)].map(
+			(match) => match[1],
+		),
 	);
+}
 
-	return keys;
+function tsObjectLiteralPropertyKeys(source) {
+	return new Set(
+		[...source.matchAll(/\b([A-Za-z][A-Za-z0-9]*)\s*:/g)].map(
+			(match) => match[1],
+		),
+	);
+}
+
+function assertKeyParity(label, phpKeys, tsKeys, allowedPhpOrphans = new Set()) {
+	assert.ok(phpKeys.size > 0, `${label}: PHP string key set must be non-empty`);
+	assert.ok(tsKeys.size > 0, `${label}: TS string key set must be non-empty`);
+
+	const missingInPhp = [...tsKeys].filter((key) => !phpKeys.has(key)).sort();
+	const orphanedInPhp = [...phpKeys]
+		.filter((key) => !tsKeys.has(key) && !allowedPhpOrphans.has(key))
+		.sort();
+
+	assert.deepEqual(
+		missingInPhp,
+		[],
+		`${label}: TS bootstrap keys missing in PHP`,
+	);
+	assert.deepEqual(
+		orphanedInPhp,
+		[],
+		`${label}: unexpected orphaned PHP string keys`,
+	);
 }
 
 function jsFrontendStringKeys() {
 	const keys = new Set();
 
-	collectFiles("frontend/src/integrations/preview-runtime", (file) => file.endsWith(".ts")).forEach(
-		(file) => {
-			const source = readFileSync(file, "utf8");
-			for (const match of source.matchAll(
-				/stringValue\(\s*config\s*,\s*['"]([A-Za-z][A-Za-z0-9]*)['"]/g,
-			)) {
-				keys.add(match[1]);
-			}
-		},
-	);
+	collectFiles(
+		"frontend/src/integrations/preview-runtime",
+		(file) => file.endsWith(".ts") && !file.endsWith(".test.ts"),
+	).forEach((file) => {
+		const source = readFileSync(file, "utf8");
+		for (const match of source.matchAll(
+			/stringValue\(\s*config\s*,\s*['"]([A-Za-z][A-Za-z0-9]*)['"]/g,
+		)) {
+			keys.add(match[1]);
+		}
+	});
+
+	collectFiles(
+		"frontend/src/integrations/browser/code-copy",
+		(file) => file.endsWith(".ts") && !file.endsWith(".test.ts"),
+	).forEach((file) => {
+		const source = readFileSync(file, "utf8");
+		for (const match of source.matchAll(
+			/requiredString\(\s*config\s*,\s*['"]([A-Za-z][A-Za-z0-9]*)['"]/g,
+		)) {
+			keys.add(match[1]);
+		}
+	});
 
 	return keys;
+}
+
+function findFileScopePhpGettextCalls(source, file = "source.php") {
+	const topLevelChunks = [];
+	let currentChunk = "";
+	let depth = 0;
+	let index = 0;
+
+	while (index < source.length) {
+		const ch = source[index];
+		const next = source[index + 1];
+
+		if ("/" === ch && "/" === next) {
+			index += 2;
+			while (index < source.length && "\n" !== source[index]) {
+				index += 1;
+			}
+			continue;
+		}
+		if ("#" === ch && "[" !== next) {
+			index += 1;
+			while (index < source.length && "\n" !== source[index]) {
+				index += 1;
+			}
+			continue;
+		}
+		if ("/" === ch && "*" === next) {
+			index += 2;
+			while (
+				index < source.length &&
+				!("*" === source[index] && "/" === source[index + 1])
+			) {
+				index += 1;
+			}
+			index = Math.min(source.length, index + 2);
+			if (0 === depth) {
+				currentChunk += " ";
+			}
+			continue;
+		}
+		if ("<" === ch && "<" === next && "<" === source[index + 2]) {
+			const rest = source.slice(index + 3);
+			const heredocMatch = rest.match(/^[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[ \t]*\r?\n/);
+			if (heredocMatch) {
+				const tag = heredocMatch[2];
+				index += 3 + heredocMatch[0].length;
+				const closePattern = new RegExp(`^[ \\t]*${tag}(?:;|\\r?\\n|$)`, "m");
+				const closeMatch = source.slice(index).match(closePattern);
+				if (closeMatch) {
+					index += closeMatch.index + closeMatch[0].length;
+				} else {
+					index = source.length;
+				}
+				if (0 === depth) {
+					currentChunk += " ";
+				}
+				continue;
+			}
+		}
+		if ("'" === ch || '"' === ch) {
+			const quote = ch;
+			const start = index;
+			index += 1;
+			while (index < source.length) {
+				if ("\\" === source[index]) {
+					index += 2;
+					continue;
+				}
+				const current = source[index];
+				index += 1;
+				if (current === quote) {
+					break;
+				}
+			}
+			if (0 === depth) {
+				currentChunk += source.slice(start, index);
+			}
+			continue;
+		}
+		if ("{" === ch) {
+			if (0 === depth && currentChunk.length > 0) {
+				topLevelChunks.push(currentChunk);
+				currentChunk = "";
+			}
+			depth += 1;
+			index += 1;
+			continue;
+		}
+		if ("}" === ch) {
+			depth = Math.max(0, depth - 1);
+			index += 1;
+			continue;
+		}
+
+		if (0 === depth) {
+			currentChunk += ch;
+		}
+		index += 1;
+	}
+
+	if (currentChunk.length > 0) {
+		topLevelChunks.push(currentChunk);
+	}
+
+	const topLevel = topLevelChunks.join("\n");
+	return [...topLevel.matchAll(phpTranslationCallPattern())].map(
+		(match) => `${file}: ${match[1]}(${match[2].replace(/\s+/g, " ")})`,
+	);
 }
 
 test("POT source references normalize Windows path separators", () => {
@@ -282,23 +478,432 @@ test("PHP translation domain check matches real gettext calls", () => {
 });
 
 test("PHP-injected string config covers JavaScript user-facing string reads", () => {
-	const adminKeys = phpStringKeys(
-		sourceSlice(
-			"src/Admin/AdminEditorStrings.php",
-			"public static function get_strings",
+	// 1. Public frontend bootstrap strings.
+	const frontendPhpKeys = phpStringKeys(
+		sourceBetween(
+			"src/Frontend/FrontendAssets.php",
+			"'strings'    => array(",
+			"\n\t\t\t\t),",
 		),
 	);
-	const frontendKeys = phpStringKeys(
-		sourceSlice("src/Frontend/FrontendAssets.php", "'strings'"),
+	const frontendJsKeys = jsFrontendStringKeys();
+	assertKeyParity("public frontend strings", frontendPhpKeys, frontendJsKeys);
+
+	// 2. AdminEditorStrings::get_strings() keys are completely consumed by AdminAssets & get_context_menu_strings().
+	const adminStringsPhpKeys = phpStringKeys(
+		phpMethodBody(
+			"src/Admin/AdminEditorStrings.php",
+			"public static function get_strings()",
+		),
+	);
+	const adminAssetsSource = readFileSync(
+		join(repoRoot, "src/Admin/AdminAssets.php"),
+		"utf8",
+	);
+	const contextMenuPhpBody = phpMethodBody(
+		"src/Admin/AdminEditorStrings.php",
+		"public static function get_context_menu_strings(",
+	);
+	const adminStringsConsumed = new Set([
+		...[...adminAssetsSource.matchAll(/\$strings\['([A-Za-z][A-Za-z0-9]*)'\]/g)].map(
+			(match) => match[1],
+		),
+		...[...contextMenuPhpBody.matchAll(/\$strings\['([A-Za-z][A-Za-z0-9]*)'\]/g)].map(
+			(match) => match[1],
+		),
+	]);
+	assertKeyParity(
+		"AdminEditorStrings::get_strings() consumption",
+		adminStringsPhpKeys,
+		adminStringsConsumed,
 	);
 
+	// 3. Context menu strings parity.
+	assertKeyParity(
+		"contextMenu strings",
+		phpStringKeys(contextMenuPhpBody),
+		tsQuotedStringKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/editor-root-bootstrap.ts",
+				"const keys: ReadonlyArray<keyof EditorContextMenuBootstrapStrings> = [",
+				"];",
+			),
+		),
+	);
+
+	// 4. Immersive editor strings parity.
+	assertKeyParity(
+		"immersiveStrings",
+		phpStringKeys(
+			phpMethodBody(
+				"src/Admin/AdminEditorStrings.php",
+				"public static function get_immersive_strings(",
+			),
+		),
+		tsQuotedStringKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/editor-root-bootstrap.ts",
+				"immersiveStrings: Object.fromEntries(",
+				"].map(",
+			),
+		),
+	);
+
+	// 5. Custom CSS dialog strings & variable IDs parity.
+	assertKeyParity(
+		"customCssDialog strings",
+		phpStringKeys(
+			phpMethodBody(
+				"src/Admin/AdminEditorStrings.php",
+				"public static function get_custom_css_dialog_strings()",
+			),
+		),
+		tsQuotedStringKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/appearance-bootstrap.ts",
+				"const CUSTOM_CSS_DIALOG_STRING_KEYS = [",
+				"] as const;",
+			),
+		),
+	);
+	const customCssVarPhpIds = new Set(
+		[
+			...phpMethodBody(
+				"src/Admin/AdminEditorStrings.php",
+				"public static function get_custom_css_variables()",
+			).matchAll(/'id'\s*=>\s*'([A-Za-z][A-Za-z0-9]*)'/g),
+		].map((match) => match[1]),
+	);
+	assertKeyParity(
+		"customCssVariables IDs",
+		customCssVarPhpIds,
+		tsQuotedStringKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/appearance-bootstrap.ts",
+				"export const CUSTOM_CSS_VARIABLE_IDS = [",
+				"] as const;",
+			),
+		),
+	);
+
+	// 6. EditorRoot bootstrap sub-section strings parity against TS bootstrap contracts.
+	assertKeyParity(
+		"document.strings",
+		phpStringKeys(
+			sourceBetween(
+				"src/Admin/AdminAssets.php",
+				"'document'                      => array(",
+				"'appearance'",
+			).split("'strings'")[1],
+		),
+		new Set(["editorLabel"]),
+	);
+	const appearancePhpStrings = phpStringKeys(
+		sourceBetween(
+			"src/Admin/AdminAssets.php",
+			"'appearance'                    => array(",
+			"'fonts'",
+		).split("'strings'")[1],
+	);
+	appearancePhpStrings.delete("customCssDialog");
+	assertKeyParity(
+		"appearance.strings",
+		appearancePhpStrings,
+		tsQuotedStringKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/appearance-bootstrap.ts",
+				"    'customCssDialog'\n  >> = [",
+				"];",
+			),
+		),
+	);
+	assertKeyParity(
+		"fonts.strings",
+		phpStringKeys(
+			sourceBetween(
+				"src/Admin/AdminAssets.php",
+				"'fonts'                         => array(",
+				"'imageUpload'",
+			).split("'strings'")[1],
+		),
+		tsObjectLiteralPropertyKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/font-controls-bootstrap.ts",
+				"function parseStrings(value: unknown): FontControlsStrings {",
+				"};",
+			).split("return {")[1],
+		),
+	);
+	assertKeyParity(
+		"imageUpload.strings",
+		phpStringKeys(
+			sourceBetween(
+				"src/Admin/AdminAssets.php",
+				"'imageUpload'                   => array(",
+				"'settings'",
+			).split("'strings'")[1],
+		),
+		tsObjectLiteralPropertyKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/image-upload-bootstrap.ts",
+				"strings: {",
+				"},",
+			),
+		),
+	);
+	assertKeyParity(
+		"layout.status strings",
+		phpStringKeys(
+			sourceBetween(
+				"src/Admin/AdminAssets.php",
+				"'layout'                        => array(",
+				"'localDrafts'",
+			).split("'status'")[1],
+		),
+		tsObjectLiteralPropertyKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/editor-layout-bootstrap.ts",
+				"status: Readonly<{",
+				"}>;",
+			),
+		),
+	);
+	assertKeyParity(
+		"localDrafts.strings",
+		phpStringKeys(
+			sourceBetween(
+				"src/Admin/AdminAssets.php",
+				"'localDrafts'                   => array(",
+				"'mediaPicker'",
+			).split("'strings'")[1],
+		),
+		tsObjectLiteralPropertyKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/local-drafts-bootstrap.ts",
+				"strings: {",
+				"},",
+			),
+		),
+	);
+	const mediaPickerPhpStrings = new Set(
+		[
+			...phpStringKeys(
+				sourceBetween(
+					"src/Admin/AdminAssets.php",
+					"'mediaPicker'                   => array(",
+					"'preview'",
+				),
+			),
+		].filter((key) =>
+			["defaultAlt", "insertMedia", "placeholderAlt"].includes(key),
+		),
+	);
+	const mediaPickerTsStrings = new Set(
+		[
+			...sourceBetween(
+				"frontend/src/contracts/bootstrap/media-picker-bootstrap.ts",
+				"export function parseMediaPickerBootstrap",
+				"",
+			).matchAll(/stringValue\(\s*bootstrap\.([A-Za-z][A-Za-z0-9]*)\s*\)/g),
+		].map((match) => match[1]),
+	);
+	assertKeyParity(
+		"mediaPicker strings",
+		mediaPickerPhpStrings,
+		mediaPickerTsStrings,
+	);
+	assertKeyParity(
+		"preview.messages",
+		phpStringKeys(
+			sourceBetween(
+				"src/Admin/AdminAssets.php",
+				"'messages'  => array(",
+				"\n\t\t\t\t),",
+			),
+		),
+		tsObjectLiteralPropertyKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/editor-root-bootstrap.ts",
+				"messages: {",
+				"},",
+			),
+		),
+	);
+	assertKeyParity(
+		"previewEnhancement.strings",
+		phpStringKeys(
+			sourceBetween(
+				"src/Admin/AdminAssets.php",
+				"'previewEnhancement'            => array(",
+				"'toolbar'",
+			).split("'strings'")[1],
+		),
+		tsObjectLiteralPropertyKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/preview-enhancement-bootstrap.ts",
+				"strings: {",
+				"    }",
+			),
+		),
+	);
+	assertKeyParity(
+		"toolbar.strings",
+		phpStringKeys(
+			sourceBetween(
+				"src/Admin/AdminAssets.php",
+				"'toolbar'                       => array(",
+				"'wechatExport'",
+			).split("'strings'")[1],
+		),
+		new Set(
+			[
+				...sourceBetween(
+					"frontend/src/contracts/bootstrap/toolbar-bootstrap.ts",
+					"export function parseToolbarBootstrap",
+					"",
+				).matchAll(/strings\.([A-Za-z][A-Za-z0-9]*)/g),
+			].map((match) => match[1]),
+		),
+	);
+	assertKeyParity(
+		"wechatExport.strings",
+		phpStringKeys(
+			sourceBetween(
+				"src/Admin/AdminAssets.php",
+				"'wechatExport'                  => array(",
+				"\n\t\t\t'strings'                       => array(",
+			).split("'strings'")[1],
+		),
+		tsObjectLiteralPropertyKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/wechat-export-bootstrap.ts",
+				"strings: {",
+				"},",
+			),
+		),
+	);
+	const rootLabelPhpKeys = phpStringKeys(
+		sourceBetween(
+			"src/Admin/AdminAssets.php",
+			"\n\t\t\t'strings'                       => array(",
+			"'wordpress'",
+		),
+	);
+	rootLabelPhpKeys.delete("contextMenu");
+	rootLabelPhpKeys.delete("immersive");
+	assertKeyParity(
+		"editorRoot.labels",
+		rootLabelPhpKeys,
+		tsObjectLiteralPropertyKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/editor-root-bootstrap.ts",
+				"labels: {",
+				"},",
+			),
+		),
+	);
+
+	// 7. SettingsCenterStrings::get() vs SETTINGS_CENTER_STRING_KEYS.
+	// Pre-existing unused PHP keys grandfathered as a shrinking-only ratchet;
+	// adding any new orphaned key or omitting any TS key fails immediately.
+	const grandfatheredSettingsOrphans = new Set([
+		"aboutActionPendingNotice",
+		"aboutConfigurationStatus",
+		"aboutStatusNormal",
+		"backupEnabled",
+		"backupService",
+		"closeAboutFeedback",
+		"codeLineNumbers",
+		"domain",
+		"editingMode",
+		"image",
+		"link",
+		"math",
+		"publishVisibility",
+		"save",
+		"service",
+		"statusBarMode",
+	]);
+	assertKeyParity(
+		"SettingsCenterStrings::get()",
+		phpStringKeys(
+			phpMethodBody(
+				"src/Admin/SettingsCenterStrings.php",
+				"public static function get()",
+			),
+		),
+		tsQuotedStringKeys(
+			sourceBetween(
+				"frontend/src/contracts/bootstrap/settings-center-string-keys.ts",
+				"export const SETTINGS_CENTER_STRING_KEYS = [",
+				"] as const;",
+			),
+		),
+		grandfatheredSettingsOrphans,
+	);
+});
+
+test("PHP source files do not invoke gettext at file scope", () => {
+	const phpRoots = ["easymde.php", "includes", "src"];
+	const phpFiles = phpRoots.flatMap((root) =>
+		collectFiles(root, (file) => file.endsWith(".php")),
+	);
+	assert.ok(phpFiles.length > 0, "expected PHP source files to inspect");
+
+	const offenders = [];
+	for (const file of phpFiles) {
+		const content = readFileSync(file, "utf8");
+		const rel = file.slice(repoRoot.length).replace(/^\/+/, "");
+		offenders.push(...findFileScopePhpGettextCalls(content, rel));
+	}
+	assert.deepEqual(offenders, []);
+
+	// Verify the detector catches top-level gettext while ignoring methods and heredocs.
+	const synthetic = [
+		"<?php",
+		"class Example {",
+		"  public function ok() { return __('Inside method', 'easymde'); }",
+		"  private function js() {",
+		"    return <<<'JS'",
+		"    __('Not PHP', 'easymde');",
+		"JS;",
+		"  }",
+		"}",
+		"$early = __('File scope call', 'easymde');",
+	].join("\n");
+	assert.deepEqual(findFileScopePhpGettextCalls(synthetic, "synthetic.php"), [
+		"synthetic.php: __('File scope call', 'easymde')",
+	]);
+});
+
+test("file-scope PHP gettext detector ignores top-level commented examples while catching real calls", () => {
+	const commentedOnly = [
+		"<?php",
+		"// Never call __('example', 'easymde') at file scope.",
+		"# Never call _e('hash example', 'easymde') at file scope.",
+		"/* Never call esc_html__('block example', 'easymde') at file scope. */",
+		"/**",
+		" * @example _x('docblock example', 'context', 'easymde')",
+		" */",
+		"class Example {",
+		"  public function ok() { return __('Inside method', 'easymde'); }",
+		"}",
+		"// Trailing comment __('after class', 'easymde')",
+	].join("\n");
+
 	assert.deepEqual(
-		[...jsAdminStringKeys()].filter((key) => !adminKeys.has(key)).sort(),
+		findFileScopePhpGettextCalls(commentedOnly, "commented-only.php"),
 		[],
 	);
+
+	const commentedAndReal = [
+		commentedOnly,
+		"$early = __('Real file scope call', 'easymde');",
+	].join("\n");
+
 	assert.deepEqual(
-		[...jsFrontendStringKeys()].filter((key) => !frontendKeys.has(key)).sort(),
-		[],
+		findFileScopePhpGettextCalls(commentedAndReal, "commented-and-real.php"),
+		["commented-and-real.php: __('Real file scope call', 'easymde')"],
 	);
 });
 
@@ -679,6 +1284,395 @@ msgstr "快捷键设置"
 		compileJsCatalog({ root });
 
 		assert.throws(() => checkI18n({ root }), /fuzzy: Shortcut settings/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("managed JS i18n catalogs match discovered @wordpress/i18n importers and WordPress registration", () => {
+	const discovered = discoverJsI18nImporters(repoRoot);
+	const mapped = managedJsCatalogs.flatMap((catalog) => catalog.sources);
+	assert.ok(discovered.length > 0, "expected at least one @wordpress/i18n importer");
+	assert.deepEqual(discovered, [...mapped].sort());
+
+	const adminAssets = readFileSync(
+		join(repoRoot, "src/Admin/AdminAssets.php"),
+		"utf8",
+	);
+	const buildRelease = readFileSync(
+		join(repoRoot, "scripts/build-release.mjs"),
+		"utf8",
+	);
+
+	for (const catalog of managedJsCatalogs) {
+		assert.ok(
+			existsSync(join(repoRoot, catalog.outputPath)),
+			`missing compiled catalog ${catalog.outputPath}`,
+		);
+		assert.ok(
+			adminAssets.includes(`'${catalog.handle}'`) &&
+				adminAssets.includes("wp_set_script_translations("),
+			`expected wp_set_script_translations registration for handle ${catalog.handle}`,
+		);
+		assert.ok(
+			buildRelease.includes(catalog.outputPath),
+			`expected build-release.mjs to manage ${catalog.outputPath}`,
+		);
+	}
+});
+
+test("i18n validation rejects unmapped @wordpress/i18n importers under frontend/src", () => {
+	const root = makeTempRoot();
+
+	try {
+		writeText(
+			root,
+			"frontend/src/features/example/unmapped.ts",
+			`import { __ } from "@wordpress/i18n";\nexport const label = __("Unmapped", "easymde");\n`,
+		);
+
+		assert.throws(
+			() => validateJsI18nSources(root),
+			/Unmapped @wordpress\/i18n source file\(s\)[\s\S]*frontend\/src\/features\/example\/unmapped\.ts/,
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("hasRuntimeWordPressI18nImport does not misclassify multi-statement value import followed by import type", () => {
+	const typeOnlyAfterValueImport = [
+		'import { foo } from "./foo";',
+		'import type { I18n } from "@wordpress/i18n";',
+		"export type MaybeI18n = I18n | null;",
+	].join("\n");
+	assert.equal(hasRuntimeWordPressI18nImport(typeOnlyAfterValueImport), false);
+
+	const inlineTypeOnlyAfterValueImport = [
+		'import { foo } from "./foo"',
+		'import { type I18n } from "@wordpress/i18n"',
+	].join("\n");
+	assert.equal(
+		hasRuntimeWordPressI18nImport(inlineTypeOnlyAfterValueImport),
+		false,
+	);
+
+	const runtimeAfterValueImport = [
+		'import { foo } from "./foo";',
+		'import { __ } from "@wordpress/i18n";',
+	].join("\n");
+	assert.equal(hasRuntimeWordPressI18nImport(runtimeAfterValueImport), true);
+
+	const mixedSpecifiersAfterValueImport = [
+		'import { foo } from "./foo";',
+		'import { type I18n, __ } from "@wordpress/i18n";',
+	].join("\n");
+	assert.equal(
+		hasRuntimeWordPressI18nImport(mixedSpecifiersAfterValueImport),
+		true,
+	);
+
+	// Import syntax inside string or template literals must not trigger false positives.
+	assert.equal(
+		hasRuntimeWordPressI18nImport(
+			'const example = \'import("@wordpress/i18n")\';\nconst req = `require("@wordpress/i18n")`;',
+		),
+		false,
+	);
+	assert.equal(
+		hasRuntimeWordPressI18nImport(
+			'const mod = await import("@wordpress/i18n");',
+		),
+		true,
+	);
+
+	const root = makeTempRoot();
+	try {
+		writeText(
+			root,
+			"frontend/src/features/example/type-only.ts",
+			`${typeOnlyAfterValueImport}\n`,
+		);
+		assert.deepEqual(discoverJsI18nImporters(root), []);
+		assert.deepEqual(validateJsI18nSources(root), []);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("JS extraction extracts __, _x, _n, and _nx from TypeScript into POT and Jed JSON", () => {
+	const root = makeTempRoot();
+
+	try {
+		writeText(
+			root,
+			"easymde.php",
+			`<?php
+/**
+ * Plugin Name: EasyMDE
+ * Version: 0.1.9
+ */
+__('PHP anchor', 'easymde');
+`,
+		);
+		writeText(
+			root,
+			"frontend/src/integrations/wordpress/i18n/create-wordpress-immersive-i18n-port.ts",
+			[
+				'import { __, _x, _n, _nx } from "@wordpress/i18n";',
+				'export const a = __("Simple JS label", "easymde");',
+				'export const b = _x("Open", "toolbar verb", "easymde");',
+				'export const c = _n("%s item", "%s items", 2, "easymde");',
+				'export const d = _nx("%s note", "%s notes", 2, "editor counter", "easymde");',
+			].join("\n"),
+		);
+		mkdirSync(join(root, "languages"), { recursive: true });
+		makePot({ root });
+
+		const entries = parsePoEntries(join(root, "languages/easymde.pot"));
+		assert.ok(entries.some((entry) => "Simple JS label" === entry.msgid));
+		assert.ok(
+			entries.some(
+				(entry) => "Open" === entry.msgid && "toolbar verb" === entry.msgctxt,
+			),
+		);
+		assert.ok(
+			entries.some(
+				(entry) =>
+					"%s item" === entry.msgid && "%s items" === entry.msgidPlural,
+			),
+		);
+		assert.ok(
+			entries.some(
+				(entry) =>
+					"%s note" === entry.msgid &&
+					"%s notes" === entry.msgidPlural &&
+					"editor counter" === entry.msgctxt,
+			),
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("JS i18n static validator rejects dynamic msgid/context, wrong domain, and aliased imports", () => {
+	assert.deepEqual(
+		validateJsI18nCalls(
+			[
+				'import { __, _x, _n, _nx } from "@wordpress/i18n";',
+				'const regexWithQuote = /\x27/g;',
+				'const a = __("Valid", "easymde",);',
+				'const b = _x("Open", "button", "easymde");',
+				'const c = i18n._n("%s item", "%s items", count, "easymde");',
+				'const d = _nx("%s item", "%s items", count, "list", "easymde");',
+				"class Example { constructor() {} toString() { return ''; } }",
+			].join("\n"),
+			"valid.ts",
+		),
+		[],
+	);
+
+	const violations = validateJsI18nCalls(
+		[
+			'import { __ as translate, _x, _n } from "@wordpress/i18n";',
+			'const a = __(dynamicKey, "easymde");',
+			'const b = __(`Hello ${name}`, "easymde");',
+			'const c = _x("Open", dynamicCtx, "easymde");',
+			'const d = _n("%s item", "%s items", count, "wrong-domain");',
+		].join("\n"),
+		"bad.ts",
+	);
+
+	assert.equal(violations.length, 5, violations.join("\n"));
+	assert.match(violations[0], /aliased @wordpress\/i18n import/);
+	assert.match(violations[1], /argument 1 must be a non-empty string literal/);
+	assert.match(violations[2], /argument 1 must be a non-empty string literal/);
+	assert.match(violations[3], /argument 2 must be a non-empty string literal/);
+	assert.match(violations[4], /domain argument must be literal "easymde"/);
+});
+
+test("printf placeholder parity accepts reordered positional placeholders and rejects mismatches", () => {
+	assert.deepEqual(
+		extractPrintfPlaceholders("Last edited by %1$s on %2$s (100%% ready)"),
+		["1$s", "2$s"],
+	);
+	assert.deepEqual(extractPrintfPlaceholders("Save 50% disk space"), []);
+
+	assert.deepEqual(
+		findPoPlaceholderMismatches(
+			[
+				{
+					msgid: "Last edited by %1$s on %2$s",
+					msgstr: { 0: "于 %2$s 由 %1$s 最后编辑" },
+				},
+				{
+					msgid: "%s word",
+					msgidPlural: "%s words",
+					msgstr: { 0: "%s 个词" },
+				},
+			],
+			1,
+		),
+		[],
+	);
+
+	const mismatches = findPoPlaceholderMismatches(
+		[
+			{
+				msgid: "Last edited by %1$s on %2$s",
+				msgstr: { 0: "最后由 %1$s 编辑" },
+			},
+			{
+				msgid: "%s items",
+				msgstr: { 0: "%d 项" },
+			},
+			{
+				msgid: "%s word",
+				msgidPlural: "%s words",
+				msgstr: { 0: "多个词" },
+			},
+		],
+		1,
+	);
+	assert.equal(mismatches.length, 3, mismatches.join("\n"));
+
+	// End-to-end checkI18n rejects a mismatched placeholder in zh_CN.po.
+	const root = makeTempRoot();
+	try {
+		writeText(
+			root,
+			"easymde.php",
+			`<?php
+/**
+ * Plugin Name: EasyMDE
+ * Version: 0.1.9
+ */
+__('Selected: %s', 'easymde');
+`,
+		);
+		mkdirSync(join(root, "languages"), { recursive: true });
+		makePot({ root });
+		writeText(
+			root,
+			"languages/easymde-zh_CN.po",
+			`msgid ""
+msgstr ""
+"Project-Id-Version: EasyMDE 0.1.9\\n"
+"PO-Revision-Date: 2026-07-26 00:00+0000\\n"
+"Language: zh_CN\\n"
+"MIME-Version: 1.0\\n"
+"Content-Type: text/plain; charset=UTF-8\\n"
+"Content-Transfer-Encoding: 8bit\\n"
+"Plural-Forms: nplurals=1; plural=0;\\n"
+"X-Domain: easymde\\n"
+
+msgid "Selected: %s"
+msgstr "已选"
+`,
+		);
+		compileMo({ root });
+		compileJsCatalog({ root });
+
+		assert.throws(
+			() => checkI18n({ root }),
+			/printf placeholder mismatches[\s\S]*Selected: %s/,
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("i18n check rejects active PO msgid entries placed after an obsolete #~ block", () => {
+	const cleanPo = [
+		'msgid ""',
+		'msgstr ""',
+		'"Language: zh_CN\\n"',
+		"",
+		'msgid "Active message"',
+		'msgstr "活跃消息"',
+		"",
+		'#~ msgid "Retired message"',
+		'#~ msgstr "已移除消息"',
+		"",
+	].join("\n");
+	assert.deepEqual(findPoActiveEntriesAfterObsoleteBlock(cleanPo), []);
+
+	const misorderedPo = [
+		'msgid ""',
+		'msgstr ""',
+		'"Language: zh_CN\\n"',
+		"",
+		'#~ msgid "Retired message"',
+		'#~ msgstr "已移除消息"',
+		"",
+		'msgid "Appended after obsolete"',
+		'msgstr "追加在废弃块之后"',
+		"",
+		'msgid ""',
+		'"Multiline "',
+		'"appended entry"',
+		'msgstr ""',
+		'"多行追加条目"',
+		"",
+	].join("\n");
+	assert.deepEqual(findPoActiveEntriesAfterObsoleteBlock(misorderedPo), [
+		{
+			firstObsoleteLine: 5,
+			line: 8,
+			msgid: "Appended after obsolete",
+		},
+		{
+			firstObsoleteLine: 5,
+			line: 11,
+			msgid: "Multiline appended entry",
+		},
+	]);
+
+	// End-to-end checkI18n rejects a valid-msgfmt PO when an active msgid appears after #~.
+	const root = makeTempRoot();
+	try {
+		writeText(
+			root,
+			"easymde.php",
+			`<?php
+/**
+ * Plugin Name: EasyMDE
+ * Version: 0.1.9
+ */
+__('Active after obsolete', 'easymde');
+`,
+		);
+		mkdirSync(join(root, "languages"), { recursive: true });
+		makePot({ root });
+		writeText(
+			root,
+			"languages/easymde-zh_CN.po",
+			`msgid ""
+msgstr ""
+"Project-Id-Version: EasyMDE 0.1.9\\n"
+"PO-Revision-Date: 2026-07-26 00:00+0000\\n"
+"Language: zh_CN\\n"
+"MIME-Version: 1.0\\n"
+"Content-Type: text/plain; charset=UTF-8\\n"
+"Content-Transfer-Encoding: 8bit\\n"
+"Plural-Forms: nplurals=1; plural=0;\\n"
+"X-Domain: easymde\\n"
+
+#~ msgid "Retired label"
+#~ msgstr "已废弃标签"
+
+#: easymde.php:6
+msgid "Active after obsolete"
+msgstr "废弃块之后的活跃条目"
+`,
+		);
+		compileMo({ root });
+		compileJsCatalog({ root });
+
+		assert.throws(
+			() => checkI18n({ root }),
+			/active msgid entry\/entries after the obsolete #~ block[\s\S]*Active after obsolete/,
+		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

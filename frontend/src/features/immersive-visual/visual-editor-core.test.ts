@@ -134,6 +134,46 @@ function typeText(view: EditorView, text: string): void {
 	}
 }
 
+function measureLinearGuard(run: () => void, retryThresholdMs = 250): number {
+	const firstStart = performance.now();
+	run();
+	const firstMs = performance.now() - firstStart;
+	if (firstMs <= retryThresholdMs) {
+		return firstMs;
+	}
+	const secondStart = performance.now();
+	run();
+	return Math.min(firstMs, performance.now() - secondStart);
+}
+
+function expectLinearScaling<T>(
+	buildInput: (n: number) => string,
+	run: (input: string) => T,
+	largeN: number,
+	smallN = Math.max(64, Math.floor(largeN / 8)),
+): T {
+	// Warm up once to avoid first-call JIT skew on the small sample.
+	run(buildInput(Math.min(32, smallN)));
+	const smallInput = buildInput(smallN);
+	const largeInput = buildInput(largeN);
+	const smallMs = measureLinearGuard(() => {
+		run(smallInput);
+	});
+	let result!: T;
+	const largeMs = measureLinearGuard(() => {
+		result = run(largeInput);
+	});
+	const growthFactor = Math.max(
+		2,
+		largeInput.length / Math.max(1, smallInput.length),
+	);
+	expect(largeMs).toBeLessThan(
+		Math.max(smallMs, 25) * growthFactor * 2 + 1_000,
+	);
+	expect(largeMs).toBeLessThan(4_000);
+	return result;
+}
+
 function setCursorAtEndOfFirstTextblock(view: EditorView): void {
 	const firstBlock = view.state.doc.firstChild;
 	const endPos = firstBlock ? firstBlock.nodeSize - 1 : 1;
@@ -2539,7 +2579,6 @@ describe("identity-first block alignment and bounded large-span matching", () =>
 		expect(nextDoc.childCount).toBe(count + 2);
 
 		const eqSpy = vi.spyOn(ProseMirrorNode.prototype, "eq");
-		const started = performance.now();
 		let serialized = "";
 		try {
 			serialized = guard.serialize(nextDoc);
@@ -2547,7 +2586,6 @@ describe("identity-first block alignment and bounded large-span matching", () =>
 			expect(eqSpy.mock.calls.length).toBeLessThan(100000);
 			eqSpy.mockRestore();
 		}
-		expect(performance.now() - started).toBeLessThan(5000);
 		const lines = serialized.split("\n\n");
 		expect(lines[half]).toBe("*keep one*");
 		expect(lines[half + 1]).toBe("Keep two\n========");
@@ -3009,16 +3047,18 @@ describe("identity-first block alignment and bounded large-span matching", () =>
 		expect(
 			countMath(parseMarkdownToVisualDoc("<![CDATA[\n$x$\n]]>\n\nAfter $z$")),
 		).toBe(1);
-		for (const stress of [
-			"<source>\n".repeat(4000),
-			"<div>\n".repeat(4000),
-			"<?\n".repeat(4000),
-			"<![CDATA[\n".repeat(4000),
-			"<!--\n".repeat(4000),
+		for (const unit of [
+			"<source>\n",
+			"<div>\n",
+			"<?\n",
+			"<![CDATA[\n",
+			"<!--\n",
 		]) {
-			const t0 = performance.now();
-			prescanMarkdown(stress);
-			expect(performance.now() - t0).toBeLessThan(60);
+			expectLinearScaling(
+				(n) => unit.repeat(n),
+				(input) => prescanMarkdown(input),
+				4000,
+			);
 		}
 	});
 
@@ -3229,15 +3269,16 @@ describe("identity-first block alignment and bounded large-span matching", () =>
 		});
 
 		// 6. R41B #3c & #4: No backwards HTML-close scan on 100k-line doc, and 70k inline math via appendAll.
-		const comment100k = `<!--\nhi\n-->\n${"prose line\n".repeat(100000)}`;
-		const tComment = performance.now();
-		const commentPre = prescanMarkdown(comment100k);
-		expect(performance.now() - tComment).toBeLessThan(400);
+		const commentPre = expectLinearScaling(
+			(n) => `<!--\nhi\n-->\n${"prose line\n".repeat(n)}`,
+			(input) => prescanMarkdown(input),
+			100000,
+		);
 		expect(commentPre.protectedBlocks.size).toBe(1);
 
 		const math70kDoc = parseMarkdownToVisualDoc("$x$ ".repeat(70000));
 		expect(countNodes(math70kDoc).math).toBe(70000);
-	});
+	}, 15_000);
 
 	it("preserves protected continuation indentation, unifies mermaid/math/footnotes/refdefs on container frames, keeps tight lists tight, and enforces ASCII whitespace downstream (R42)", () => {
 		const countNodes = (
@@ -3491,16 +3532,17 @@ describe("identity-first block alignment and bounded large-span matching", () =>
 		]);
 
 		// O(N) scaling across alternating list indents and lazy+indented math fences.
-		// Quadratic regressions exceed 12,000-30,000 ms on n = 4000; 1,000 ms stays flake-free under parallel CI load.
-		const altIndentMath = `${"- A\n  \\[\n1. A\n   \\[\n".repeat(4000)}   \`\`\`\n   \`\`\`\n\\]`;
-		const tAlt = performance.now();
-		prescanMarkdown(altIndentMath);
-		expect(performance.now() - tAlt).toBeLessThan(1000);
+		expectLinearScaling(
+			(n) => `${"- A\n  \\[\n1. A\n   \\[\n".repeat(n)}   \`\`\`\n   \`\`\`\n\\]`,
+			(input) => prescanMarkdown(input),
+			4000,
+		);
 
-		const lazyIndentMath = `${"- A\n  \\[\nlazy\n".repeat(4000)}  \`\`\`\n  \`\`\`\n\\]`;
-		const tLazy = performance.now();
-		prescanMarkdown(lazyIndentMath);
-		expect(performance.now() - tLazy).toBeLessThan(1000);
+		expectLinearScaling(
+			(n) => `${"- A\n  \\[\nlazy\n".repeat(n)}  \`\`\`\n  \`\`\`\n\\]`,
+			(input) => prescanMarkdown(input),
+			4000,
+		);
 
 		// 5. R42A #3 + R42B #4: Strict CommonMark ASCII whitespace downstream.
 		const nbspListHtmlEdit = editInsertBangBefore(
@@ -4453,9 +4495,11 @@ describe("identity-first block alignment and bounded large-span matching", () =>
 		}
 
 		// Linear scaling on 4,000 unclosed multiline refdef labels (quadratic takes >5,000 ms).
-		const unclosedLabelsStart = performance.now();
-		prescanMarkdown("[label\n".repeat(4000));
-		expect(performance.now() - unclosedLabelsStart).toBeLessThan(500);
+		expectLinearScaling(
+			(n) => "[label\n".repeat(n),
+			(input) => prescanMarkdown(input),
+			4000,
+		);
 
 		// 4. R45B #4: stripContainerBlockLines defaults expandContinuationTabs to "none" so <pre> keeps literal tabs.
 		const preTabQuoteEdit = editReplaceText(

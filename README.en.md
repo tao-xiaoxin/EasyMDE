@@ -81,15 +81,9 @@ A next-generation WordPress Markdown editor built for content creators, with liv
 
 ## Documentation
 
-- [Documentation index](docs/README.md)
 - [User guide](docs/USER_GUIDE.md)
-- [Development setup](docs/DEVELOPMENT.md)
-- [Testing and release](docs/TESTING_AND_RELEASE.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Plugin Check notes](docs/PLUGIN_CHECK.md)
 - [Upgrade notes](UPGRADING.md)
 - [Security policy](SECURITY.md)
-- [Contributing guide](CONTRIBUTING.md)
 - [WordPress package readme](readme.txt)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 
@@ -102,8 +96,6 @@ composer install
 npm install
 npm run assets:check
 ```
-
-For more, see [Development setup](docs/DEVELOPMENT.md) and [Testing and release](docs/TESTING_AND_RELEASE.md).
 
 ## Support EasyMDE
 

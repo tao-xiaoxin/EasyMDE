@@ -102,5 +102,3 @@ and attachments are not renamed by either upgrade or rollback.
 ## Related Docs
 
 - [User Guide](docs/USER_GUIDE.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Testing and Release](docs/TESTING_AND_RELEASE.md)

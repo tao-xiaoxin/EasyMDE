@@ -507,8 +507,6 @@ Reader before publishing.
 - **Failure:** EasyMDE shows an explicit error, does not claim success or produce partial output, and leaves the article unchanged.
 - **Success:** EasyMDE reports a successful copy without saving, publishing, or otherwise changing the article.
 
-The WeChat export implementation contract is owned by the [EasyMDE WeChat export reference](../.agents/skills/easymde/references/wechat-export.md), current architecture facts are routed through [ARCHITECTURE.md](ARCHITECTURE.md), focused test and browser-evidence procedures are routed through [TESTING_AND_RELEASE.md](TESTING_AND_RELEASE.md), and the decision rationale is recorded in [ADR-001](decisions/ADR-001-wechat-clipboard-serialization.md).
-
 ## Revisions And Deactivation
 
 EasyMDE participates in WordPress revisions for Markdown and appearance metadata. Restoring an EasyMDE revision restores the Markdown/settings metadata and regenerates compatible HTML when the renderer is available.

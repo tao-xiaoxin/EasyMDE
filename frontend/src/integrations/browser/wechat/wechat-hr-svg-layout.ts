@@ -468,10 +468,16 @@ export function resolveHorizontalTilePlan(
 				? Math.round(containerWidth / tile.slotWidth)
 				: Math.floor(containerWidth / tile.slotWidth);
 		const desired = Math.max(1, rawCount);
+		const mobileSlotCap =
+			"round" === repeatX
+				? Math.max(1, Math.round(mobileWidth / tile.slotWidth))
+				: mobileSlotCount <= 1
+					? 1
+					: MAX_HR_SVG_TILES;
 		const tileCount = Math.min(
 			MAX_HR_SVG_TILES,
 			desired,
-			mobileSlotCount <= 1 ? 1 : MAX_HR_SVG_TILES,
+			mobileSlotCap,
 			mobileTileCap(tile.graphicWidth, mobileWidth),
 		);
 		if (tileCount <= 0) return null;

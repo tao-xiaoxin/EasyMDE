@@ -6,12 +6,40 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
 import {
+  ACCEPTED_PLUGIN_CHECK_WARNINGS,
+  getUnexpectedPluginCheckWarnings,
   hasPluginCheckErrors,
+  hasPluginCheckFailures,
+  isAcceptedPluginCheckWarning,
   parsePluginCheckOutput
 } from '../../scripts/plugin-check-results.mjs';
 
 const repoRoot = new URL('../..', import.meta.url).pathname;
 const scriptPath = join(repoRoot, 'scripts/plugin-check-results.mjs');
+
+const allowlistedWarnings = [
+  {
+    file: 'THIRD-PARTY-NOTICES.md',
+    line: 0,
+    code: 'unexpected_markdown_file',
+    type: 'WARNING',
+    message: 'Unexpected markdown file THIRD-PARTY-NOTICES.md.'
+  },
+  {
+    file: 'UPGRADING.md',
+    line: 0,
+    code: 'unexpected_markdown_file',
+    type: 'WARNING',
+    message: 'Unexpected markdown file UPGRADING.md.'
+  },
+  {
+    file: 'src/Plugin.php',
+    line: 71,
+    code: 'PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound',
+    type: 'WARNING',
+    message: 'load_plugin_textdomain() has been discouraged since WordPress version 4.6.'
+  }
+];
 
 test('Plugin Check parser accepts the success output used for clean runs', () => {
   const results = parsePluginCheckOutput('Success: Checks complete. No errors found.\n');
@@ -22,6 +50,7 @@ test('Plugin Check parser accepts the success output used for clean runs', () =>
     warnings: []
   });
   assert.equal(hasPluginCheckErrors(results), false);
+  assert.equal(hasPluginCheckFailures(results), false);
 });
 
 test('Plugin Check parser detects legacy machine-readable error rows', () => {
@@ -36,6 +65,7 @@ test('Plugin Check parser detects legacy machine-readable error rows', () => {
   ]));
 
   assert.equal(hasPluginCheckErrors(results), true);
+  assert.equal(hasPluginCheckFailures(results), true);
 });
 
 test('Plugin Check parser accepts strict-json error and warning arrays', () => {
@@ -62,28 +92,81 @@ test('Plugin Check parser accepts strict-json error and warning arrays', () => {
   }));
 
   assert.equal(hasPluginCheckErrors(results), true);
+  assert.equal(hasPluginCheckFailures(results), true);
+  assert.equal(getUnexpectedPluginCheckWarnings(results).length, 1);
 });
 
-test('Plugin Check parser allows strict-json warning-only output', () => {
-  const results = parsePluginCheckOutput(JSON.stringify({
+test('Plugin Check parser allows only documented accepted warnings in strict-json output', () => {
+  assert.ok(ACCEPTED_PLUGIN_CHECK_WARNINGS.length >= 2);
+
+  const acceptedResults = parsePluginCheckOutput(JSON.stringify({
+    pass: true,
+    errors: [],
+    warnings: allowlistedWarnings
+  }));
+
+  assert.equal(hasPluginCheckErrors(acceptedResults), false);
+  assert.deepEqual(getUnexpectedPluginCheckWarnings(acceptedResults), []);
+  assert.equal(hasPluginCheckFailures(acceptedResults), false);
+
+  // Also accepts bare code name and plugin-prefixed path normalization.
+  assert.equal(
+    isAcceptedPluginCheckWarning({
+      file: '/tmp/wp/wp-content/plugins/easymde/src/Plugin.php',
+      code: 'load_plugin_textdomainFound',
+      type: 'WARNING'
+    }),
+    true
+  );
+  assert.equal(
+    isAcceptedPluginCheckWarning({
+      file: 'easymde/THIRD-PARTY-NOTICES.md',
+      code: 'unexpected_markdown_file',
+      type: 'WARNING'
+    }),
+    true
+  );
+});
+
+test('Plugin Check parser flags unallowlisted warnings in strict-json and legacy rows', () => {
+  const strictResults = parsePluginCheckOutput(JSON.stringify({
     pass: true,
     errors: [],
     warnings: [
+      ...allowlistedWarnings,
       {
         file: 'readme.txt',
         line: 1,
         code: 'Example.Warning',
         type: 'WARNING',
         message: 'Example warning.'
+      },
+      {
+        file: 'EXTRA.md',
+        line: 0,
+        code: 'unexpected_markdown_file',
+        type: 'WARNING',
+        message: 'Unexpected extra markdown file.'
+      },
+      {
+        file: 'src/Admin/Other.php',
+        line: 42,
+        code: 'PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound',
+        type: 'WARNING',
+        message: 'Unexpected second load_plugin_textdomain() call.'
       }
     ]
   }));
 
-  assert.equal(hasPluginCheckErrors(results), false);
-});
+  assert.equal(hasPluginCheckErrors(strictResults), false);
+  assert.equal(getUnexpectedPluginCheckWarnings(strictResults).length, 3);
+  assert.equal(hasPluginCheckFailures(strictResults), true);
 
-test('Plugin Check parser allows legacy warning-only rows', () => {
-  const results = parsePluginCheckOutput(JSON.stringify([
+  const legacyAccepted = parsePluginCheckOutput(JSON.stringify(allowlistedWarnings));
+  assert.equal(legacyAccepted.pass, true);
+  assert.equal(hasPluginCheckFailures(legacyAccepted), false);
+
+  const legacyUnexpected = parsePluginCheckOutput(JSON.stringify([
     {
       file: 'readme.txt',
       line: 1,
@@ -92,8 +175,9 @@ test('Plugin Check parser allows legacy warning-only rows', () => {
       message: 'Example warning.'
     }
   ]));
-
-  assert.equal(hasPluginCheckErrors(results), false);
+  assert.equal(legacyUnexpected.pass, false);
+  assert.equal(hasPluginCheckErrors(legacyUnexpected), false);
+  assert.equal(hasPluginCheckFailures(legacyUnexpected), true);
 });
 
 test('Plugin Check parser rejects table output so errors cannot pass silently', () => {
@@ -103,7 +187,28 @@ test('Plugin Check parser rejects table output so errors cannot pass silently', 
   );
 });
 
-test('Plugin Check CLI exits cleanly for warning-only output even when wp exits non-zero', () => {
+test('Plugin Check CLI exits cleanly when only allowlisted warnings exist even if wp exits non-zero', () => {
+  const root = mkdtempSync(join(tmpdir(), 'easymde-plugin-check-'));
+
+  try {
+    const outputPath = join(root, 'plugin-check.json');
+    writeFileSync(outputPath, JSON.stringify({
+      pass: true,
+      errors: [],
+      warnings: allowlistedWarnings
+    }));
+
+    const result = spawnSync(process.execPath, [scriptPath, outputPath, '1'], {
+      encoding: 'utf8'
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Plugin Check CLI fails when strict-json contains an unallowlisted warning', () => {
   const root = mkdtempSync(join(tmpdir(), 'easymde-plugin-check-'));
 
   try {
@@ -112,9 +217,13 @@ test('Plugin Check CLI exits cleanly for warning-only output even when wp exits 
       pass: true,
       errors: [],
       warnings: [
+        ...allowlistedWarnings,
         {
+          file: 'src/Admin/NewFeature.php',
+          line: 19,
+          code: 'WordPress.Security.EscapeOutput.OutputNotEscaped',
           type: 'WARNING',
-          message: 'Warning fixture.'
+          message: 'Unallowlisted warning fixture.'
         }
       ]
     }));
@@ -123,7 +232,10 @@ test('Plugin Check CLI exits cleanly for warning-only output even when wp exits 
       encoding: 'utf8'
     });
 
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /unallowlisted WARNING rows/);
+    assert.match(result.stderr, /OutputNotEscaped/);
+    assert.match(result.stderr, /src\/Admin\/NewFeature\.php:19/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -138,6 +250,9 @@ test('Plugin Check CLI fails when strict-json contains errors', () => {
       pass: false,
       errors: [
         {
+          file: 'easymde.php',
+          line: 12,
+          code: 'Example.Error',
           type: 'ERROR',
           message: 'Error fixture.'
         }
@@ -150,6 +265,8 @@ test('Plugin Check CLI fails when strict-json contains errors', () => {
     });
 
     assert.equal(result.status, 1);
+    assert.match(result.stderr, /ERROR rows/);
+    assert.match(result.stderr, /Example\.Error/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

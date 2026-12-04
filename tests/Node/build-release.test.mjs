@@ -118,8 +118,8 @@ function createComposerLock(root) {
     'composer.lock',
     JSON.stringify({
       packages: [
-        { name: 'league/commonmark' },
-        { name: 'sabberworm/php-css-parser' }
+        { name: 'league/commonmark', license: ['BSD-3-Clause'] },
+        { name: 'sabberworm/php-css-parser', license: ['MIT'] }
       ]
     })
   );

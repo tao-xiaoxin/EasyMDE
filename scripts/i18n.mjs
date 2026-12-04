@@ -19,9 +19,23 @@ const potPath = "languages/easymde.pot";
 const zhPoPath = "languages/easymde-zh_CN.po";
 const zhMoPath = "languages/easymde-zh_CN.mo";
 const zhJsPath = "languages/easymde-zh_CN-easymde-admin-editor-toolbar.json";
-const jsSourceFiles = [
-	"frontend/src/integrations/wordpress/i18n/create-wordpress-immersive-i18n-port.ts",
-];
+export const managedJsCatalogs = Object.freeze([
+	Object.freeze({
+		handle: "easymde-admin-editor-toolbar",
+		outputPath: zhJsPath,
+		sources: Object.freeze([
+			"frontend/src/integrations/wordpress/i18n/create-wordpress-immersive-i18n-port.ts",
+		]),
+	}),
+]);
+const jsSourceFiles = managedJsCatalogs.flatMap((catalog) => catalog.sources);
+const jsGettextKeywords = ["__:1", "_x:1,2c", "_n:1,2", "_nx:1,2,4c"];
+const jsGettextSignatures = {
+	__: { argCount: 2, literalIndexes: [0], domainIndex: 1 },
+	_x: { argCount: 3, literalIndexes: [0, 1], domainIndex: 2 },
+	_n: { argCount: 4, literalIndexes: [0, 1], domainIndex: 3 },
+	_nx: { argCount: 5, literalIndexes: [0, 1, 3], domainIndex: 4 },
+};
 const phpSourceRoots = ["easymde.php", "includes", "src", "templates"];
 const gettextKeywords = [
 	"__:1",
@@ -117,8 +131,609 @@ export function collectPhpSourceFiles(root = defaultRoot) {
 	return files.sort();
 }
 
+function isProductionFrontendSource(repoRelativePath) {
+	const normalized = repoRelativePath.replaceAll("\\", "/");
+	if (!normalized.startsWith("frontend/src/")) {
+		return false;
+	}
+	if (normalized.startsWith("frontend/src/test/")) {
+		return false;
+	}
+	if (!/\.(?:ts|tsx)$/.test(normalized) || normalized.endsWith(".d.ts")) {
+		return false;
+	}
+	if (/(?:\.(?:test|spec)|-test-harness|\.test-harness)\.(?:ts|tsx)$/.test(normalized)) {
+		return false;
+	}
+	return true;
+}
+
+function collectFrontendTsFiles(root, currentPath, files) {
+	const absolute = fromRoot(root, currentPath);
+	if (!existsSync(absolute)) {
+		return;
+	}
+	if (statSync(absolute).isFile()) {
+		const normalized = currentPath.replaceAll("\\", "/");
+		if (isProductionFrontendSource(normalized)) {
+			files.push(normalized);
+		}
+		return;
+	}
+	readdirSync(absolute)
+		.sort()
+		.forEach((entry) => {
+			collectFrontendTsFiles(root, join(currentPath, entry), files);
+		});
+}
+
+function canStartRegexLiteral(previousToken) {
+	return (
+		"" === previousToken ||
+		[
+			"(",
+			"[",
+			"{",
+			",",
+			";",
+			"=",
+			":",
+			"!",
+			"&",
+			"|",
+			"?",
+			"+",
+			"-",
+			"*",
+			"%",
+			"^",
+			"~",
+			"<",
+			">",
+			"return",
+			"case",
+			"throw",
+			"typeof",
+			"void",
+			"delete",
+			"in",
+			"of",
+			"instanceof",
+			"yield",
+			"await",
+		].includes(previousToken)
+	);
+}
+
+function skipRegexLiteral(source, startIndex) {
+	let index = startIndex + 1;
+	let inCharClass = false;
+	while (index < source.length) {
+		const ch = source[index];
+		if ("\\" === ch) {
+			index += 2;
+			continue;
+		}
+		if ("\n" === ch || "\r" === ch) {
+			return startIndex + 1;
+		}
+		if ("[" === ch) {
+			inCharClass = true;
+		} else if ("]" === ch) {
+			inCharClass = false;
+		} else if ("/" === ch && !inCharClass) {
+			index += 1;
+			while (index < source.length && /[a-z]/i.test(source[index])) {
+				index += 1;
+			}
+			return index;
+		}
+		index += 1;
+	}
+	return index;
+}
+
+function stripJsCommentsPreserveStrings(source) {
+	let output = "";
+	let index = 0;
+
+	while (index < source.length) {
+		const ch = source[index];
+		const next = source[index + 1];
+
+		if ("/" === ch && "/" === next) {
+			index += 2;
+			while (index < source.length && "\n" !== source[index]) {
+				index += 1;
+			}
+			continue;
+		}
+		if ("/" === ch && "*" === next) {
+			index += 2;
+			while (
+				index < source.length &&
+				!("*" === source[index] && "/" === source[index + 1])
+			) {
+				if ("\n" === source[index]) {
+					output += "\n";
+				}
+				index += 1;
+			}
+			index += 2;
+			output += " ";
+			continue;
+		}
+		if ("'" === ch || '"' === ch || "`" === ch) {
+			const quote = ch;
+			output += ch;
+			index += 1;
+			while (index < source.length) {
+				const current = source[index];
+				output += current;
+				if ("\\" === current && index + 1 < source.length) {
+					index += 1;
+					output += source[index];
+					index += 1;
+					continue;
+				}
+				index += 1;
+				if (current === quote) {
+					break;
+				}
+			}
+			continue;
+		}
+		output += ch;
+		index += 1;
+	}
+
+	return output;
+}
+
+function hasRuntimeWordPressI18nImport(source) {
+	const stripped = stripJsCommentsPreserveStrings(source);
+	const importPattern =
+		/\bimport\s+([\s\S]*?)\s+from\s+["']@wordpress\/i18n["']|\bimport\s*\(\s*["']@wordpress\/i18n["']\s*\)|\brequire\s*\(\s*["']@wordpress\/i18n["']\s*\)/g;
+
+	for (const match of stripped.matchAll(importPattern)) {
+		const clause = match[1];
+		if (undefined === clause) {
+			return true;
+		}
+		const trimmed = clause.trim();
+		if (/^type\b/.test(trimmed)) {
+			continue;
+		}
+		if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+			const specifiers = trimmed
+				.slice(1, -1)
+				.split(",")
+				.map((part) => part.trim())
+				.filter(Boolean);
+			if (
+				specifiers.length > 0 &&
+				specifiers.every((specifier) => /^type\s+/.test(specifier))
+			) {
+				continue;
+			}
+		}
+		return true;
+	}
+
+	return false;
+}
+
+export function discoverJsI18nImporters(root = defaultRoot) {
+	const files = [];
+	collectFrontendTsFiles(root, "frontend/src", files);
+
+	return files
+		.filter((file) =>
+			hasRuntimeWordPressI18nImport(readFileSync(fromRoot(root, file), "utf8")),
+		)
+		.sort();
+}
+
+function parseJsStringLiteral(expression) {
+	const trimmed = stripJsCommentsPreserveStrings(expression).trim();
+	if (trimmed.length < 2) {
+		return null;
+	}
+	const quote = trimmed[0];
+	if ("'" !== quote && '"' !== quote && "`" !== quote) {
+		return null;
+	}
+	if (trimmed[trimmed.length - 1] !== quote) {
+		return null;
+	}
+
+	let value = "";
+	for (let index = 1; index < trimmed.length - 1; index += 1) {
+		const ch = trimmed[index];
+		if ("\\" === ch) {
+			if (index + 1 >= trimmed.length - 1) {
+				return null;
+			}
+			const escaped = trimmed[index + 1];
+			index += 1;
+			if ("n" === escaped) value += "\n";
+			else if ("r" === escaped) value += "\r";
+			else if ("t" === escaped) value += "\t";
+			else if ("'" === escaped || '"' === escaped || "`" === escaped || "\\" === escaped) {
+				value += escaped;
+			} else if ("u" === escaped || "x" === escaped) {
+				const hexLen = "x" === escaped ? 2 : 4;
+				const hex = trimmed.slice(index + 1, index + 1 + hexLen);
+				if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length !== hexLen) {
+					return null;
+				}
+				value += String.fromCharCode(Number.parseInt(hex, 16));
+				index += hexLen;
+			} else {
+				value += escaped;
+			}
+			continue;
+		}
+		if (ch === quote) {
+			return null;
+		}
+		if ("`" === quote && "$" === ch && "{" === trimmed[index + 1]) {
+			return null;
+		}
+		value += ch;
+	}
+
+	return value;
+}
+
+function parseCallArguments(source, openParenIndex) {
+	const args = [];
+	let currentStart = openParenIndex + 1;
+	let parenDepth = 1;
+	let bracketDepth = 0;
+	let braceDepth = 0;
+	let index = openParenIndex + 1;
+
+	while (index < source.length) {
+		const ch = source[index];
+		const next = source[index + 1];
+
+		if ("/" === ch && "/" === next) {
+			index += 2;
+			while (index < source.length && "\n" !== source[index]) {
+				index += 1;
+			}
+			continue;
+		}
+		if ("/" === ch && "*" === next) {
+			index += 2;
+			while (
+				index < source.length &&
+				!("*" === source[index] && "/" === source[index + 1])
+			) {
+				index += 1;
+			}
+			index += 2;
+			continue;
+		}
+		if ("'" === ch || '"' === ch) {
+			const quote = ch;
+			index += 1;
+			while (index < source.length) {
+				if ("\\" === source[index]) {
+					index += 2;
+					continue;
+				}
+				const current = source[index];
+				index += 1;
+				if (current === quote) {
+					break;
+				}
+			}
+			continue;
+		}
+		if ("`" === ch) {
+			index += 1;
+			let templateBraceDepth = 0;
+			while (index < source.length) {
+				if ("\\" === source[index]) {
+					index += 2;
+					continue;
+				}
+				if ("$" === source[index] && "{" === source[index + 1]) {
+					templateBraceDepth += 1;
+					index += 2;
+					continue;
+				}
+				if ("}" === source[index] && templateBraceDepth > 0) {
+					templateBraceDepth -= 1;
+					index += 1;
+					continue;
+				}
+				if ("`" === source[index] && 0 === templateBraceDepth) {
+					index += 1;
+					break;
+				}
+				index += 1;
+			}
+			continue;
+		}
+
+		if ("(" === ch) parenDepth += 1;
+		else if (")" === ch) {
+			parenDepth -= 1;
+			if (0 === parenDepth) {
+				const tail = source.slice(currentStart, index);
+				if (stripJsCommentsPreserveStrings(tail).trim()) {
+					args.push(tail);
+				}
+				return { args, endIndex: index };
+			}
+		} else if ("[" === ch) bracketDepth += 1;
+		else if ("]" === ch) bracketDepth = Math.max(0, bracketDepth - 1);
+		else if ("{" === ch) braceDepth += 1;
+		else if ("}" === ch) braceDepth = Math.max(0, braceDepth - 1);
+		else if (
+			"," === ch &&
+			1 === parenDepth &&
+			0 === bracketDepth &&
+			0 === braceDepth
+		) {
+			args.push(source.slice(currentStart, index));
+			currentStart = index + 1;
+		}
+
+		index += 1;
+	}
+
+	return null;
+}
+
+function lineNumberAt(source, index) {
+	let line = 1;
+	for (let cursor = 0; cursor < index; cursor += 1) {
+		if ("\n" === source[cursor]) {
+			line += 1;
+		}
+	}
+	return line;
+}
+
+export function validateJsI18nCalls(source, filePath = "source.ts") {
+	const violations = [];
+	const strippedForImports = stripJsCommentsPreserveStrings(source);
+	const namedImportPattern =
+		/\bimport\s*\{([^}]*)\}\s*from\s*["']@wordpress\/i18n["']/g;
+
+	for (const match of strippedForImports.matchAll(namedImportPattern)) {
+		const specifiers = match[1].split(",").map((item) => item.trim());
+		for (const specifier of specifiers) {
+			if (/^type\s+/.test(specifier)) {
+				continue;
+			}
+			const aliasMatch = specifier.match(/^(__|_x|_n|_nx)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/);
+			if (aliasMatch && aliasMatch[1] !== aliasMatch[2]) {
+				violations.push(
+					`${filePath}: aliased @wordpress/i18n import "${specifier}" breaks gettext extraction.`,
+				);
+			}
+		}
+	}
+
+	let index = 0;
+	let previousToken = "";
+	const templateBraceStack = [];
+
+	while (index < source.length) {
+		const ch = source[index];
+		const next = source[index + 1];
+
+		if (/\s/.test(ch)) {
+			index += 1;
+			continue;
+		}
+		if ("/" === ch && "/" === next) {
+			index += 2;
+			while (index < source.length && "\n" !== source[index]) {
+				index += 1;
+			}
+			continue;
+		}
+		if ("/" === ch && "*" === next) {
+			index += 2;
+			while (
+				index < source.length &&
+				!("*" === source[index] && "/" === source[index + 1])
+			) {
+				index += 1;
+			}
+			index += 2;
+			continue;
+		}
+		if ("/" === ch && canStartRegexLiteral(previousToken)) {
+			index = skipRegexLiteral(source, index);
+			previousToken = "regex";
+			continue;
+		}
+		if ("'" === ch || '"' === ch) {
+			const quote = ch;
+			index += 1;
+			while (index < source.length) {
+				if ("\\" === source[index]) {
+					index += 2;
+					continue;
+				}
+				const current = source[index];
+				index += 1;
+				if (current === quote) {
+					break;
+				}
+			}
+			previousToken = "string";
+			continue;
+		}
+		if ("`" === ch) {
+			index += 1;
+			while (index < source.length) {
+				if ("\\" === source[index]) {
+					index += 2;
+					continue;
+				}
+				if ("$" === source[index] && "{" === source[index + 1]) {
+					templateBraceStack.push(1);
+					previousToken = "{";
+					index += 2;
+					break;
+				}
+				if ("`" === source[index]) {
+					index += 1;
+					previousToken = "string";
+					break;
+				}
+				index += 1;
+			}
+			continue;
+		}
+		if ("{" === ch && templateBraceStack.length > 0) {
+			templateBraceStack[templateBraceStack.length - 1] += 1;
+			previousToken = "{";
+			index += 1;
+			continue;
+		}
+		if ("}" === ch && templateBraceStack.length > 0) {
+			templateBraceStack[templateBraceStack.length - 1] -= 1;
+			index += 1;
+			if (0 === templateBraceStack[templateBraceStack.length - 1]) {
+				templateBraceStack.pop();
+				while (index < source.length) {
+					if ("\\" === source[index]) {
+						index += 2;
+						continue;
+					}
+					if ("$" === source[index] && "{" === source[index + 1]) {
+						templateBraceStack.push(1);
+						previousToken = "{";
+						index += 2;
+						break;
+					}
+					if ("`" === source[index]) {
+						index += 1;
+						previousToken = "string";
+						break;
+					}
+					index += 1;
+				}
+			} else {
+				previousToken = "}";
+			}
+			continue;
+		}
+
+		if (/[A-Za-z_$]/.test(ch)) {
+			const start = index;
+			while (index < source.length && /[A-Za-z0-9_$]/.test(source[index])) {
+				index += 1;
+			}
+			const identifier = source.slice(start, index);
+			const prevBeforeIdentifier = previousToken;
+			previousToken = identifier;
+			const signature = jsGettextSignatures[identifier];
+			if (!signature) {
+				continue;
+			}
+
+			let cursor = index;
+			while (cursor < source.length && /\s/.test(source[cursor])) {
+				cursor += 1;
+			}
+			if ("(" !== source[cursor]) {
+				continue;
+			}
+
+			if ("function" === prevBeforeIdentifier) {
+				continue;
+			}
+
+			const parsed = parseCallArguments(source, cursor);
+			const line = lineNumberAt(source, start);
+			if (!parsed) {
+				violations.push(
+					`${filePath}:${line}: unterminated ${identifier}() call.`,
+				);
+				continue;
+			}
+
+			if (parsed.args.length !== signature.argCount) {
+				violations.push(
+					`${filePath}:${line}: ${identifier}() must receive ${signature.argCount} arguments (got ${parsed.args.length}).`,
+				);
+				continue;
+			}
+
+			for (const literalIndex of signature.literalIndexes) {
+				const literal = parseJsStringLiteral(parsed.args[literalIndex]);
+				if (null === literal || "" === literal) {
+					violations.push(
+						`${filePath}:${line}: ${identifier}() argument ${literalIndex + 1} must be a non-empty string literal.`,
+					);
+				}
+			}
+
+			const domainLiteral = parseJsStringLiteral(
+				parsed.args[signature.domainIndex],
+			);
+			if (textDomain !== domainLiteral) {
+				violations.push(
+					`${filePath}:${line}: ${identifier}() domain argument must be literal "${textDomain}".`,
+				);
+			}
+			continue;
+		}
+
+		previousToken = ch;
+		index += 1;
+	}
+
+	return violations;
+}
+
+export function validateJsI18nSources(root = defaultRoot) {
+	const mapped = new Set(jsSourceFiles);
+	const discovered = discoverJsI18nImporters(root);
+	const unmapped = discovered.filter((file) => !mapped.has(file));
+
+	if (unmapped.length) {
+		throw new Error(
+			[
+				"Unmapped @wordpress/i18n source file(s) must be registered to a managed Jed catalog in scripts/i18n.mjs:",
+				...unmapped.map((file) => `- ${file}`),
+			].join("\n"),
+		);
+	}
+
+	const existingMapped = jsSourceFiles.filter((path) =>
+		existsSync(fromRoot(root, path)),
+	);
+	const violations = [];
+	for (const file of existingMapped) {
+		const content = readFileSync(fromRoot(root, file), "utf8");
+		violations.push(...validateJsI18nCalls(content, file));
+	}
+
+	if (violations.length) {
+		throw new Error(
+			[
+				"Invalid @wordpress/i18n gettext call(s) detected:",
+				...violations.map((violation) => `- ${violation}`),
+			].join("\n"),
+		);
+	}
+
+	return existingMapped;
+}
+
 function collectJsSourceFiles(root) {
-	return jsSourceFiles.filter((path) => existsSync(fromRoot(root, path)));
+	return validateJsI18nSources(root);
 }
 
 function makeJsPot(root, output) {
@@ -130,7 +745,7 @@ function makeJsPot(root, output) {
 			"--language=JavaScript",
 			"--from-code=UTF-8",
 			"--add-comments=translators:",
-			"--keyword=_n:1,2",
+			...jsGettextKeywords.map((keyword) => `--keyword=${keyword}`),
 			"-o",
 			output,
 			...sources,
@@ -372,6 +987,91 @@ function assertPoHeaders(entries) {
 	});
 }
 
+export function extractPrintfPlaceholders(text) {
+	if ("string" !== typeof text || !text.includes("%")) {
+		return [];
+	}
+
+	const placeholders = [];
+	const pattern = /%%|%(?:(\d+)\$)?([+#0-]?(?:\d+)?(?:\.\d+)?[bcdeEfFgGosuxX])/g;
+	let sequentialIndex = 0;
+
+	for (const match of text.matchAll(pattern)) {
+		if ("%%" === match[0]) {
+			continue;
+		}
+		const position = match[1] ? Number(match[1]) : (sequentialIndex += 1);
+		placeholders.push(`${position}$${match[2]}`);
+	}
+
+	return placeholders.sort();
+}
+
+function samePlaceholderList(left, right) {
+	return (
+		left.length === right.length &&
+		left.every((value, index) => value === right[index])
+	);
+}
+
+export function findPoPlaceholderMismatches(poEntries, pluralCount = 1) {
+	const mismatches = [];
+
+	poEntries
+		.filter((entry) => "" !== entry.msgid)
+		.forEach((entry) => {
+			if (
+				hasPoFlag(entry, "no-php-format") ||
+				hasPoFlag(entry, "no-javascript-format") ||
+				hasPoFlag(entry, "no-c-format")
+			) {
+				return;
+			}
+
+			const singularPlaceholders = extractPrintfPlaceholders(entry.msgid);
+			const pluralPlaceholders = entry.msgidPlural
+				? extractPrintfPlaceholders(entry.msgidPlural)
+				: null;
+
+			if (entry.msgidPlural) {
+				for (let index = 0; index < pluralCount; index += 1) {
+					const translated = entry.msgstr?.[index];
+					if (!translated) {
+						continue;
+					}
+					const translatedPlaceholders = extractPrintfPlaceholders(translated);
+					const matchesPlural = samePlaceholderList(
+						translatedPlaceholders,
+						pluralPlaceholders,
+					);
+					const matchesSingular =
+						pluralCount > 1 &&
+						0 === index &&
+						samePlaceholderList(translatedPlaceholders, singularPlaceholders);
+					if (!matchesPlural && !matchesSingular) {
+						mismatches.push(
+							`${entry.msgid} (msgstr[${index}] expected [${pluralPlaceholders.join(", ")}], got [${translatedPlaceholders.join(", ")}])`,
+						);
+					}
+				}
+				return;
+			}
+
+			const translated = entry.msgstr?.[0];
+			if (!translated) {
+				return;
+			}
+			const translatedPlaceholders = extractPrintfPlaceholders(translated);
+			if (!samePlaceholderList(translatedPlaceholders, singularPlaceholders)) {
+				mismatches.push(
+					`${entry.msgid} (expected [${singularPlaceholders.join(", ")}], got [${translatedPlaceholders.join(", ")}])`,
+				);
+			}
+		});
+
+	return mismatches;
+}
+
 function assertPoCoversPot(root) {
 	const potEntries = parsePoEntries(fromRoot(root, potPath)).filter(
 		(entry) => "" !== entry.msgid,
@@ -431,6 +1131,19 @@ function assertPoCoversPot(root) {
 				...missing.map((msgid) => `- missing: ${msgid}`),
 				...fuzzy.map((msgid) => `- fuzzy: ${msgid}`),
 				...untranslated.map((msgid) => `- untranslated: ${msgid}`),
+			].join("\n"),
+		);
+	}
+
+	const placeholderMismatches = findPoPlaceholderMismatches(
+		poEntries,
+		pluralCount,
+	);
+	if (placeholderMismatches.length) {
+		throw new Error(
+			[
+				"languages/easymde-zh_CN.po has printf placeholder mismatches:",
+				...placeholderMismatches.map((mismatch) => `- ${mismatch}`),
 			].join("\n"),
 		);
 	}

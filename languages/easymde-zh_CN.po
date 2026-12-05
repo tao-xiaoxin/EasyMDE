@@ -534,6 +534,10 @@ msgstr "应用主题"
 msgid "Save changes"
 msgstr "保存修改"
 
+#: src/Admin/AdminEditorStrings.php:249
+msgid "Save as new"
+msgstr "另存为新主题"
+
 #: src/Admin/AdminEditorStrings.php:250
 msgid "EasyMDE Blue Code"
 msgstr "EasyMDE 蓝调代码"

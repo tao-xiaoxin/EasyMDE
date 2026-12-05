@@ -7,6 +7,7 @@ import type { AppearanceBootstrap } from '../../../contracts/bootstrap/appearanc
 import type { FontControlsBootstrap } from '../../../contracts/bootstrap/font-controls-bootstrap';
 import {
   customCssDialogStrings,
+  customCssManagementStrings,
   customCssVariables
 } from '../../../test/fixtures/appearance-bootstrap';
 import { OrdinaryEditorSettings } from './OrdinaryEditorSettings';
@@ -91,6 +92,7 @@ const appearance: AppearanceBootstrap = {
     customCss: 'Custom CSS',
     customCssDialog: customCssDialogStrings,
     customCssTheme: 'Custom CSS theme',
+    ...customCssManagementStrings,
     cssName: 'CSS name',
     saveCss: 'Save CSS',
     cssSaved: 'CSS saved.',
@@ -141,6 +143,7 @@ function renderSettings() {
         applyState: vi.fn().mockResolvedValue(true),
         cancelPendingApply: vi.fn(),
         closeOtherPopovers: vi.fn(),
+        deleteCustomCss: vi.fn(),
         dispose: vi.fn(),
         previewCustomCss: vi.fn(),
         saveCustomCss: vi.fn()

@@ -12,6 +12,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppearancePort } from '../../contracts/ports/appearance-port';
 import type { SafePreviewHtml } from '../../contracts/ports/preview-request';
+import {
+  AppearanceControls,
+  type AppearanceControlsSession
+} from '../../features/appearance/ui/AppearanceControls';
 import type { PreviewSurfaceRuntime } from '../../features/live-preview/ui/PreviewSurfaceOwner';
 import { createWechatCopyStatusStore } from '../../features/wechat-export/wechat-copy-status';
 import { createBrowserPreviewEnhancementPort } from '../../integrations/preview-runtime/browser-preview-enhancement';
@@ -1825,7 +1829,7 @@ describe('EditorRoot publish and appearance', () => {
 
     fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
     fireEvent.click(view.getByRole('button', { name: '主题' }));
-    fireEvent.click(view.getByRole('button', { name: 'Custom CSS theme' }));
+    fireEvent.click(view.getByRole('button', { name: 'Create custom theme' }));
     fireEvent.change(
       await view.findByRole('textbox', {
         name: 'Article theme name'
@@ -1835,8 +1839,19 @@ describe('EditorRoot publish and appearance', () => {
       }
     );
     fireEvent.click(view.getByRole('button', { name: /Custom CSS code/ }));
-    fireEvent.change(view.getByRole('textbox', { name: 'Custom CSS code' }), {
-      target: { value: '.note { color: navy; }' }
+    const codeEditor = view.getByRole('textbox', { name: 'Custom CSS code' });
+    const codeEditorView = EditorView.findFromDOM(codeEditor);
+    if (!codeEditorView) {
+      throw new Error('Expected CodeMirror EditorView instance');
+    }
+    act(() => {
+      codeEditorView.dispatch({
+        changes: {
+          from: 0,
+          to: codeEditorView.state.doc.length,
+          insert: '.note { color: navy; }'
+        }
+      });
     });
     fireEvent.click(view.getByRole('button', { name: 'Apply theme' }));
     await waitFor(() => {
@@ -1844,12 +1859,13 @@ describe('EditorRoot publish and appearance', () => {
       expect(appearancePort.saveCustomCss).toHaveBeenCalledWith(
         expect.objectContaining({
           articleThemeName: 'Writer Article',
-          codeThemeName: 'EasyMDE Blue Code'
+          codeThemeName: 'EasyMDE Blue Code',
+          css: expect.stringContaining('.note { color: navy; }')
         })
       );
       expect(appearancePort.applyState).toHaveBeenCalledOnce();
       expect(
-        view.queryByRole('dialog', { name: 'Custom CSS theme' })
+        view.queryByRole('dialog', { name: 'Create custom CSS theme' })
       ).toBeNull();
     });
 
@@ -3215,6 +3231,2143 @@ describe('EditorRoot publish and appearance', () => {
       expect(reportFailure).not.toHaveBeenCalled();
 
       await harness.verifyEnhancementCommitsAtomOneDark(surface);
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('refreshes #easymde-custom-css-preview when saving edits to the already active custom theme', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const initialItem = {
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: ':root { --easymde-primary-color: #111111; }',
+        id: 'writer-css',
+        scopedCss: '.easymde-rendered-content { --easymde-primary-color: #111111; }'
+      };
+      const updatedItem = {
+        ...initialItem,
+        css: ':root { --easymde-primary-color: #22AA55; }',
+        scopedCss: '.easymde-rendered-content { --easymde-primary-color: #22AA55; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [initialItem],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const schedulePreview = vi.fn();
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: vi.fn(async (_state, _explicit, onBeforePublish) => {
+          onBeforePublish?.();
+          return true;
+        }),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        }),
+        saveCustomCss: vi.fn().mockResolvedValue({
+          snapshot: {
+            customCss: [updatedItem],
+            state: {
+              codeTheme: 'atom-one-dark',
+              customCssId: 'writer-css',
+              markdownTheme: 'custom'
+            }
+          },
+          status: 'saved' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef(null);
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus: vi.fn(),
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview,
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const saveResult = await bridgePort.saveCustomCss({
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: updatedItem.css,
+        id: 'writer-css',
+        strictUpdate: true
+      });
+      expect(saveResult.status).toBe('saved');
+
+      const applied = await bridgePort.applyState(
+        {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css',
+          markdownTheme: 'custom'
+        },
+        false
+      );
+      expect(applied).toBe(true);
+      expect(rawAppearancePort.applyState).toHaveBeenCalledTimes(1);
+      expect(schedulePreview).toHaveBeenCalledWith(true);
+      schedulePreview.mockClear();
+
+      const deletedResult = await bridgePort.deleteCustomCss('writer-css');
+      expect(deletedResult).toEqual({
+        customCss: [],
+        fallbackApplied: true,
+        status: 'deleted'
+      });
+      expect(rawAppearancePort.deleteCustomCss).toHaveBeenCalledWith('writer-css');
+      expect(rawAppearancePort.applyState).toHaveBeenLastCalledWith(
+        {
+          codeTheme: 'atom-one-dark',
+          customCssId: '',
+          markdownTheme: 'default'
+        },
+        false
+      );
+      expect(schedulePreview).toHaveBeenCalledWith(true);
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('falls back active deleted theme to default via bridge even if AppearanceControls unmounted during DELETE', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const customItem = {
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: '.note { color: teal; }',
+        id: 'writer-css',
+        scopedCss: '.easymde-rendered-content .note { color: teal; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [customItem],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css',
+          markdownTheme: 'custom'
+        }
+      };
+      const schedulePreview = vi.fn();
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: vi.fn(async (_state, _explicit, onBeforePublish) => {
+          onBeforePublish?.();
+          return true;
+        }),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+      const latestState = { markdownTheme: 'custom', customCssId: 'writer-css' };
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef({
+          close: vi.fn(),
+          replaceSnapshot: vi.fn().mockReturnValue(false)
+        });
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus: vi.fn(),
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview,
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        latestState.markdownTheme = bridge.currentAppearance.state.markdownTheme;
+        latestState.customCssId = bridge.currentAppearance.state.customCssId;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const result = await bridgePort.deleteCustomCss('writer-css');
+      expect(result).toEqual({
+        customCss: [],
+        fallbackApplied: true,
+        status: 'deleted'
+      });
+      expect(rawAppearancePort.applyState).toHaveBeenCalledWith(
+        {
+          codeTheme: 'atom-one-dark',
+          customCssId: '',
+          markdownTheme: 'default'
+        },
+        false
+      );
+      await waitFor(() => {
+        expect(latestState).toEqual({
+          markdownTheme: 'default',
+          customCssId: ''
+        });
+      });
+      expect(schedulePreview).toHaveBeenCalledWith(true);
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('aborts and rejects a pending applyState targeting a customCssId deleted while stylesheet loading is in flight', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const pendingCustom = {
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: '.note { color: teal; }',
+        id: 'writer-css',
+        scopedCss: '.easymde-rendered-content .note { color: teal; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [pendingCustom],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: '',
+          markdownTheme: 'default'
+        }
+      };
+
+      const applyDeferred = deferred<boolean>();
+      const events: string[] = [];
+      const rawApplyState = vi
+        .fn()
+        .mockImplementationOnce(() => {
+          events.push('apply-pending');
+          return applyDeferred.promise;
+        })
+        .mockImplementation(() => {
+          events.push('apply-fallback');
+          return Promise.resolve(true);
+        });
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: rawApplyState,
+        cancelPendingApply: vi.fn(() => {
+          events.push('cancel-pending');
+        }),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+      const latestState = { markdownTheme: 'default', customCssId: '' };
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef({
+          close: vi.fn(),
+          replaceSnapshot: vi.fn().mockReturnValue(true)
+        });
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus: vi.fn(),
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        latestState.markdownTheme = bridge.currentAppearance.state.markdownTheme;
+        latestState.customCssId = bridge.currentAppearance.state.customCssId;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const pendingApply = bridgePort.applyState(
+        {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css',
+          markdownTheme: 'custom'
+        },
+        false
+      );
+      events.length = 0;
+      (rawAppearancePort.cancelPendingApply as ReturnType<typeof vi.fn>).mockClear();
+
+      await bridgePort.deleteCustomCss('writer-css');
+      expect(events[0]).toBe('cancel-pending');
+      expect(events).toContain('apply-fallback');
+
+      applyDeferred.resolve(true);
+      await expect(pendingApply).resolves.toBe(false);
+      expect(latestState).toEqual({
+        markdownTheme: 'default',
+        customCssId: ''
+      });
+      await expect(
+        bridgePort.applyState(
+          {
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css',
+            markdownTheme: 'custom'
+          },
+          false
+        )
+      ).resolves.toBe(false);
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('does not clobber a newer valid pending theme selection when DELETE of the active custom theme finishes', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const activeCustom = {
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: '.note { color: teal; }',
+        id: 'writer-css',
+        scopedCss: '.easymde-rendered-content .note { color: teal; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [activeCustom],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const newsprintDeferred = deferred<boolean>();
+      const rawApplyState = vi
+        .fn()
+        .mockImplementationOnce(() => newsprintDeferred.promise)
+        .mockResolvedValue(true);
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: rawApplyState,
+        cancelPendingApply: vi.fn(),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+      const latestState = { markdownTheme: 'custom', customCssId: 'writer-css' };
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef({
+          close: vi.fn(),
+          replaceSnapshot: vi.fn().mockReturnValue(true)
+        });
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus: vi.fn(),
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        latestState.markdownTheme = bridge.currentAppearance.state.markdownTheme;
+        latestState.customCssId = bridge.currentAppearance.state.customCssId;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const deletePromise = bridgePort.deleteCustomCss('writer-css');
+      const newsprintPromise = bridgePort.applyState(
+        {
+          codeTheme: 'atom-one-dark',
+          customCssId: '',
+          markdownTheme: 'newsprint'
+        },
+        false
+      );
+
+      await deletePromise;
+      expect(rawAppearancePort.cancelPendingApply).toHaveBeenCalledTimes(1);
+      expect(rawApplyState).toHaveBeenCalledTimes(1);
+
+      newsprintDeferred.resolve(true);
+      await expect(newsprintPromise).resolves.toBe(true);
+      await waitFor(() => {
+        expect(latestState).toEqual({
+          markdownTheme: 'newsprint',
+          customCssId: ''
+        });
+      });
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('falls back to default if a concurrent theme switch fails after active DELETE completes', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const activeCustom = {
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: '.note { color: teal; }',
+        id: 'writer-css',
+        scopedCss: '.easymde-rendered-content .note { color: teal; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [activeCustom],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const newsprintDeferred = deferred<boolean>();
+      const rawApplyState = vi
+        .fn()
+        .mockImplementationOnce(() => newsprintDeferred.promise)
+        .mockResolvedValue(true);
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: rawApplyState,
+        cancelPendingApply: vi.fn(),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+      const latestState = { markdownTheme: 'custom', customCssId: 'writer-css' };
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef({
+          close: vi.fn(),
+          replaceSnapshot: vi.fn().mockReturnValue(true)
+        });
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus: vi.fn(),
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        latestState.markdownTheme = bridge.currentAppearance.state.markdownTheme;
+        latestState.customCssId = bridge.currentAppearance.state.customCssId;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const deletePromise = bridgePort.deleteCustomCss('writer-css');
+      const newsprintPromise = bridgePort.applyState(
+        {
+          codeTheme: 'atom-one-dark',
+          customCssId: '',
+          markdownTheme: 'newsprint'
+        },
+        false
+      );
+
+      await deletePromise;
+
+      // Reject concurrent theme switch B -> should automatically fall back from deleted A to default.
+      newsprintDeferred.resolve(false);
+      await expect(newsprintPromise).resolves.toBe(false);
+      await waitFor(() => {
+        expect(latestState).toEqual({
+          markdownTheme: 'default',
+          customCssId: ''
+        });
+      });
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('does not loop infinitely if fallback applyState to default also fails after active DELETE', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const activeCustom = {
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: '.note { color: teal; }',
+        id: 'writer-css',
+        scopedCss: '.easymde-rendered-content .note { color: teal; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [activeCustom],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const rawApplyState = vi.fn().mockResolvedValue(false);
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: rawApplyState,
+        cancelPendingApply: vi.fn(),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+      const publishEditorStatus = vi.fn();
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef({
+          close: vi.fn(),
+          replaceSnapshot: vi.fn().mockReturnValue(true)
+        });
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus,
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const deleted = await bridgePort.deleteCustomCss('writer-css');
+      expect(deleted).toEqual({
+        status: 'deleted',
+        customCss: [],
+        fallbackApplied: false
+      });
+      // Only 1 fallback attempt runs even though applyState returned false.
+      expect(rawApplyState).toHaveBeenCalledTimes(1);
+      expect(publishEditorStatus).toHaveBeenCalledWith({
+        id: 'appearance-custom-css',
+        message: appearance.strings.themeApplyFailed,
+        owner: 'editor',
+        type: 'error'
+      });
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('falls back to default instead of deleted active theme when active A and pending B are deleted sequentially', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const themeA = {
+        articleThemeName: 'Theme A',
+        codeThemeName: 'Code A',
+        css: '.a { color: teal; }',
+        id: 'theme-a',
+        scopedCss: '.easymde-rendered-content .a { color: teal; }'
+      };
+      const themeB = {
+        articleThemeName: 'Theme B',
+        codeThemeName: 'Code B',
+        css: '.b { color: navy; }',
+        id: 'theme-b',
+        scopedCss: '.easymde-rendered-content .b { color: navy; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [themeA, themeB],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'theme-a',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const applyBDeferred = deferred<boolean>();
+      const rawApplyState = vi
+        .fn()
+        .mockImplementationOnce(() => applyBDeferred.promise)
+        .mockResolvedValue(true);
+      const deleteCustomCss = vi
+        .fn()
+        .mockResolvedValueOnce({ status: 'deleted' as const, customCss: [themeB] })
+        .mockResolvedValueOnce({ status: 'deleted' as const, customCss: [] });
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: rawApplyState,
+        cancelPendingApply: vi.fn(),
+        deleteCustomCss
+      };
+
+      let capturedPort: AppearancePort | null = null;
+      const latestState = { markdownTheme: 'custom', customCssId: 'theme-a' };
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef({
+          close: vi.fn(),
+          replaceSnapshot: vi.fn().mockReturnValue(true)
+        });
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus: vi.fn(),
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        latestState.markdownTheme = bridge.currentAppearance.state.markdownTheme;
+        latestState.customCssId = bridge.currentAppearance.state.customCssId;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const pendingB = bridgePort.applyState(
+        { codeTheme: 'atom-one-dark', customCssId: 'theme-b', markdownTheme: 'custom' },
+        false
+      );
+      await bridgePort.deleteCustomCss('theme-a');
+      await bridgePort.deleteCustomCss('theme-b');
+
+      applyBDeferred.resolve(true);
+      await expect(pendingB).resolves.toBe(false);
+      expect(latestState).toEqual({
+        markdownTheme: 'default',
+        customCssId: ''
+      });
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('serializes overlapping DELETEs at the bridge, carries pending code choice, and notifies on double-failure fallback', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+      const baseProps = fixture();
+      const itemA = {
+        articleThemeName: 'Theme A',
+        codeThemeName: 'Code A',
+        css: '.a { color: red; }',
+        id: 'theme-a',
+        scopedCss: '.easymde-rendered-content .a { color: red; }'
+      };
+      const itemB = {
+        articleThemeName: 'Theme B',
+        codeThemeName: 'Code B',
+        css: '.b { color: blue; }',
+        id: 'theme-b',
+        scopedCss: '.easymde-rendered-content .b { color: blue; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [itemA, itemB],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'theme-a',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const callOrder: string[] = [];
+      let resolveDeleteB:
+        | ((value: { customCss: typeof appearance.customCss; status: 'deleted' }) => void)
+        | undefined;
+      const publishEditorStatus = vi.fn();
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: vi.fn(async (_state, _explicit, onBeforePublish) => {
+          onBeforePublish?.();
+          return true;
+        }),
+        deleteCustomCss: vi
+          .fn()
+          .mockImplementationOnce(
+            (id: string) =>
+              new Promise((resolve) => {
+                callOrder.push(`delete:${id}`);
+                resolveDeleteB = resolve;
+              })
+          )
+          .mockImplementationOnce(async (id: string) => {
+            callOrder.push(`delete:${id}`);
+            return { customCss: [], status: 'deleted' as const };
+          })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+      let latestSnapshot: ReadonlyArray<typeof itemA> = appearance.customCss;
+      let latestState = appearance.state;
+      let latestExplicit = appearance.codeThemeExplicit;
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef(null);
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus,
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        latestSnapshot = bridge.currentAppearance.customCss;
+        latestState = bridge.currentAppearance.state;
+        latestExplicit = bridge.currentAppearance.codeThemeExplicit;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      // Start pending explicit github selection while deleting theme-b, then delete theme-a.
+      const pendingGithub = bridgePort.applyState(
+        { codeTheme: 'github', customCssId: 'theme-a', markdownTheme: 'custom' },
+        true
+      );
+      const deleteB = bridgePort.deleteCustomCss('theme-b');
+      const deleteA = bridgePort.deleteCustomCss('theme-a');
+
+      await vi.waitFor(() => {
+        expect(callOrder).toEqual(['delete:theme-b']);
+      });
+      resolveDeleteB?.({ customCss: [itemA], status: 'deleted' });
+      await deleteB;
+
+      // deleteA cancels pendingGithub (which hadn't finished loading github.css yet)
+      // and starts fallback to default + github with explicit: true.
+      await expect(pendingGithub).resolves.toBe(false);
+      await harness.loadPendingCodeLink('github.css', '.hljs { color: navy; }');
+      await deleteA;
+
+      expect(callOrder).toEqual(['delete:theme-b', 'delete:theme-a']);
+      expect(rawAppearancePort.deleteCustomCss).toHaveBeenNthCalledWith(1, 'theme-b');
+      expect(rawAppearancePort.deleteCustomCss).toHaveBeenNthCalledWith(2, 'theme-a');
+      expect(latestSnapshot).toEqual([]);
+      expect(latestState).toEqual({
+        codeTheme: 'github',
+        customCssId: '',
+        markdownTheme: 'default'
+      });
+      expect(latestExplicit).toBe(true);
+      expect(publishEditorStatus).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      );
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('emits themeApplyFailed error when fallbackIfActiveDeleted fails after validOtherPending fails', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+      const baseProps = fixture();
+      const itemA = {
+        articleThemeName: 'Theme A',
+        codeThemeName: 'Code A',
+        css: '.a { color: red; }',
+        id: 'theme-a',
+        scopedCss: '.easymde-rendered-content .a { color: red; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [itemA],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'theme-a',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const publishEditorStatus = vi.fn();
+      const pendingNewsprintDeferred = (() => {
+        let resolve!: (value: boolean) => void;
+        const promise = new Promise<boolean>((res) => {
+          resolve = res;
+        });
+        return { promise, resolve };
+      })();
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: vi
+          .fn()
+          .mockImplementationOnce(() => pendingNewsprintDeferred.promise)
+          .mockResolvedValueOnce(false),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef(null);
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus,
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const pendingNewsprint = bridgePort.applyState(
+        { codeTheme: 'atom-one-dark', customCssId: '', markdownTheme: 'newsprint' },
+        false
+      );
+      await bridgePort.deleteCustomCss('theme-a');
+      pendingNewsprintDeferred.resolve(false);
+      await expect(pendingNewsprint).resolves.toBe(false);
+
+      await vi.waitFor(() => {
+        expect(publishEditorStatus).toHaveBeenCalledWith({
+          id: 'appearance-custom-css',
+          message: appearance.strings.themeApplyFailed,
+          owner: 'editor',
+          type: 'error'
+        });
+      });
+      expect(rawAppearancePort.applyState).toHaveBeenCalledTimes(2);
+      expect(rawAppearancePort.applyState).toHaveBeenNthCalledWith(
+        1,
+        { codeTheme: 'atom-one-dark', customCssId: '', markdownTheme: 'newsprint' },
+        false
+      );
+      expect(rawAppearancePort.applyState).toHaveBeenNthCalledWith(
+        2,
+        { codeTheme: 'atom-one-dark', customCssId: '', markdownTheme: 'default' },
+        false
+      );
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('prevents AppearanceControls from overwriting bridge themeApplyFailed or running duplicate fallback with stale code choice', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+      const baseProps = fixture();
+      const itemA = {
+        articleThemeName: 'Theme A',
+        codeThemeName: 'Code A',
+        css: '.a { color: red; }',
+        id: 'theme-a',
+        scopedCss: '.easymde-rendered-content .a { color: red; }'
+      };
+      const itemC = {
+        articleThemeName: 'Theme C',
+        codeThemeName: 'Code C',
+        css: '.c { color: green; }',
+        id: 'theme-c',
+        scopedCss: '.easymde-rendered-content .c { color: green; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [itemA, itemC],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'theme-a',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const publishEditorStatus = vi.fn();
+      const rawApplyState = vi.fn().mockResolvedValue(false);
+      const deleteDeferred = deferred<{
+        customCss: ReadonlyArray<typeof itemA>;
+        status: 'deleted';
+      }>();
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: rawApplyState,
+        deleteCustomCss: vi.fn().mockImplementation(() => deleteDeferred.promise)
+      };
+
+      function IntegratedHarness() {
+        const appearanceSessionRef = useRef<AppearanceControlsSession | null>(null);
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus,
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+
+        return (
+          <AppearanceControls
+            bootstrap={bridge.currentAppearance}
+            port={bridge.appearancePort}
+            onFailure={vi.fn()}
+            onNotification={bridge.setAppearanceNotification}
+            onNotificationDismiss={bridge.dismissAppearanceNotification}
+            onReady={(session) => {
+              appearanceSessionRef.current = session;
+            }}
+            messageAlertTimer={{
+              now: () => Date.now(),
+              schedule: () => () => undefined
+            }}
+            variant="immersive"
+          />
+        );
+      }
+
+      view = render(<IntegratedHarness />);
+      fireEvent.click(view.getByRole('button', { name: appearance.strings.appearance }));
+
+      // Start deleting active Theme A, then select GitHub (explicit) while DELETE is pending.
+      fireEvent.click(view.getByRole('button', { name: `${appearance.strings.deleteTheme}: Theme A` }));
+      fireEvent.click(view.getByRole('button', { name: appearance.strings.confirmDeleteAction }));
+      fireEvent.click(view.getByRole('button', { name: appearance.strings.codeTheme }));
+      fireEvent.click(view.getByRole('option', { name: 'GitHub' }));
+      const pendingGithubLink = await harness.waitForPendingCodeLink('github.css');
+
+      // Complete DELETE returning [] (simulating C/other themes also missing remotely).
+      await act(async () => {
+        deleteDeferred.resolve({ customCss: [], status: 'deleted' });
+        await Promise.resolve();
+      });
+
+      // Load github.css for the bridge fallback attempt (rawApplyState returns false).
+      await harness.loadPendingCodeLink(
+        'github.css',
+        '.hljs { color: navy; }',
+        new Set([pendingGithubLink])
+      );
+
+      await vi.waitFor(() => {
+        expect(publishEditorStatus).toHaveBeenCalledWith({
+          id: 'appearance-custom-css',
+          message: appearance.strings.themeApplyFailed,
+          owner: 'editor',
+          type: 'error'
+        });
+      });
+      // Exactly 1 fallback attempt (preserving github), never a duplicate atom-one-dark fallback or themeDeleted success.
+      expect(rawApplyState).toHaveBeenCalledTimes(1);
+      expect(rawApplyState).toHaveBeenCalledWith(
+        {
+          codeTheme: 'github',
+          customCssId: '',
+          markdownTheme: 'default'
+        },
+        true,
+        expect.any(Function)
+      );
+      expect(publishEditorStatus).not.toHaveBeenCalledWith(
+        expect.objectContaining({ message: appearance.strings.themeDeleted })
+      );
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('does not report fallbackApplied as false when a delete fallback is superseded by a successful theme change', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+      const baseProps = fixture();
+      const itemA = {
+        articleThemeName: 'Theme A',
+        codeThemeName: 'Code A',
+        css: '.a { color: red; }',
+        id: 'theme-a',
+        scopedCss: '.easymde-rendered-content .a { color: red; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [itemA],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'theme-a',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const fallbackDeferred = (() => {
+        let resolve!: (value: boolean) => void;
+        const promise = new Promise<boolean>((res) => {
+          resolve = res;
+        });
+        return { promise, resolve };
+      })();
+      const publishEditorStatus = vi.fn();
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: vi
+          .fn()
+          .mockImplementationOnce(() => fallbackDeferred.promise)
+          .mockImplementationOnce(async (_state, _explicit, onBeforePublish) => {
+            onBeforePublish?.();
+            return true;
+          }),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+      let latestState = appearance.state;
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef(null);
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus,
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        latestState = bridge.currentAppearance.state;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const deletePromise = bridgePort.deleteCustomCss('theme-a');
+      await vi.waitFor(() => {
+        expect(rawAppearancePort.applyState).toHaveBeenCalledTimes(1);
+      });
+
+      const supersedingApply = bridgePort.applyState(
+        { codeTheme: 'atom-one-dark', customCssId: '', markdownTheme: 'newsprint' },
+        false
+      );
+      await expect(supersedingApply).resolves.toBe(true);
+
+      // Even if the superseded fallback call resolves true late or is aborted as false in bridge,
+      // the bridge must report fallbackApplied: true because Newsprint already succeeded.
+      fallbackDeferred.resolve(false);
+      await expect(deletePromise).resolves.toEqual({
+        customCss: [],
+        fallbackApplied: true,
+        status: 'deleted'
+      });
+      expect(latestState).toEqual({
+        codeTheme: 'atom-one-dark',
+        customCssId: '',
+        markdownTheme: 'newsprint'
+      });
+      expect(publishEditorStatus).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      );
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('revalidates and reapplies custom CSS when saveCustomCss updates it during applyState', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const initialItem = {
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: '.note { color: teal; }',
+        id: 'writer-css',
+        scopedCss: '.easymde-rendered-content .note { color: teal; }'
+      };
+      const updatedItem = {
+        ...initialItem,
+        css: '.note { color: crimson; }',
+        scopedCss: '.easymde-rendered-content .note { color: crimson; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [initialItem],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: '',
+          markdownTheme: 'newsprint'
+        }
+      };
+
+      const firstApply = deferred<boolean>();
+      const schedulePreview = vi.fn();
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: vi
+          .fn()
+          .mockImplementationOnce((_state, _explicit, onBeforePublish) => {
+            onBeforePublish?.();
+            return firstApply.promise;
+          })
+          .mockResolvedValue(true),
+        saveCustomCss: vi.fn().mockResolvedValue({
+          item: updatedItem,
+          snapshot: {
+            customCss: [updatedItem],
+            state: appearance.state
+          },
+          status: 'saved' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef({
+          close: vi.fn(),
+          replaceSnapshot: vi.fn().mockReturnValue(false)
+        });
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus: vi.fn(),
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview,
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const applyPromise = bridgePort.applyState(
+        {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css',
+          markdownTheme: 'custom'
+        },
+        false
+      );
+      await vi.waitFor(() => {
+        expect(rawAppearancePort.applyState).toHaveBeenCalledTimes(1);
+      });
+
+      await bridgePort.saveCustomCss({
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: updatedItem.css,
+        id: 'writer-css',
+        strictUpdate: true
+      });
+      firstApply.resolve(true);
+
+      await expect(applyPromise).resolves.toBe(true);
+      expect(rawAppearancePort.applyState).toHaveBeenCalledTimes(2);
+      expect(schedulePreview).toHaveBeenCalledWith(true);
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('clears pendingApplyTargetRef when code-theme preparation goes stale so later DELETE fallback still runs', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const activeItem = {
+        articleThemeName: 'Active Article',
+        codeThemeName: 'Active Code',
+        css: '.active { color: teal; }',
+        id: 'active-css',
+        scopedCss: '.easymde-rendered-content .active { color: teal; }'
+      };
+      const preparingItem = {
+        articleThemeName: 'Target Article',
+        codeThemeName: 'Target Code',
+        css: '.target { color: navy; }',
+        id: 'target-css',
+        scopedCss: '.easymde-rendered-content .target { color: navy; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [activeItem, preparingItem],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'active-css',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const prepareDeferred = deferred<{ cancel: () => void; commit: () => void }>();
+      const prepareCodeTheme = vi
+        .fn()
+        .mockReturnValueOnce(prepareDeferred.promise);
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: vi.fn().mockResolvedValue(true),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        }),
+        saveCustomCss: vi.fn().mockResolvedValue({
+          item: activeItem,
+          snapshot: {
+            customCss: [activeItem],
+            state: appearance.state
+          },
+          status: 'saved' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef({
+          close: vi.fn(),
+          replaceSnapshot: vi.fn().mockReturnValue(false)
+        });
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: {
+            ...harness.enhancementPort,
+            prepareCodeTheme
+          },
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus: vi.fn(),
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const applyPromise = bridgePort.applyState(
+        {
+          codeTheme: 'github',
+          customCssId: 'target-css',
+          markdownTheme: 'custom'
+        },
+        true
+      );
+      await vi.waitFor(() => {
+        expect(prepareCodeTheme).toHaveBeenCalledTimes(1);
+      });
+
+      await bridgePort.saveCustomCss({
+        articleThemeName: 'Active Article',
+        codeThemeName: 'Active Code',
+        css: activeItem.css,
+        id: 'active-css',
+        strictUpdate: true
+      });
+      const cancelled = vi.fn();
+      prepareDeferred.resolve({ cancel: cancelled, commit: vi.fn() });
+      await expect(applyPromise).resolves.toBe(false);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+
+      const deleted = await bridgePort.deleteCustomCss('active-css');
+      expect(deleted).toEqual({
+        customCss: [],
+        fallbackApplied: true,
+        status: 'deleted'
+      });
+      expect(rawAppearancePort.applyState).toHaveBeenCalledWith(
+        {
+          codeTheme: 'atom-one-dark',
+          customCssId: '',
+          markdownTheme: 'default'
+        },
+        false
+      );
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('does not trigger a duplicate Default fallback when a superseded apply resolves after DELETE fallback fails', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+
+      const baseProps = fixture();
+      const activeItem = {
+        articleThemeName: 'Active Article',
+        codeThemeName: 'Active Code',
+        css: '.active { color: teal; }',
+        id: 'active-css',
+        scopedCss: '.easymde-rendered-content .active { color: teal; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [activeItem],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'active-css',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const stalePrepareDeferred = deferred<{
+        cancel: () => void;
+        commit: () => void;
+      }>();
+      const prepareCodeTheme = vi
+        .fn()
+        .mockReturnValueOnce(stalePrepareDeferred.promise)
+        .mockResolvedValue({ cancel: vi.fn(), commit: vi.fn() });
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: vi.fn().mockResolvedValue(false),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef({
+          close: vi.fn(),
+          replaceSnapshot: vi.fn().mockReturnValue(false)
+        });
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: {
+            ...harness.enhancementPort,
+            prepareCodeTheme
+          },
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus: vi.fn(),
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const staleApply = bridgePort.applyState(
+        {
+          codeTheme: 'github',
+          customCssId: 'active-css',
+          markdownTheme: 'custom'
+        },
+        true
+      );
+      await vi.waitFor(() => {
+        expect(prepareCodeTheme).toHaveBeenCalledTimes(1);
+      });
+
+      const deleted = await bridgePort.deleteCustomCss('active-css');
+      expect(deleted).toEqual({
+        customCss: [],
+        fallbackApplied: false,
+        status: 'deleted'
+      });
+      expect(rawAppearancePort.applyState).toHaveBeenCalledTimes(1);
+
+      const cancelled = vi.fn();
+      stalePrepareDeferred.resolve({ cancel: cancelled, commit: vi.fn() });
+      await expect(staleApply).resolves.toBe(false);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+      expect(rawAppearancePort.applyState).toHaveBeenCalledTimes(1);
     } finally {
       view?.unmount();
       surface.remove();

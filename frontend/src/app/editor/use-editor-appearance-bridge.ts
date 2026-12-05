@@ -137,6 +137,9 @@ export function useEditorAppearanceBridge({
   }> | null>(null);
   const codeThemeExplicitRef = useRef(appearance.codeThemeExplicit);
   const committedCodeThemeRef = useRef(appearance.state.codeTheme);
+  const pendingApplyTargetRef = useRef<AppearanceState | null>(null);
+  const pendingCodeThemeExplicitRef = useRef<boolean>(appearance.codeThemeExplicit);
+  const customCssMutationQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const committedCustomCssSignatureRef = useRef(
     activeCustomCssSignature(appearance.customCss, appearance.state)
   );
@@ -200,9 +203,45 @@ export function useEditorAppearanceBridge({
     [codeThemePreparationRef, rawAppearancePort]
   );
 
-  const appearancePort = useMemo<AppearancePort>(
-    () => ({
-      applyState: async (state, nextCodeThemeExplicit) => {
+  const appearancePort = useMemo<AppearancePort>(() => {
+    const enqueueCustomCssMutation = <T,>(
+      task: () => Promise<T>
+    ): Promise<T> => {
+      const run = customCssMutationQueueRef.current.then(task, task);
+      customCssMutationQueueRef.current = run.catch(() => undefined);
+      return run;
+    };
+
+    const isCustomCssAvailable = (state: AppearanceState): boolean =>
+      'custom' !== state.markdownTheme
+      || !state.customCssId
+      || appearanceSnapshotRef.current.customCss.some(
+        ({ id }) => id === state.customCssId
+      );
+
+    const defaultFallbackState = (
+      currentState = appearanceSnapshotRef.current.state,
+      explicit = codeThemeExplicitRef.current
+    ): AppearanceState => {
+      const defaultCodeTheme =
+        appearance.articleThemes.find(
+          ({ id: themeId }) => 'default' === themeId
+        )?.defaultCodeTheme ?? currentState.codeTheme;
+      return {
+        codeTheme: explicit ? currentState.codeTheme : defaultCodeTheme,
+        customCssId: '',
+        markdownTheme: 'default'
+      };
+    };
+
+    const applyState = async (
+      state: AppearanceState,
+      nextCodeThemeExplicit: boolean,
+      allowDeletedFallback = true
+    ): Promise<boolean> => {
+        if (!isCustomCssAvailable(state)) {
+          return false;
+        }
         const previousState = previewAppearanceRef.current;
         const previousCodeThemeExplicit = codeThemeExplicitRef.current;
         const codeThemeChanged = previousState.codeTheme !== state.codeTheme;
@@ -252,6 +291,41 @@ export function useEditorAppearanceBridge({
         rawAppearancePort.cancelPendingApply();
         const controller = new AbortController();
         const generation = ++codeThemePreparationGenerationRef.current;
+        pendingApplyTargetRef.current = state;
+        pendingCodeThemeExplicitRef.current = nextCodeThemeExplicit;
+        const clearPendingApplyTarget = () => {
+          if (codeThemePreparationRef.current?.generation === generation) {
+            pendingApplyTargetRef.current = null;
+          }
+        };
+        const fallbackIfActiveDeleted = async (): Promise<void> => {
+          if (
+            !allowDeletedFallback
+            || !rootActiveRef.current
+            || codeThemePreparationGenerationRef.current !== generation
+            || isCustomCssAvailable(appearanceSnapshotRef.current.state)
+            || null !== pendingApplyTargetRef.current
+          ) {
+            return;
+          }
+          const applied = await applyState(
+            defaultFallbackState(),
+            codeThemeExplicitRef.current,
+            false
+          );
+          if (
+            !applied
+            && rootActiveRef.current
+            && !isCustomCssAvailable(appearanceSnapshotRef.current.state)
+            && null === pendingApplyTargetRef.current
+          ) {
+            setAppearanceNotification({
+              id: 'appearance-custom-css',
+              message: appearance.strings.themeApplyFailed,
+              type: 'error'
+            });
+          }
+        };
         const preparation: CodeThemePreparation = {
           controller,
           generation,
@@ -263,7 +337,8 @@ export function useEditorAppearanceBridge({
           !controller.signal.aborted
           && codeThemePreparationRef.current?.generation === generation
           && codeThemePreparationGenerationRef.current === generation
-          && rootActiveRef.current;
+          && rootActiveRef.current
+          && isCustomCssAvailable(state);
         if (shouldPrepareCodeTheme) {
           try {
             preparation.prepared = await enhancementPort.prepareCodeTheme({
@@ -272,6 +347,7 @@ export function useEditorAppearanceBridge({
             });
           } catch (error: unknown) {
             const stillCurrent = isCurrentGeneration();
+            clearPendingApplyTarget();
             if (codeThemePreparationRef.current?.generation === generation) {
               codeThemePreparationRef.current = null;
             }
@@ -279,15 +355,18 @@ export function useEditorAppearanceBridge({
             if (stillCurrent) {
               reportFailure(previewEnhancementFailureCode(error));
             }
+            await fallbackIfActiveDeleted();
             return false;
           }
           if (!isCurrentGeneration()) {
             preparation.prepared.cancel();
             preparation.prepared = null;
+            clearPendingApplyTarget();
             if (codeThemePreparationRef.current?.generation === generation) {
               codeThemePreparationRef.current = null;
             }
             clearAppearanceTransition();
+            await fallbackIfActiveDeleted();
             return false;
           }
         }
@@ -336,6 +415,10 @@ export function useEditorAppearanceBridge({
             rollbackPrepared?.cancel();
           }
         };
+        const preRawApplySignature = activeCustomCssSignature(
+          appearanceSnapshotRef.current.customCss,
+          state
+        );
         let applied: boolean;
         try {
           applied = preparation.prepared
@@ -353,6 +436,7 @@ export function useEditorAppearanceBridge({
           preparation.prepared = null;
           if (null !== codeThemeCommitError) {
             const stillCurrent = isCurrentGeneration();
+            clearPendingApplyTarget();
             if (codeThemePreparationRef.current?.generation === generation) {
               codeThemePreparationRef.current = null;
             }
@@ -360,17 +444,21 @@ export function useEditorAppearanceBridge({
             if (stillCurrent) {
               reportFailure(previewEnhancementFailureCode(codeThemeCommitError));
             }
+            await fallbackIfActiveDeleted();
             return false;
           }
           if (beforePublishStale) {
+            clearPendingApplyTarget();
             if (codeThemePreparationRef.current?.generation === generation) {
               codeThemePreparationRef.current = null;
             }
             clearAppearanceTransition();
+            await fallbackIfActiveDeleted();
             return false;
           }
           await rollbackCommittedCodeTheme();
           const stillCurrent = isCurrentGeneration();
+          clearPendingApplyTarget();
           if (codeThemePreparationRef.current?.generation === generation) {
             codeThemePreparationRef.current = null;
           }
@@ -378,6 +466,7 @@ export function useEditorAppearanceBridge({
           if (stillCurrent) {
             reportFailure('react-editor-appearance-failed');
           }
+          await fallbackIfActiveDeleted();
           return false;
         }
         if (!applied || !isCurrentGeneration()) {
@@ -386,11 +475,50 @@ export function useEditorAppearanceBridge({
           if (!applied) {
             await rollbackCommittedCodeTheme();
           }
+          clearPendingApplyTarget();
           if (codeThemePreparationRef.current?.generation === generation) {
             codeThemePreparationRef.current = null;
           }
           clearAppearanceTransition();
+          await fallbackIfActiveDeleted();
           return false;
+        }
+        let latestCustomCssSignature = activeCustomCssSignature(
+          appearanceSnapshotRef.current.customCss,
+          state
+        );
+        if (latestCustomCssSignature !== preRawApplySignature) {
+          let revalidatedApplied = false;
+          try {
+            revalidatedApplied = await rawAppearancePort.applyState(
+              state,
+              nextCodeThemeExplicit
+            );
+          } catch {
+            revalidatedApplied = false;
+          }
+          if (!revalidatedApplied || !isCurrentGeneration()) {
+            preparation.prepared?.cancel();
+            preparation.prepared = null;
+            if (!revalidatedApplied) {
+              await rollbackCommittedCodeTheme();
+            }
+            const stillCurrent = isCurrentGeneration();
+            clearPendingApplyTarget();
+            if (codeThemePreparationRef.current?.generation === generation) {
+              codeThemePreparationRef.current = null;
+            }
+            clearAppearanceTransition();
+            if (!revalidatedApplied && stillCurrent) {
+              reportFailure('react-editor-appearance-failed');
+            }
+            await fallbackIfActiveDeleted();
+            return false;
+          }
+          latestCustomCssSignature = activeCustomCssSignature(
+            appearanceSnapshotRef.current.customCss,
+            state
+          );
         }
         if (!codeThemeCommitted && preparation.prepared) {
           const prepared = preparation.prepared;
@@ -426,6 +554,7 @@ export function useEditorAppearanceBridge({
               }
             }
             const stillCurrent = isCurrentGeneration();
+            clearPendingApplyTarget();
             if (codeThemePreparationRef.current?.generation === generation) {
               codeThemePreparationRef.current = null;
             }
@@ -433,10 +562,16 @@ export function useEditorAppearanceBridge({
             if (stillCurrent) {
               reportFailure(previewEnhancementFailureCode(error));
             }
+            await fallbackIfActiveDeleted();
             return false;
           }
         }
-        if (appearanceChanged) cancelWechatCopyForThemeChange();
+        const customCssChangedSinceCommit =
+          committedCustomCssSignatureRef.current !== latestCustomCssSignature;
+        clearPendingApplyTarget();
+        if (appearanceChanged || customCssChangedSinceCommit) {
+          cancelWechatCopyForThemeChange();
+        }
         clearAppearanceTransition();
         codeThemePreparationRef.current = null;
         if (shouldPrepareCodeTheme) {
@@ -464,7 +599,7 @@ export function useEditorAppearanceBridge({
         };
         documentSession?.replaceSubmissionState(submissionStateRef.current);
         previewAppearanceRef.current = state;
-        committedCustomCssSignatureRef.current = nextCustomCssSignature;
+        committedCustomCssSignatureRef.current = latestCustomCssSignature;
         const defaults = appearance.articleThemes.find(
           ({ id }) => id === state.markdownTheme
         )?.fontDefaults;
@@ -473,7 +608,7 @@ export function useEditorAppearanceBridge({
         }
         const customCssChanged =
           previousState.customCssId !== state.customCssId
-          || customCssContentChanged
+          || customCssChangedSinceCommit
           || ('custom' === state.markdownTheme
             && 'custom' !== previousState.markdownTheme);
         if (visualPreviewEditingRef.current) {
@@ -489,9 +624,13 @@ export function useEditorAppearanceBridge({
           scheduleCurrentWechatPreviewPreparation();
         }
         return true;
-      },
+      };
+    return {
+      applyState: (state, nextCodeThemeExplicit) =>
+        applyState(state, nextCodeThemeExplicit),
       cancelPendingApply: () => {
         cancelVisualUnlockPreparation();
+        pendingApplyTargetRef.current = null;
         codeThemePreparationRef.current?.controller.abort();
         codeThemePreparationRef.current?.prepared?.cancel();
         codeThemePreparationRef.current = null;
@@ -503,49 +642,100 @@ export function useEditorAppearanceBridge({
         ordinarySettingsSessionRef.current?.close();
         rawAppearancePort.closeOtherPopovers();
       },
+      deleteCustomCss: (id) =>
+        enqueueCustomCssMutation(async () => {
+          const sessionError = protectedOperationError('authenticated');
+          if (sessionError) throw sessionError;
+          const result = await rawAppearancePort.deleteCustomCss(id);
+          if ('deleted' === result.status) {
+            let fallbackApplied = true;
+            if (rootActiveRef.current) {
+              const pendingTarget = pendingApplyTargetRef.current;
+              const pendingExplicit = pendingCodeThemeExplicitRef.current;
+              const nextSnapshot = {
+                ...appearanceSnapshotRef.current,
+                customCss: result.customCss
+              };
+              appearanceSnapshotRef.current = nextSnapshot;
+              setAppearanceSnapshot(nextSnapshot);
+              const activeUnavailable = !isCustomCssAvailable(nextSnapshot.state);
+              const pendingUnavailable =
+                null !== pendingTarget && !isCustomCssAvailable(pendingTarget);
+              const validOtherPending =
+                null !== pendingTarget && !pendingUnavailable;
+              appearanceSessionRef.current?.replaceSnapshot(
+                nextSnapshot,
+                codeThemeExplicitRef.current
+              );
+              if (pendingUnavailable) {
+                pendingApplyTargetRef.current = null;
+                codeThemePreparationRef.current?.controller.abort();
+                codeThemePreparationRef.current?.prepared?.cancel();
+                codeThemePreparationRef.current = null;
+                rawAppearancePort.cancelPendingApply();
+              }
+              if ((activeUnavailable && !validOtherPending) || pendingUnavailable) {
+                const explicit = pendingUnavailable
+                  ? pendingExplicit || codeThemeExplicitRef.current
+                  : codeThemeExplicitRef.current;
+                const codeChoiceState =
+                  pendingUnavailable && pendingExplicit && pendingTarget
+                    ? { ...nextSnapshot.state, codeTheme: pendingTarget.codeTheme }
+                    : nextSnapshot.state;
+                const targetState = activeUnavailable
+                  ? defaultFallbackState(codeChoiceState, explicit)
+                  : codeChoiceState;
+                const applied = await applyState(targetState, explicit, false);
+                const fallbackUnresolved =
+                  !applied
+                  && rootActiveRef.current
+                  && !isCustomCssAvailable(appearanceSnapshotRef.current.state)
+                  && null === pendingApplyTargetRef.current;
+                fallbackApplied = !fallbackUnresolved;
+                if (fallbackUnresolved) {
+                  setAppearanceNotification({
+                    id: 'appearance-custom-css',
+                    message: appearance.strings.themeApplyFailed,
+                    type: 'error'
+                  });
+                }
+              }
+            }
+            return { ...result, fallbackApplied };
+          }
+          return result;
+        }),
       dispose: () => undefined,
       previewCustomCss: (css, signal) =>
         rawAppearancePort.previewCustomCss(css, signal),
-      saveCustomCss: async (input) => {
-        const sessionError = protectedOperationError('authenticated');
-        if (sessionError) throw sessionError;
-        const result = await rawAppearancePort.saveCustomCss(input);
-        if ('saved' === result.status) {
-          // The server mutation and local theme activation are separate
-          // operations. Publish the authoritative saved library immediately;
-          // AppearanceControls applies the selected theme exactly once through
-          // applyState, which commits preview and submission state only after
-          // its stylesheet has loaded.
-          if (rootActiveRef.current) {
-            const nextSnapshot = {
-              ...appearanceSnapshotRef.current,
-              customCss: result.snapshot.customCss
-            };
-            appearanceSnapshotRef.current = nextSnapshot;
-            setAppearanceSnapshot(nextSnapshot);
-            appearanceSessionRef.current?.replaceSnapshot(
-              nextSnapshot,
-              codeThemeExplicitRef.current
-            );
-            const nextActiveCustomCssSignature = activeCustomCssSignature(
-              result.snapshot.customCss,
-              previewAppearanceRef.current
-            );
-            if (
-              committedCustomCssSignatureRef.current
-              !== nextActiveCustomCssSignature
-            ) {
-              committedCustomCssSignatureRef.current =
-                nextActiveCustomCssSignature;
-              cancelWechatBackgroundPreparation();
-              cancelWechatCopyForThemeChange();
+      saveCustomCss: (input) =>
+        enqueueCustomCssMutation(async () => {
+          const sessionError = protectedOperationError('authenticated');
+          if (sessionError) throw sessionError;
+          const result = await rawAppearancePort.saveCustomCss(input);
+          if ('saved' === result.status) {
+            // The server mutation and local theme activation are separate
+            // operations. Publish the authoritative saved library immediately;
+            // AppearanceControls applies the selected theme through applyState,
+            // which compares committedCustomCssSignatureRef and commits preview
+            // and submission state only after the stylesheet has loaded.
+            if (rootActiveRef.current) {
+              const nextSnapshot = {
+                ...appearanceSnapshotRef.current,
+                customCss: result.snapshot.customCss
+              };
+              appearanceSnapshotRef.current = nextSnapshot;
+              setAppearanceSnapshot(nextSnapshot);
+              appearanceSessionRef.current?.replaceSnapshot(
+                nextSnapshot,
+                codeThemeExplicitRef.current
+              );
             }
           }
-        }
-        return result;
-      }
-    }),
-    [
+          return result;
+        })
+    };
+  }, [
       appearance,
       appearanceSessionRef,
       appearanceTransitionPendingRef,

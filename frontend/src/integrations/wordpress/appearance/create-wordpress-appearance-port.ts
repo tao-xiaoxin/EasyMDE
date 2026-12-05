@@ -7,6 +7,8 @@ import {
 } from '../../../contracts/bootstrap/appearance-bootstrap';
 import type {
   AppearancePort,
+  CustomCssDeleteResult,
+  CustomCssPreviewErrorCode,
   CustomCssPreviewResult,
   CustomCssSaveInput,
   CustomCssSaveResult
@@ -41,10 +43,13 @@ type PendingArticleTheme = Readonly<{
   cancel: () => void;
 }>;
 
-const CUSTOM_CSS_VALIDATION_ERRORS = new Set([
-  'easymde_blocked_custom_css',
-  'easymde_custom_css_too_large',
-  'easymde_invalid_custom_css'
+const CUSTOM_CSS_PREVIEW_ERROR_CODES: ReadonlyMap<
+  string,
+  CustomCssPreviewErrorCode
+> = new Map([
+  ['easymde_blocked_custom_css', 'blocked'],
+  ['easymde_custom_css_too_large', 'too-large'],
+  ['easymde_invalid_custom_css', 'invalid']
 ]);
 const ARTICLE_THEME_STYLESHEET_LOAD_TIMEOUT_MS = 15_000;
 
@@ -99,6 +104,27 @@ function sameOriginUrl(value: string, siteUrl: string, code: string): string {
   }
 }
 
+function appendCustomCssEndpointSegment(
+  endpoint: string,
+  segment: string,
+  siteUrl: string,
+  code: string
+): string {
+  const url = new URL(sameOriginUrl(endpoint, siteUrl, code));
+  const cleanSegment = segment.replace(/^\/+/, '');
+  if (url.searchParams.has('rest_route')) {
+    const baseRoute = (url.searchParams.get('rest_route') ?? '').replace(
+      /\/+$/,
+      ''
+    );
+    url.searchParams.set('rest_route', `${baseRoute}/${cleanSegment}`);
+  } else {
+    const basePath = url.pathname.replace(/\/+$/, '');
+    url.pathname = `${basePath}/${cleanSegment}`;
+  }
+  return sameOriginUrl(url.href, siteUrl, code);
+}
+
 function localAssetUrl(value: string, assetBaseUrl: string): string {
   const base = new URL(assetBaseUrl);
   const url = new URL(value, base);
@@ -146,6 +172,24 @@ function selectedCustomCss(
   return items.find(({ id }) => id === state.customCssId) ?? null;
 }
 
+function mergeSnapshotFallbackCustomCss(
+  previousCustomCss: ReadonlyArray<CustomCssItem>,
+  nextCustomCss: ReadonlyArray<CustomCssItem>,
+  excludeId?: string
+): ReadonlyArray<CustomCssItem> {
+  const mergedCustomCss = [...nextCustomCss];
+  for (const fallbackItem of previousCustomCss) {
+    if (
+      true === fallbackItem.isSnapshotFallback
+      && fallbackItem.id !== excludeId
+      && !mergedCustomCss.some((item) => item.id === fallbackItem.id)
+    ) {
+      mergedCustomCss.push(fallbackItem);
+    }
+  }
+  return mergedCustomCss;
+}
+
 export function createWordPressAppearancePort({
   apiFetch,
   assetBaseUrl,
@@ -168,8 +212,9 @@ export function createWordPressAppearancePort({
     siteUrl,
     'appearance-custom-css-url-invalid'
   );
-  const previewEndpoint = sameOriginUrl(
-    `${endpoint.replace(/\/$/, '')}/preview`,
+  const previewEndpoint = appendCustomCssEndpointSegment(
+    endpoint,
+    'preview',
     siteUrl,
     'appearance-custom-css-preview-url-invalid'
   );
@@ -179,6 +224,13 @@ export function createWordPressAppearancePort({
     }
     return [theme.id, localAssetUrl(theme.cssUrl, assetBaseUrl)] as const;
   }));
+
+  let mutationQueue: Promise<unknown> = Promise.resolve();
+  const enqueueMutation = <T,>(task: () => Promise<T>): Promise<T> => {
+    const run = mutationQueue.then(task, task);
+    mutationQueue = run.catch(() => undefined);
+    return run;
+  };
 
   let snapshot: AppearanceSnapshot = {
     customCss: bootstrap.customCss,
@@ -600,10 +652,11 @@ export function createWordPressAppearancePort({
           return;
         }
         try {
+          const latestResolved = resolveState(state);
           commitPreparedState(
             state,
             codeThemeExplicit,
-            resolved,
+            latestResolved,
             articleLink,
             candidate,
             onBeforePublish
@@ -649,6 +702,57 @@ export function createWordPressAppearancePort({
       pendingArticleTheme = null;
     },
     closeOtherPopovers: () => undefined,
+    deleteCustomCss(id: string): Promise<CustomCssDeleteResult> {
+      return enqueueMutation(async () => {
+        const cleanId = id.trim();
+        if (!cleanId) {
+          return { code: 'not-found', status: 'failed' };
+        }
+        const targetUrl = appendCustomCssEndpointSegment(
+          endpoint,
+          encodeURIComponent(cleanId),
+          siteUrl,
+          'appearance-custom-css-delete-url-invalid'
+        );
+        let response: unknown;
+        try {
+          response = await apiFetch({
+            headers: { 'X-WP-Nonce': nonce },
+            method: 'DELETE',
+            url: targetUrl
+          });
+        } catch (error) {
+          if ('easymde_custom_css_not_found' === restErrorCode(error)) {
+            const missingCustomCss = snapshot.customCss.filter(
+              (item) => item.id !== cleanId
+            );
+            snapshot = { ...snapshot, customCss: missingCustomCss };
+            return { customCss: missingCustomCss, status: 'deleted' };
+          }
+          return { code: 'custom-css-delete-failed', status: 'failed' };
+        }
+
+        if (!response || 'object' !== typeof response || Array.isArray(response)) {
+          throw new Error('custom-css-delete-response-invalid');
+        }
+        const result = response as Record<string, unknown>;
+        const parsed = parseAppearanceSnapshot({
+          customCss: result.customCss,
+          state: {
+            codeTheme: snapshot.state.codeTheme,
+            customCssId: '',
+            markdownTheme: 'default'
+          }
+        }, bootstrap);
+        const mergedCustomCss = mergeSnapshotFallbackCustomCss(
+          snapshot.customCss,
+          parsed.customCss,
+          cleanId
+        );
+        snapshot = { ...snapshot, customCss: mergedCustomCss };
+        return { customCss: mergedCustomCss, status: 'deleted' };
+      });
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -669,8 +773,10 @@ export function createWordPressAppearancePort({
           url: previewEndpoint
         });
       } catch (error) {
-        if (CUSTOM_CSS_VALIDATION_ERRORS.has(restErrorCode(error))) {
-          return { status: 'invalid' };
+        const previewErrorCode =
+          CUSTOM_CSS_PREVIEW_ERROR_CODES.get(restErrorCode(error));
+        if (previewErrorCode) {
+          return { code: previewErrorCode, status: 'invalid' };
         }
         throw error;
       }
@@ -683,43 +789,57 @@ export function createWordPressAppearancePort({
       }
       return { scopedCss, status: 'ready' };
     },
-    async saveCustomCss(input: CustomCssSaveInput): Promise<CustomCssSaveResult> {
-      let response: unknown;
-      try {
-        response = await apiFetch({
-          data: input,
-          headers: { 'X-WP-Nonce': nonce },
-          method: 'POST',
-          url: endpoint
-        });
-      } catch (error) {
-        if ('easymde_duplicate_custom_css_name' === restErrorCode(error)) {
-          return {
-            code: 'duplicate-name',
-            status: 'failed'
-          };
+    saveCustomCss(input: CustomCssSaveInput): Promise<CustomCssSaveResult> {
+      return enqueueMutation(async () => {
+        let response: unknown;
+        try {
+          response = await apiFetch({
+            data: input,
+            headers: { 'X-WP-Nonce': nonce },
+            method: 'POST',
+            url: endpoint
+          });
+        } catch (error) {
+          const code = restErrorCode(error);
+          if ('easymde_duplicate_custom_css_name' === code) {
+            return {
+              code: 'duplicate-name',
+              status: 'failed'
+            };
+          }
+          if ('easymde_custom_css_not_found' === code) {
+            return {
+              code: 'not-found',
+              status: 'failed'
+            };
+          }
+          return { code: 'custom-css-save-failed', status: 'failed' };
         }
-        return { code: 'custom-css-save-failed', status: 'failed' };
-      }
 
-      if (!response || 'object' !== typeof response || Array.isArray(response)) {
-        throw new Error('custom-css-response-invalid');
-      }
-      const result = response as Record<string, unknown>;
-      if (!result.item || 'object' !== typeof result.item || Array.isArray(result.item)) {
-        throw new Error('custom-css-response-invalid');
-      }
-      const item = result.item as Record<string, unknown>;
-      const saved = parseAppearanceSnapshot({
-        customCss: result.customCss,
-        state: {
-          codeTheme: snapshot.state.codeTheme,
-          customCssId: item.id,
-          markdownTheme: 'custom'
+        if (!response || 'object' !== typeof response || Array.isArray(response)) {
+          throw new Error('custom-css-response-invalid');
         }
-      }, bootstrap);
-      snapshot = { ...snapshot, customCss: saved.customCss };
-      return { snapshot: saved, status: 'saved' };
+        const result = response as Record<string, unknown>;
+        if (!result.item || 'object' !== typeof result.item || Array.isArray(result.item)) {
+          throw new Error('custom-css-response-invalid');
+        }
+        const item = result.item as Record<string, unknown>;
+        const saved = parseAppearanceSnapshot({
+          customCss: result.customCss,
+          state: {
+            codeTheme: snapshot.state.codeTheme,
+            customCssId: item.id,
+            markdownTheme: 'custom'
+          }
+        }, bootstrap);
+        const mergedCustomCss = mergeSnapshotFallbackCustomCss(
+          snapshot.customCss,
+          saved.customCss
+        );
+        const mergedSnapshot = { ...saved, customCss: mergedCustomCss };
+        snapshot = { ...snapshot, customCss: mergedCustomCss };
+        return { snapshot: mergedSnapshot, status: 'saved' };
+      });
     }
   };
 }

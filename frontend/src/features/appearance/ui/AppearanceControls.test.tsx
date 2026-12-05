@@ -1,3 +1,4 @@
+import { EditorView } from '@codemirror/view';
 import { createElement } from '@wordpress/element';
 import {
   act,
@@ -14,12 +15,14 @@ import type { AppearanceBootstrap } from '../../../contracts/bootstrap/appearanc
 import type { AppearancePort } from '../../../contracts/ports/appearance-port';
 import {
   customCssDialogStrings,
+  customCssManagementStrings,
   customCssVariables
 } from '../../../test/fixtures/appearance-bootstrap';
 import {
   AppearanceControls,
   type AppearanceControlsSession
 } from './AppearanceControls';
+import { ImmersiveThemeSelect } from './ImmersiveThemeSelect';
 
 const bootstrap: AppearanceBootstrap = {
   articleThemes: [
@@ -73,7 +76,8 @@ const bootstrap: AppearanceBootstrap = {
     cssSaved: 'CSS saved.',
     cssSaveFailed: 'CSS save failed.',
     themeApplyFailed: 'Theme could not be applied. The saved theme is still available.',
-    namedCustomCss: 'Named custom CSS'
+    namedCustomCss: 'Named custom CSS',
+    ...customCssManagementStrings
   }
 };
 
@@ -82,6 +86,10 @@ function createPort(overrides: Partial<AppearancePort> = {}): AppearancePort {
     applyState: vi.fn().mockResolvedValue(true),
     cancelPendingApply: vi.fn(),
     closeOtherPopovers: vi.fn(),
+    deleteCustomCss: vi.fn().mockResolvedValue({
+      status: 'deleted',
+      customCss: []
+    }),
     dispose: vi.fn(),
     previewCustomCss: vi.fn().mockResolvedValue({
       scopedCss: '',
@@ -102,6 +110,30 @@ const messageAlertTimer = {
     return () => window.clearTimeout(timer);
   }
 };
+
+function updateCodeMirrorValue(editorElement: HTMLElement, nextValue: string): void {
+  const view = EditorView.findFromDOM(editorElement);
+  if (!view) {
+    throw new Error('Expected CodeMirror EditorView instance');
+  }
+  act(() => {
+    view.dispatch({
+      changes: {
+        from: 0,
+        to: view.state.doc.length,
+        insert: nextValue
+      }
+    });
+  });
+}
+
+function readCodeMirrorValue(editorElement: HTMLElement): string {
+  const view = EditorView.findFromDOM(editorElement);
+  if (!view) {
+    throw new Error('Expected CodeMirror EditorView instance');
+  }
+  return view.state.doc.toString();
+}
 
 describe('AppearanceControls', () => {
   it('uses the local palette icon and shared dropdown chevron in ordinary mode', () => {
@@ -163,8 +195,8 @@ describe('AppearanceControls', () => {
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
 
     expect(
-      screen.getByRole('button', { name: 'Custom CSS theme' }).textContent
-    ).toContain('Custom CSS theme');
+      screen.getByRole('button', { name: 'Create custom theme' }).textContent
+    ).toContain('Create custom theme');
   });
 
   it('hides the immersive custom CSS action without the required capability', async () => {
@@ -183,7 +215,7 @@ describe('AppearanceControls', () => {
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
 
     expect(
-      screen.queryByRole('button', { name: 'Custom CSS theme' })
+      screen.queryByRole('button', { name: 'Create custom theme' })
     ).toBeNull();
   });
 
@@ -202,10 +234,10 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
 
     expect(
-      (await screen.findByRole('dialog', { name: 'Custom CSS theme' }))
+      (await screen.findByRole('dialog', { name: 'Create custom CSS theme' }))
       .getAttribute('aria-modal')
     ).toBe('true');
     expect(
@@ -245,7 +277,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
 
     const articleName = await screen.findByRole('textbox', {
       name: 'Article theme name'
@@ -263,17 +295,17 @@ describe('AppearanceControls', () => {
     const alert = await screen.findByRole('alert');
     expect(onNotification).not.toHaveBeenCalled();
     expect(screen.queryByText('Sensitive server detail')).toBeNull();
-    const dialog = screen.getByRole('dialog', { name: 'Custom CSS theme' });
+    const dialog = screen.getByRole('dialog', { name: 'Create custom CSS theme' });
     expect(dialog.contains(alert)).toBe(true);
     expect(alert.classList.contains('is-compact')).toBe(true);
     expect(
       alert.parentElement?.classList.contains('is-dialog-compact')
     ).toBe(true);
     const dialogHeader = dialog.querySelector(':scope > header');
-    expect(dialogHeader?.contains(alert)).toBe(true);
+    expect(dialogHeader?.contains(alert)).toBe(false);
     expect(
-      alert.parentElement?.nextElementSibling?.getAttribute('aria-label')
-    ).toBe('Close');
+      dialog.querySelector('.easymde-immersive-custom-css-error-row')?.contains(alert)
+    ).toBe(true);
     expect(alert.textContent).toContain(
       'This theme name is already in use. Choose another name and try again.'
     );
@@ -291,8 +323,8 @@ describe('AppearanceControls', () => {
     const notificationClose = within(alert).getByRole('button', {
       name: 'Close'
     });
-    const firstMainControl = within(dialog).getByRole('checkbox', {
-      name: 'Completed task'
+    const firstMainControl = within(dialog).getByRole('button', {
+      name: 'Theme variables'
     });
     const dialogClose = dialogHeader?.querySelector<HTMLElement>(
       ':scope > button[aria-label="Close"]'
@@ -300,9 +332,9 @@ describe('AppearanceControls', () => {
     expect(dialogClose).not.toBeNull();
     apply.focus();
     await user.keyboard('{Tab}');
-    expect(document.activeElement).toBe(notificationClose);
-    await user.keyboard('{Tab}');
     expect(document.activeElement).toBe(dialogClose);
+    await user.keyboard('{Tab}');
+    expect(document.activeElement).toBe(notificationClose);
     await user.keyboard('{Tab}');
     expect(document.activeElement).toBe(articleName);
     codeName.focus();
@@ -353,7 +385,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     const articleName = await screen.findByRole('textbox', {
       name: 'Article theme name'
     });
@@ -415,7 +447,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
 
     const status = await screen.findByRole('status');
     expect(status.textContent).toBe(customCssDialogStrings.previewInvalid);
@@ -439,22 +471,21 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Custom CSS theme' });
+    const dialog = await screen.findByRole('dialog', { name: 'Create custom CSS theme' });
     expect(
       within(dialog).getByRole('heading', {
         level: 1,
-        name: 'Custom CSS theme'
+        name: 'Create custom CSS theme'
       })
     ).not.toBeNull();
     expect(
       within(dialog).getByRole('heading', { level: 2, name: 'Preview' })
     ).not.toBeNull();
     expect(
-      within(dialog).getByRole('heading', {
-        level: 2,
-        name: 'Theme variables'
+      within(dialog).getByRole('group', {
+        name: 'Customization mode'
       })
     ).not.toBeNull();
 
@@ -493,9 +524,10 @@ describe('AppearanceControls', () => {
     );
     const validity = within(dialog).getByText(
       customCssDialogStrings.unsavedChanges
-    );
-    expect(validity.querySelector('circle[cx="12"][cy="12"][r="10"]')).not.toBeNull();
-    expect(validity.querySelector('path[d="m9 12 2 2 4-4"]')).not.toBeNull();
+    ).parentElement;
+    expect(validity).not.toBeNull();
+    expect(validity?.querySelector('circle[cx="12"][cy="12"][r="10"]')).not.toBeNull();
+    expect(validity?.querySelector('path[d="m9 12 2 2 4-4"]')).not.toBeNull();
   });
 
   it('switches both immersive Custom CSS tab groups with pointer and keyboard activation', async () => {
@@ -512,7 +544,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
 
     const categoryTabs = within(
       await screen.findByRole('tablist', { name: 'Theme variable categories' })
@@ -522,7 +554,9 @@ describe('AppearanceControls', () => {
     });
     const blocksTab = categoryTabs.getByRole('tab', { name: 'Blocks' });
     expect(foundationTab.getAttribute('aria-selected')).toBe('true');
+    expect(foundationTab.getAttribute('aria-controls')).not.toBeNull();
     expect(foundationTab.getAttribute('tabindex')).toBe('0');
+    expect(blocksTab.getAttribute('aria-controls')).toBeNull();
     expect(blocksTab.getAttribute('tabindex')).toBe('-1');
 
     const foundationPanel = screen.getByRole('tabpanel', {
@@ -580,7 +614,9 @@ describe('AppearanceControls', () => {
       )
     ).toHaveLength(1);
     expect(articleTab.getAttribute('aria-selected')).toBe('true');
+    expect(articleTab.getAttribute('aria-controls')).not.toBeNull();
     expect(articleTab.getAttribute('tabindex')).toBe('0');
+    expect(codeTab.getAttribute('aria-controls')).toBeNull();
     expect(codeTab.getAttribute('tabindex')).toBe('-1');
 
     articleTab.focus();
@@ -590,7 +626,7 @@ describe('AppearanceControls', () => {
     const codePanel = screen.getByRole('tabpanel', { name: 'Code CSS' });
     expect(codePanel.id).toBe(codeTab.getAttribute('aria-controls'));
     expect(codePanel.getAttribute('aria-labelledby')).toBe(codeTab.id);
-    expect(screen.getByText('Code CSS help')).not.toBeNull();
+    expect(screen.getByText(/Code CSS help/u)).not.toBeNull();
     expect(screen.queryByRole('tabpanel', { name: 'Article CSS' })).toBeNull();
   });
 
@@ -625,7 +661,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     await user.click(await screen.findByRole('button', { name: 'Apply theme' }));
 
     expect(saveCustomCss).toHaveBeenCalledTimes(1);
@@ -643,7 +679,7 @@ describe('AppearanceControls', () => {
     );
     await waitFor(() => {
       expect(
-        screen.queryByRole('dialog', { name: 'Custom CSS theme' })
+        screen.queryByRole('dialog', { name: 'Create custom CSS theme' })
       ).toBeNull();
     });
   });
@@ -663,7 +699,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     const articleName = await screen.findByRole('textbox', { name: 'Article theme name' });
     const codeName = screen.getByRole('textbox', { name: 'Code theme name' });
 
@@ -710,13 +746,13 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     await user.click(
       await screen.findByRole('button', { name: /Custom CSS code/ })
     );
     const editor = screen.getByRole('textbox', { name: 'Custom CSS code' });
-    fireEvent.change(editor, { target: { value: authoredCss } });
-    expect((editor as HTMLTextAreaElement).value).toBe(authoredCss);
+    updateCodeMirrorValue(editor, authoredCss);
+    expect(readCodeMirrorValue(editor)).toBe(authoredCss);
 
     await waitFor(() => {
       expect(previewCustomCss.mock.calls.at(-1)?.[0]).toContain(authoredCss);
@@ -734,8 +770,8 @@ describe('AppearanceControls', () => {
     const validPreview = document.querySelector(
       '.easymde-immersive-custom-css-preview style'
     )?.textContent;
-    fireEvent.change(editor, { target: { value: invalidCss } });
-    expect((editor as HTMLTextAreaElement).value).toBe(invalidCss);
+    updateCodeMirrorValue(editor, invalidCss);
+    expect(readCodeMirrorValue(editor)).toBe(invalidCss);
     await waitFor(() => {
       expect(previewCustomCss.mock.calls.at(-1)?.[0]).toContain(invalidCss);
       expect(screen.getByRole('status').textContent).toBe(
@@ -752,8 +788,8 @@ describe('AppearanceControls', () => {
         '.easymde-immersive-custom-css-preview style'
       )?.textContent
     ).toBe(validPreview);
-    fireEvent.change(editor, { target: { value: unavailableCss } });
-    expect((editor as HTMLTextAreaElement).value).toBe(unavailableCss);
+    updateCodeMirrorValue(editor, unavailableCss);
+    expect(readCodeMirrorValue(editor)).toBe(unavailableCss);
     await waitFor(() => {
       expect(previewCustomCss.mock.calls.at(-1)?.[0]).toContain(unavailableCss);
       expect(
@@ -765,8 +801,8 @@ describe('AppearanceControls', () => {
         name: 'Apply theme'
       }) as HTMLButtonElement).disabled
     ).toBe(false);
-    fireEvent.change(editor, { target: { value: repeatedInvalidCss } });
-    expect((editor as HTMLTextAreaElement).value).toBe(repeatedInvalidCss);
+    updateCodeMirrorValue(editor, repeatedInvalidCss);
+    expect(readCodeMirrorValue(editor)).toBe(repeatedInvalidCss);
     await waitFor(() => {
       expect(previewCustomCss.mock.calls.at(-1)?.[0]).toContain(
         repeatedInvalidCss
@@ -812,7 +848,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     const primaryColor = await screen.findByRole('textbox', { name: 'Primary color' });
     await user.clear(primaryColor);
     await user.type(primaryColor, '#12ab34');
@@ -855,7 +891,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     await user.click(await screen.findByRole('button', { name: 'Apply theme' }));
 
     const input = saveCustomCss.mock.calls[0]?.[0];
@@ -892,7 +928,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     const codeName = await screen.findByRole('textbox', { name: 'Code theme name' });
     await user.clear(codeName);
     await user.type(codeName, 'Midnight Code');
@@ -926,12 +962,12 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     await user.click(await screen.findByRole('button', { name: 'Apply theme' }));
     await user.keyboard('{Escape}');
 
     expect(
-      screen.getByRole('dialog', { name: 'Custom CSS theme' })
+      screen.getByRole('dialog', { name: 'Create custom CSS theme' })
     ).not.toBeNull();
     expect(
       (screen.getByRole('button', { name: 'Close' }) as HTMLButtonElement)
@@ -964,7 +1000,7 @@ describe('AppearanceControls', () => {
     });
     await waitFor(() => {
       expect(
-        screen.queryByRole('dialog', { name: 'Custom CSS theme' })
+        screen.queryByRole('dialog', { name: 'Create custom CSS theme' })
       ).toBeNull();
     });
   });
@@ -984,12 +1020,12 @@ describe('AppearanceControls', () => {
     const trigger = screen.getByRole('button', { name: 'Appearance' });
 
     await user.click(trigger);
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
-    await screen.findByRole('dialog', { name: 'Custom CSS theme' });
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    await screen.findByRole('dialog', { name: 'Create custom CSS theme' });
     await user.keyboard('{Escape}');
 
     expect(
-      screen.queryByRole('dialog', { name: 'Custom CSS theme' })
+      screen.queryByRole('dialog', { name: 'Create custom CSS theme' })
     ).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
@@ -1130,7 +1166,7 @@ describe('AppearanceControls', () => {
       screen.getByRole('option', { name: 'Writer Article' })
         .querySelector<HTMLElement>('.easymde-ordinary-select-swatch')
         ?.style.background
-    ).toBe('rgb(220, 38, 38)');
+    ).toBe('rgb(79, 99, 128)');
     await user.keyboard('{Escape}');
 
     const codeTheme = screen.getByRole('combobox', { name: 'Code theme' });
@@ -1205,7 +1241,7 @@ describe('AppearanceControls', () => {
       screen.getByRole('button', { name: 'Appearance' })
         .querySelector<HTMLElement>('.easymde-immersive-theme-accent')
         ?.style.background
-    ).toBe('rgb(220, 38, 38)');
+    ).toBe('rgb(79, 99, 128)');
   });
 
   it('renders the registered Terminal Noir palette instead of the generic fallback', async () => {
@@ -1365,11 +1401,11 @@ describe('AppearanceControls', () => {
       );
       const trigger = screen.getByRole('button', { name: 'Appearance' });
       await user.click(trigger);
-      await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+      await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
 
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
       expect(
-        await screen.findByRole('dialog', { name: 'Custom CSS theme' })
+        await screen.findByRole('dialog', { name: 'Create custom CSS theme' })
       ).not.toBeNull();
     } finally {
       document.removeEventListener('click', closeForLegacyDocumentClick);
@@ -1612,7 +1648,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     await user.click(await screen.findByRole('button', { name: 'Apply theme' }));
 
     await waitFor(() => {
@@ -1661,7 +1697,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     await user.click(await screen.findByRole('button', { name: 'Apply theme' }));
 
     await waitFor(() => expect(onNotification).toHaveBeenCalledWith({
@@ -1753,7 +1789,7 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     const articleName = await screen.findByRole('textbox', {
       name: 'Article theme name'
     });
@@ -1786,10 +1822,1714 @@ describe('AppearanceControls', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Custom CSS theme' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
     await user.click(await screen.findByRole('button', { name: 'Apply theme' }));
 
     await screen.findByText('CSS save failed.');
     expect(onFailure).toHaveBeenCalledOnce();
+  });
+
+  it('coordinates single-open immersive theme listboxes and closes on outside click', async () => {
+    const user = userEvent.setup();
+    render(
+      <div>
+        <button type="button">Outside</button>
+        <AppearanceControls
+          bootstrap={bootstrap}
+          port={createPort()}
+          onFailure={vi.fn()}
+          onReady={vi.fn()}
+          messageAlertTimer={messageAlertTimer}
+          variant="immersive"
+        />
+      </div>
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    const articleSelect = screen.getByRole('button', { name: 'Article theme' });
+    const codeSelect = screen.getByRole('button', { name: 'Code theme' });
+
+    await user.click(articleSelect);
+    expect(articleSelect.getAttribute('aria-expanded')).toBe('true');
+    expect(codeSelect.getAttribute('aria-expanded')).toBe('false');
+
+    await user.click(codeSelect);
+    expect(articleSelect.getAttribute('aria-expanded')).toBe('false');
+    expect(codeSelect.getAttribute('aria-expanded')).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'Outside' }));
+    expect(codeSelect.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('edits the active custom theme in place with strictUpdate and forces preview refresh', async () => {
+    const user = userEvent.setup();
+    const applyState = vi.fn().mockResolvedValue(true);
+    const saveCustomCss = vi.fn().mockResolvedValue({
+      status: 'saved',
+      snapshot: {
+        customCss: [{
+          id: 'writer-css',
+          articleThemeName: 'Writer Article V2',
+          codeThemeName: 'Writer Code',
+          css: ':root { --easymde-primary-color: #16A34A; }',
+          scopedCss: '.easymde-rendered-content { --easymde-primary-color: #16A34A; }'
+        }],
+        state: {
+          markdownTheme: 'custom',
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css'
+        }
+      }
+    });
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [{
+            id: 'writer-css',
+            articleThemeName: 'Writer Article',
+            codeThemeName: 'Writer Code',
+            css: ':root { --easymde-primary-color: #3B82F6; }',
+            scopedCss: '.easymde-rendered-content { --easymde-primary-color: #3B82F6; }'
+          }],
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({ applyState, saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit current theme: Writer Article' })
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    const articleName = within(dialog).getByRole('textbox', {
+      name: 'Article theme name'
+    });
+    await user.clear(articleName);
+    await user.type(articleName, 'Writer Article V2');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+    expect(saveCustomCss).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'writer-css',
+      strictUpdate: true,
+      articleThemeName: 'Writer Article V2',
+      codeThemeName: 'Writer Code'
+    }));
+    await waitFor(() => {
+      expect(applyState).toHaveBeenCalledWith({
+        markdownTheme: 'custom',
+        codeTheme: 'atom-one-dark',
+        customCssId: 'writer-css'
+      }, false);
+    });
+  });
+
+  it('duplicates a saved theme and deletes the active theme via inline 2-step confirmation', async () => {
+    const user = userEvent.setup();
+    const deleteCustomCss = vi.fn().mockResolvedValue({
+      status: 'deleted',
+      customCss: []
+    });
+    const applyState = vi.fn().mockResolvedValue(true);
+    const onNotification = vi.fn();
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({ applyState, deleteCustomCss })}
+        onFailure={vi.fn()}
+        onNotification={onNotification}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Duplicate theme: Writer Article' })
+    );
+    const dupDialog = await screen.findByRole('dialog', {
+      name: 'Duplicate custom CSS theme'
+    });
+    expect(
+      (within(dupDialog).getByRole('textbox', {
+        name: 'Article theme name'
+      }) as HTMLInputElement).value
+    ).toBe('Writer Article (Copy)');
+    await user.click(within(dupDialog).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Delete theme: Writer Article' })
+    );
+    const confirmGroup = screen.getByRole('group', {
+      name: 'Delete "Writer Article"?'
+    });
+    const cancelButton = within(confirmGroup).getByRole('button', {
+      name: 'Cancel'
+    });
+    const deleteButton = within(confirmGroup).getByRole('button', {
+      name: 'Delete'
+    });
+    expect(document.activeElement).toBe(cancelButton);
+    const promptId = confirmGroup.getAttribute('aria-labelledby');
+    expect(promptId).toBeTruthy();
+    expect(cancelButton.getAttribute('aria-describedby')).toBe(promptId);
+    expect(deleteButton.getAttribute('aria-describedby')).toBe(promptId);
+    await user.click(deleteButton);
+
+    await waitFor(() => {
+      expect(deleteCustomCss).toHaveBeenCalledWith('writer-css');
+    });
+    await waitFor(() => {
+      expect(applyState).toHaveBeenCalledWith({
+        markdownTheme: 'default',
+        codeTheme: 'atom-one-dark',
+        customCssId: ''
+      }, false);
+    });
+    expect(onNotification).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'appearance-custom-css',
+      type: 'success'
+    }));
+  });
+
+  it('shows read-only badge and Save as my theme for snapshot fallback custom themes', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [{
+            id: 'snapshot-css',
+            articleThemeName: 'Snapshot Article',
+            codeThemeName: 'Snapshot Code',
+            css: '.snapshot { color: teal; }',
+            scopedCss: '.easymde-rendered-content .snapshot { color: teal; }',
+            isSnapshotFallback: true
+          }],
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'snapshot-css'
+          }
+        }}
+        port={createPort()}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    expect(screen.getByText('Read-only snapshot')).not.toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /^Edit(?: current)? theme\b/i })
+    ).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Save as my theme' }));
+    const createDialog = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    expect(
+      (within(createDialog).getByRole('textbox', {
+        name: 'Article theme name'
+      }) as HTMLInputElement).value
+    ).toBe('Snapshot Article');
+    expect(
+      readCodeMirrorValue(
+        await within(createDialog).findByRole('textbox', {
+          name: 'Custom CSS code'
+        })
+      )
+    ).toContain('.snapshot { color: teal; }');
+    await user.click(
+      within(createDialog).getByRole('button', { name: 'Theme variables' })
+    );
+    expect(
+      within(createDialog).getByText(
+        'Direct CSS rules without theme variables.'
+      )
+    ).not.toBeNull();
+  });
+
+  it('keeps expanded code editor focus intact, leaves preview non-tabbable, and reports blocked preview errors', async () => {
+    const user = userEvent.setup();
+    const previewCustomCss = vi.fn().mockImplementation((css: string) => {
+      if (css.includes('@import')) {
+        return Promise.resolve({ status: 'invalid', code: 'blocked' });
+      }
+      if (css.length > 1000) {
+        return Promise.resolve({ status: 'invalid', code: 'too-large' });
+      }
+      return Promise.resolve({ scopedCss: '', status: 'ready' });
+    });
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ previewCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    const preview = dialog.querySelector('.easymde-custom-theme-preview');
+    expect(preview).not.toBeNull();
+    const previewControls = Array.from(
+      preview?.querySelectorAll('a, summary, input') ?? []
+    );
+    expect(previewControls.length).toBeGreaterThan(0);
+    expect(
+      previewControls.every((el) => el.getAttribute('tabindex') === '-1')
+    ).toBe(true);
+
+    await user.click(
+      await screen.findByRole('button', { name: /Custom CSS code/ })
+    );
+    const expandButton = screen.getByRole('button', {
+      name: 'Expand code editor'
+    });
+    expandButton.focus();
+    expect(document.activeElement).toBe(expandButton);
+    await user.keyboard('{Enter}');
+    const shrinkButton = screen.getByRole('button', {
+      name: 'Shrink code editor'
+    });
+    expect(shrinkButton.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(shrinkButton);
+
+    const editor = screen.getByRole('textbox', { name: 'Custom CSS code' });
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole('tab', { name: 'Article CSS' })
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(editor);
+    updateCodeMirrorValue(editor, '@import url("bad.css");');
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe(
+        customCssDialogStrings.previewBlockedError
+      );
+    });
+    expect(
+      screen.getByText(customCssDialogStrings.previewInvalidBadge)
+    ).not.toBeNull();
+  });
+
+  it('applies starter presets cleanly in create mode', async () => {
+    const user = userEvent.setup();
+    const saveCustomCss = vi.fn().mockResolvedValue({
+      status: 'saved',
+      snapshot: {
+        customCss: bootstrap.customCss,
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'dark-slate',
+          markdownTheme: 'custom'
+        }
+      }
+    });
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Dark Slate' })
+    );
+    expect(
+      (screen.getByRole('textbox', {
+        name: 'Primary color'
+      }) as HTMLInputElement).value
+    ).toBe('#60A5FA');
+    await user.click(screen.getByRole('button', { name: 'Apply theme' }));
+
+    expect(saveCustomCss).toHaveBeenCalledWith(expect.objectContaining({
+      articleThemeName: 'Dark Slate',
+      css: expect.stringContaining('--easymde-primary-color: #60A5FA;')
+    }));
+  });
+
+  it('closes an open immersive theme listbox on header clicks and Escape regardless of focus', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort()}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        immersiveTitle="Theme settings"
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    const articleSelect = screen.getByRole('button', { name: 'Article theme' });
+
+    await user.click(articleSelect);
+    expect(screen.getByRole('listbox', { name: 'Article theme' })).not.toBeNull();
+
+    await user.click(screen.getByText('Theme settings'));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(
+      screen.getByRole('dialog', { name: 'Theme settings' }).hidden
+    ).toBe(false);
+
+    await user.click(articleSelect);
+    expect(screen.getByRole('listbox', { name: 'Article theme' })).not.toBeNull();
+    const createButton = screen.getByRole('button', {
+      name: 'Create custom theme'
+    });
+    createButton.focus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(articleSelect);
+    expect(
+      screen.getByRole('dialog', { name: 'Theme settings' }).hidden
+    ).toBe(false);
+  });
+
+  it('serializes custom theme delete and create/edit mutations cleanly', async () => {
+    const user = userEvent.setup();
+    let resolveDelete:
+      | ((value: Awaited<ReturnType<AppearancePort['deleteCustomCss']>>) => void)
+      | undefined;
+    const deleteCustomCss = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDelete = resolve;
+        })
+    );
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ deleteCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Delete theme: Writer Article' })
+    );
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(deleteCustomCss).toHaveBeenCalledTimes(1);
+    expect(
+      (screen.getByRole('button', {
+        name: 'Create custom theme'
+      }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+
+    resolveDelete?.({ status: 'deleted', customCss: [] });
+    await waitFor(() => {
+      expect(
+        (screen.getByRole('button', {
+          name: 'Create custom theme'
+        }) as HTMLButtonElement).disabled
+      ).toBe(false);
+    });
+  });
+
+  it('manages inline delete confirmation focus and preserves newer theme selection when active delete finishes', async () => {
+    const user = userEvent.setup();
+    let resolveDelete:
+      | ((value: Awaited<ReturnType<AppearancePort['deleteCustomCss']>>) => void)
+      | undefined;
+    let resolveApply: ((value: boolean) => void) | undefined;
+    const applyState = vi.fn().mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveApply = resolve;
+        })
+    );
+    const deleteCustomCss = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDelete = resolve;
+        })
+    );
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({ applyState, deleteCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    const deleteRowButton = screen.getByRole('button', {
+      name: 'Delete theme: Writer Article'
+    });
+    await user.click(deleteRowButton);
+    const cancelDeleteButton = screen.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancelDeleteButton);
+
+    await user.click(cancelDeleteButton);
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Delete theme: Writer Article' })
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Delete theme: Writer Article' })
+    );
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await user.click(screen.getByRole('button', { name: 'Article theme' }));
+    await user.click(screen.getByRole('option', { name: 'Newsprint' }));
+
+    resolveDelete?.({ status: 'deleted', customCss: [] });
+    await waitFor(() => {
+      expect(applyState).toHaveBeenCalledTimes(1);
+    });
+    expect(applyState).toHaveBeenCalledWith(
+      {
+        markdownTheme: 'newsprint',
+        codeTheme: 'fullstack-blue',
+        customCssId: ''
+      },
+      false
+    );
+    resolveApply?.(true);
+  });
+
+  it('preserves initialCss verbatim when renaming an existing theme without CSS or variable changes', async () => {
+    const user = userEvent.setup();
+    const verbatimCss =
+      'h1 { color: red; }\n\n:root { --easymde-primary-color: #123456; }\n\np { color: navy; }';
+    const saveCustomCss = vi.fn().mockResolvedValue({
+      status: 'saved',
+      snapshot: {
+        customCss: [{
+          id: 'writer-css',
+          articleThemeName: 'Renamed Article',
+          codeThemeName: 'Writer Code',
+          css: verbatimCss,
+          scopedCss: '.easymde-rendered-content h1 { color: red; }'
+        }],
+        state: {
+          markdownTheme: 'custom',
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css'
+        }
+      }
+    });
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [{
+            id: 'writer-css',
+            articleThemeName: 'Writer Article',
+            codeThemeName: 'Writer Code',
+            css: verbatimCss,
+            scopedCss: '.easymde-rendered-content h1 { color: red; }'
+          }],
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({ saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit current theme: Writer Article' })
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    const articleName = within(dialog).getByRole('textbox', {
+      name: 'Article theme name'
+    });
+    await user.clear(articleName);
+    await user.type(articleName, 'Renamed Article');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+    expect(saveCustomCss).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'writer-css',
+      strictUpdate: true,
+      articleThemeName: 'Renamed Article',
+      css: verbatimCss
+    }));
+  });
+
+  it('restores legacy raw variable-layer toggle and initial CSS on panel reset in edit and duplicate modes', async () => {
+    const user = userEvent.setup();
+    const rawCss = 'h1 { color: red; }\n\npre { color: blue; }';
+    const saveCustomCss = vi.fn().mockResolvedValue({
+      status: 'saved',
+      snapshot: {
+        customCss: [{
+          id: 'writer-css',
+          articleThemeName: 'Writer Article',
+          codeThemeName: 'Writer Code',
+          css: rawCss,
+          scopedCss: '.easymde-rendered-content h1 { color: red; }'
+        }],
+        state: {
+          markdownTheme: 'custom',
+          codeTheme: 'atom-one-dark',
+          customCssId: 'writer-css'
+        }
+      }
+    });
+
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [{
+            id: 'writer-css',
+            articleThemeName: 'Writer Article',
+            codeThemeName: 'Writer Code',
+            css: rawCss,
+            scopedCss: '.easymde-rendered-content h1 { color: red; }'
+          }],
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({ saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit current theme: Writer Article' })
+    );
+    const editDialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    await user.click(
+      within(editDialog).getByRole('button', { name: 'Theme variables' })
+    );
+    const variableLayerCheckbox = within(editDialog).getByRole('checkbox', {
+      name: 'Enable visual variable layer'
+    }) as HTMLInputElement;
+    expect(variableLayerCheckbox.checked).toBe(false);
+
+    await user.click(variableLayerCheckbox);
+    expect(variableLayerCheckbox.checked).toBe(true);
+
+    await user.click(within(editDialog).getByRole('button', { name: 'Reset' }));
+    expect(variableLayerCheckbox.checked).toBe(false);
+
+    await user.click(
+      within(editDialog).getByRole('button', { name: 'Save changes' })
+    );
+    expect(saveCustomCss).toHaveBeenCalledWith(expect.objectContaining({
+      css: rawCss
+    }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Edit custom CSS theme' })).toBeNull();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Duplicate theme: Writer Article' })
+    );
+    const duplicateDialog = await screen.findByRole('dialog', {
+      name: 'Duplicate custom CSS theme'
+    });
+    const editor = within(duplicateDialog).getByRole('textbox', {
+      name: 'Custom CSS code'
+    });
+    updateCodeMirrorValue(editor, 'h1 { color: green; }');
+    expect(readCodeMirrorValue(editor)).toBe('h1 { color: green; }');
+
+    await user.click(within(duplicateDialog).getByRole('button', { name: 'Reset' }));
+    expect(readCodeMirrorValue(editor)).toBe('h1 { color: red; }');
+  });
+
+  it('disables Apply/Save and shows an error notice when legacy raw CSS is cleared to empty', async () => {
+    const user = userEvent.setup();
+    const saveCustomCss = vi.fn();
+
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [{
+            id: 'writer-css',
+            articleThemeName: 'Writer Article',
+            codeThemeName: 'Writer Code',
+            css: 'h1 { color: red; }',
+            scopedCss: '.easymde-rendered-content h1 { color: red; }'
+          }],
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({ saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit current theme: Writer Article' })
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    const editor = within(dialog).getByRole('textbox', {
+      name: 'Custom CSS code'
+    });
+    updateCodeMirrorValue(editor, '   \n  ');
+
+    const saveButton = within(dialog).getByRole('button', {
+      name: 'Save changes'
+    }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(true);
+    expect(within(dialog).getByRole('status').textContent).toBe(
+      customCssDialogStrings.customCssCodeHelp
+    );
+    await user.click(saveButton);
+    expect(saveCustomCss).not.toHaveBeenCalled();
+  });
+
+  it('clears stale invalid preview status immediately when previewCss changes during debounce', async () => {
+    const user = userEvent.setup();
+    let resolvePendingValidPreview:
+      | ((value: { scopedCss: string; status: 'ready' }) => void)
+      | undefined;
+    const previewCustomCss = vi.fn().mockImplementation((css: string) => {
+      if (css.includes('@import')) {
+        return Promise.resolve({ status: 'invalid', code: 'blocked' });
+      }
+      if (css.includes('color: navy')) {
+        return new Promise((resolve) => {
+          resolvePendingValidPreview = resolve;
+        });
+      }
+      return Promise.resolve({ scopedCss: '', status: 'ready' });
+    });
+
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ previewCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    await user.click(within(dialog).getByRole('button', { name: /^Custom CSS code/u }));
+    const editor = within(dialog).getByRole('textbox', { name: 'Custom CSS code' });
+
+    updateCodeMirrorValue(editor, '@import url("bad.css");');
+    await waitFor(() => {
+      expect(within(dialog).getByText(customCssDialogStrings.previewInvalidBadge)).not.toBeNull();
+    });
+    const applyButton = within(dialog).getByRole('button', {
+      name: 'Apply theme'
+    }) as HTMLButtonElement;
+    expect(applyButton.disabled).toBe(true);
+
+    updateCodeMirrorValue(editor, 'p { color: navy; }');
+    expect(within(dialog).queryByText(customCssDialogStrings.previewInvalidBadge)).toBeNull();
+    expect(applyButton.disabled).toBe(false);
+    resolvePendingValidPreview?.({ scopedCss: '', status: 'ready' });
+  });
+
+  it('surfaces themeApplyFailed error instead of themeDeleted when fallback applyState returns false after active DELETE', async () => {
+    const user = userEvent.setup();
+    const onNotification = vi.fn();
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({
+          applyState: vi.fn().mockResolvedValue(false),
+          deleteCustomCss: vi.fn().mockResolvedValue({
+            status: 'deleted',
+            customCss: []
+          })
+        })}
+        onFailure={vi.fn()}
+        onNotification={onNotification}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Delete theme: Writer Article' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => {
+      expect(onNotification).toHaveBeenCalledWith({
+        id: 'appearance-custom-css',
+        message: bootstrap.strings.themeApplyFailed,
+        type: 'error'
+      });
+    });
+    expect(onNotification).not.toHaveBeenCalledWith(expect.objectContaining({
+      message: bootstrap.strings.themeDeleted
+    }));
+  });
+
+  it('offers Save as new after a 404 not-found save error while keeping Save changes strict', async () => {
+    const user = userEvent.setup();
+    const saveCustomCss = vi
+      .fn()
+      .mockResolvedValueOnce({ code: 'not-found', status: 'failed' })
+      .mockResolvedValueOnce({ code: 'not-found', status: 'failed' })
+      .mockResolvedValueOnce({
+        status: 'saved',
+        snapshot: {
+          customCss: [{
+            id: 'recreated-css',
+            articleThemeName: 'Recovered Article',
+            codeThemeName: 'Writer Code',
+            css: '.note { color: navy; }',
+            scopedCss: '.easymde-rendered-content .note { color: navy; }'
+          }],
+          state: {
+            codeTheme: 'atom-one-dark',
+            customCssId: 'recreated-css',
+            markdownTheme: 'custom'
+          }
+        }
+      });
+
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Edit theme: Writer Article' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    const articleNameInput = within(dialog).getByLabelText('Article theme name');
+    await user.clear(articleNameInput);
+    await user.type(articleNameInput, 'Recovered Article');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(saveCustomCss).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      articleThemeName: 'Recovered Article',
+      id: 'writer-css',
+      strictUpdate: true
+    }));
+
+    const saveAsNewButton = await within(dialog).findByRole('button', {
+      name: 'Save as new'
+    });
+    // Dismissing the error banner keeps Save as new available.
+    const alert = within(dialog).getByRole('alert');
+    await user.click(within(alert).getByRole('button', { name: 'Close' }));
+    expect(within(dialog).getByRole('button', { name: 'Save as new' })).toBe(
+      saveAsNewButton
+    );
+
+    // Retrying Save changes still submits strictUpdate with the edited ID.
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(saveCustomCss).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      id: 'writer-css',
+      strictUpdate: true
+    }));
+
+    // Save as new submits without the deleted ID or strictUpdate.
+    await user.click(within(dialog).getByRole('button', { name: 'Save as new' }));
+    expect(saveCustomCss).toHaveBeenNthCalledWith(3, {
+      articleThemeName: 'Recovered Article',
+      codeThemeName: 'Writer Code',
+      css: '.note { color: navy; }',
+      id: ''
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Edit custom CSS theme' })).toBeNull();
+    });
+  });
+
+  it('groups custom and snapshot themes in ARIA role=group sections inside ImmersiveThemeSelect', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [
+            ...bootstrap.customCss,
+            {
+              id: 'snapshot-css',
+              articleThemeName: 'Snapshot Article',
+              codeThemeName: 'Snapshot Code',
+              css: '.snapshot { color: teal; }',
+              scopedCss: '.easymde-rendered-content .snapshot { color: teal; }',
+              isSnapshotFallback: true
+            }
+          ]
+        }}
+        port={createPort()}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Article theme' }));
+    const listbox = screen.getByRole('listbox', { name: 'Article theme' });
+
+    const customGroup = within(listbox).getByRole('group', {
+      name: 'My custom themes'
+    });
+    expect(within(customGroup).getByRole('option', { name: 'Writer Article' })).not.toBeNull();
+    expect(within(customGroup).queryByRole('option', { name: 'Snapshot Article' })).toBeNull();
+
+    const snapshotGroup = within(listbox).getByRole('group', {
+      name: 'Read-only snapshot'
+    });
+    expect(within(snapshotGroup).getByRole('option', { name: 'Snapshot Article' })).not.toBeNull();
+  });
+
+  it('restores focus to neighbor or Create button on confirmed delete and to Delete on failure', async () => {
+    const user = userEvent.setup();
+    const deleteCustomCss = vi
+      .fn()
+      .mockResolvedValueOnce({ code: 'custom-css-delete-failed', status: 'failed' })
+      .mockResolvedValueOnce({
+        status: 'deleted',
+        customCss: [{
+          id: 'second-css',
+          articleThemeName: 'Second Article',
+          codeThemeName: 'Second Code',
+          css: '.second { color: teal; }',
+          scopedCss: '.easymde-rendered-content .second { color: teal; }'
+        }]
+      })
+      .mockResolvedValueOnce({
+        status: 'deleted',
+        customCss: []
+      });
+
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [
+            ...bootstrap.customCss,
+            {
+              id: 'second-css',
+              articleThemeName: 'Second Article',
+              codeThemeName: 'Second Code',
+              css: '.second { color: teal; }',
+              scopedCss: '.easymde-rendered-content .second { color: teal; }'
+            }
+          ]
+        }}
+        port={createPort({ deleteCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+
+    // Failed delete restores focus to the original row's Delete button.
+    await user.click(screen.getByRole('button', { name: 'Delete theme: Writer Article' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Delete theme: Writer Article' })
+      );
+    });
+
+    // Successful delete of first row moves focus to neighboring row.
+    await user.click(screen.getByRole('button', { name: 'Delete theme: Writer Article' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Second Article' })
+      );
+    });
+
+    // Deleting the last remaining row moves focus to Create custom theme.
+    await user.click(screen.getByRole('button', { name: 'Delete theme: Second Article' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Create custom theme' })
+      );
+    });
+  });
+
+  it('carries an explicit pending code theme choice into default fallback when active custom theme is deleted first', async () => {
+    const user = userEvent.setup();
+    let resolveDelete:
+      | ((value: Awaited<ReturnType<AppearancePort['deleteCustomCss']>>) => void)
+      | undefined;
+    let resolveFirstApply: ((value: boolean) => void) | undefined;
+    const applyState = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveFirstApply = resolve;
+          })
+      )
+      .mockResolvedValue(true);
+    const deleteCustomCss = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDelete = resolve;
+        })
+    );
+
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          state: {
+            markdownTheme: 'custom',
+            codeTheme: 'atom-one-dark',
+            customCssId: 'writer-css'
+          }
+        }}
+        port={createPort({ applyState, deleteCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Delete theme: Writer Article' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await user.click(screen.getByRole('button', { name: 'Code theme' }));
+    await user.click(screen.getByRole('option', { name: 'GitHub' }));
+
+    resolveDelete?.({ status: 'deleted', customCss: [] });
+    await waitFor(() => {
+      expect(applyState).toHaveBeenLastCalledWith(
+        {
+          markdownTheme: 'default',
+          codeTheme: 'github',
+          customCssId: ''
+        },
+        true
+      );
+    });
+    resolveFirstApply?.(false);
+  });
+
+  it('closes ImmersiveThemeSelect listbox on Tab/Shift+Tab and when scrolling the panel body hides the trigger', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort()}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    const articleSelect = screen.getByRole('button', { name: 'Article theme' });
+    const codeSelect = screen.getByRole('button', { name: 'Code theme' });
+
+    // Shift+Tab from open listbox option returns focus to trigger and closes listbox.
+    await user.click(articleSelect);
+    expect(screen.getByRole('listbox', { name: 'Article theme' })).not.toBeNull();
+    await user.tab({ shift: true });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(articleSelect);
+
+    // Tab from open listbox option closes listbox and advances focus to Code theme trigger.
+    await user.click(articleSelect);
+    expect(screen.getByRole('listbox', { name: 'Article theme' })).not.toBeNull();
+    await user.tab();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(codeSelect);
+
+    // Scrolling the panel body so the trigger leaves the scrollport closes the fixed listbox.
+    await user.click(articleSelect);
+    const listbox = screen.getByRole('listbox', { name: 'Article theme' });
+    const panelBody = articleSelect.closest('.easymde-immersive-theme-panel-body');
+    if (!(panelBody instanceof HTMLElement)) {
+      throw new Error('panel-body-missing');
+    }
+    vi.spyOn(articleSelect, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 20, y: 10, width: 200, height: 38 })
+    );
+    vi.spyOn(panelBody, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 60, width: 316, height: 280 })
+    );
+    fireEvent.scroll(panelBody);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(listbox.isConnected).toBe(false);
+    expect(document.activeElement).toBe(articleSelect);
+  });
+
+  it('reconciles edited legacy :root variables in Save output and restores them on Reset', async () => {
+    const user = userEvent.setup();
+    const legacyCss = ':root {\n  --easymde-primary-color: #123456;\n  --brand: 4px;\n}\n\n.note { color: var(--easymde-primary-color); }';
+    const legacyItem = {
+      id: 'legacy-css',
+      articleThemeName: 'Legacy Article',
+      codeThemeName: 'Legacy Code',
+      css: legacyCss,
+      scopedCss: ''
+    };
+    const saveCustomCss = vi.fn().mockResolvedValue({
+      status: 'saved',
+      snapshot: {
+        customCss: [legacyItem],
+        state: bootstrap.state
+      }
+    });
+
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [legacyItem]
+        }}
+        port={createPort({ saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit theme: Legacy Article' })
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    await user.click(
+      within(dialog).getByRole('button', { name: /Theme variables/ })
+    );
+    const primaryInput = within(dialog).getByRole('textbox', {
+      name: 'Primary color'
+    }) as HTMLInputElement;
+    fireEvent.change(primaryInput, { target: { value: '#654321' } });
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Save changes' })
+    );
+
+    await waitFor(() => {
+      expect(saveCustomCss).toHaveBeenCalledTimes(1);
+    });
+    const savedCss = saveCustomCss.mock.calls[0]?.[0]?.css as string;
+    expect(savedCss).toContain('--easymde-primary-color: #654321;');
+    expect(savedCss).not.toContain('--easymde-primary-color: #123456;');
+    expect(savedCss).toContain('--brand: 4px;');
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit theme: Legacy Article' })
+    );
+    const resetDialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    await user.click(
+      within(resetDialog).getByRole('button', { name: /Theme variables/ })
+    );
+    fireEvent.change(
+      within(resetDialog).getByRole('textbox', { name: 'Primary color' }),
+      { target: { value: '#654321' } }
+    );
+    await user.click(within(resetDialog).getByRole('button', { name: 'Reset' }));
+    await user.click(
+      within(resetDialog).getByRole('button', { name: 'Save changes' })
+    );
+    await waitFor(() => {
+      expect(saveCustomCss).toHaveBeenCalledTimes(2);
+    });
+    expect(saveCustomCss.mock.calls[1]?.[0]?.css).toBe(legacyCss);
+  });
+
+  it('rejects oversized drafts client-side without calling preview, disables Save, and keeps editor editable', async () => {
+    const user = userEvent.setup();
+    const previewCustomCss = vi.fn().mockResolvedValue({
+      scopedCss: '',
+      status: 'ready'
+    });
+
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ previewCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    await user.click(
+      within(dialog).getByRole('button', { name: /Custom CSS code/ })
+    );
+    previewCustomCss.mockClear();
+
+    const editor = within(dialog).getByRole('textbox', {
+      name: 'Custom CSS code'
+    });
+    const oversized = '.a{color:red}'.repeat(3000);
+    updateCodeMirrorValue(editor, oversized);
+
+    expect(within(dialog).getByRole('status').textContent).toBe(
+      customCssDialogStrings.previewTooLargeError
+    );
+    expect(
+      within(dialog).getByText(customCssDialogStrings.previewInvalidBadge)
+    ).not.toBeNull();
+    expect(
+      (
+        within(dialog).getByRole('button', {
+          name: 'Apply theme'
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(previewCustomCss).not.toHaveBeenCalled();
+
+    updateCodeMirrorValue(editor, '.ok { color: green; }');
+    await waitFor(() => {
+      expect(previewCustomCss).toHaveBeenCalled();
+    });
+  });
+
+  it('cancels default mousedown, auxclick, and click on preview interactive elements', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort()}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    const previewLink = dialog.querySelector('#preview-link');
+    if (!(previewLink instanceof HTMLAnchorElement)) {
+      throw new Error('preview-link-missing');
+    }
+
+    for (const type of ['mousedown', 'auxclick', 'click'] as const) {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+      previewLink.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+  });
+
+  it('escapes $ replacement patterns in delete confirm prompt and keeps manual CodeMirror :root edits over prior visual edits', async () => {
+    const user = userEvent.setup();
+    const legacyCss = ':root {\n  --easymde-primary-color: #123456;\n}\n\n.note { color: var(--easymde-primary-color); }';
+    const saveCustomCss = vi.fn().mockResolvedValue({
+      status: 'saved',
+      snapshot: {
+        customCss: bootstrap.customCss,
+        state: bootstrap.state
+      }
+    });
+
+    render(
+      <AppearanceControls
+        bootstrap={{
+          ...bootstrap,
+          customCss: [{
+            id: 'dollar-css',
+            articleThemeName: 'Price $& Tax',
+            codeThemeName: 'Dollar Code',
+            css: legacyCss,
+            scopedCss: ''
+          }]
+        }}
+        port={createPort({ saveCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Delete theme: Price $& Tax' })
+    );
+    expect(
+      screen.getByRole('group', { name: 'Delete "Price $& Tax"?' })
+    ).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await user.click(
+      screen.getByRole('button', { name: 'Edit theme: Price $& Tax' })
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Edit custom CSS theme'
+    });
+    await user.click(
+      within(dialog).getByRole('button', { name: /Theme variables/ })
+    );
+    fireEvent.change(
+      within(dialog).getByRole('textbox', { name: 'Primary color' }),
+      { target: { value: '#654321' } }
+    );
+    await user.click(
+      within(dialog).getByRole('button', { name: /Custom CSS code/ })
+    );
+    const editor = within(dialog).getByRole('textbox', {
+      name: 'Custom CSS code'
+    });
+    updateCodeMirrorValue(
+      editor,
+      ':root {\n  --easymde-primary-color: #ABCDEF;\n}\n\n.note { color: var(--easymde-primary-color); }'
+    );
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Save changes' })
+    );
+
+    await waitFor(() => {
+      expect(saveCustomCss).toHaveBeenCalledTimes(1);
+    });
+    const savedCss = saveCustomCss.mock.calls[0]?.[0]?.css as string;
+    const manualIndex = savedCss.lastIndexOf('--easymde-primary-color: #ABCDEF;');
+    const visualIndex = savedCss.lastIndexOf('--easymde-primary-color: #654321;');
+    expect(manualIndex).toBeGreaterThan(-1);
+    expect(manualIndex).toBeGreaterThan(visualIndex);
+  });
+
+  it('rejects combined split-pane drafts exceeding 30,000 bytes even when each pane is under 30,000 bytes', async () => {
+    const user = userEvent.setup();
+    const previewCustomCss = vi.fn().mockResolvedValue({
+      scopedCss: '',
+      status: 'ready'
+    });
+
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ previewCustomCss })}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    await user.click(
+      within(dialog).getByRole('button', { name: /Custom CSS code/ })
+    );
+    previewCustomCss.mockClear();
+
+    const chunk20k = '.a{color:red}'.repeat(1666); // ~19,992 bytes < 30KB
+    updateCodeMirrorValue(
+      within(dialog).getByRole('textbox', { name: 'Custom CSS code' }),
+      chunk20k
+    );
+    await user.click(within(dialog).getByRole('tab', { name: 'Code CSS' }));
+    for (const [css] of previewCustomCss.mock.calls) {
+      expect(new TextEncoder().encode(String(css)).length).toBeLessThanOrEqual(
+        30_000
+      );
+    }
+    previewCustomCss.mockClear();
+    updateCodeMirrorValue(
+      within(dialog).getByRole('textbox', { name: 'Custom CSS code' }),
+      chunk20k.replace(/\.a/g, 'pre')
+    );
+
+    expect(within(dialog).getByRole('status').textContent).toBe(
+      customCssDialogStrings.previewTooLargeError
+    );
+    expect(
+      (
+        within(dialog).getByRole('button', {
+          name: 'Apply theme'
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(previewCustomCss).not.toHaveBeenCalled();
+  });
+
+  it('sets fallback preview variables on the preview wrapper instead of inline on .easymde-custom-theme-preview', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort()}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    const preview = dialog.querySelector<HTMLElement>(
+      '.easymde-custom-theme-preview'
+    );
+    expect(preview).not.toBeNull();
+    expect(preview?.style.getPropertyValue('--easymde-primary-color')).toBe('');
+    expect(
+      preview?.parentElement?.style.getPropertyValue('--easymde-primary-color')
+    ).toBe('#3B82F6');
+  });
+
+  it('keeps listbox focusable when the currently focused custom option is removed while open', async () => {
+    const user = userEvent.setup();
+    const initialOptions = [
+      { id: 'default', label: 'Default', swatch: '#1d2327' },
+      {
+        group: 'custom' as const,
+        id: 'custom:alpha',
+        label: 'Alpha',
+        swatch: '#123456'
+      },
+      {
+        group: 'custom' as const,
+        id: 'custom:beta',
+        label: 'Beta',
+        swatch: '#654321'
+      }
+    ];
+    const { rerender } = render(
+      <ImmersiveThemeSelect
+        customGroupLabel="Custom themes"
+        label="Article theme"
+        onChange={vi.fn()}
+        options={initialOptions}
+        value="default"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Article theme' }));
+    const alphaOption = screen.getByRole('option', { name: 'Alpha' });
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(alphaOption);
+
+    rerender(
+      <ImmersiveThemeSelect
+        customGroupLabel="Custom themes"
+        label="Article theme"
+        onChange={vi.fn()}
+        options={initialOptions.filter((option) => option.id !== 'custom:alpha')}
+        value="default"
+      />
+    );
+
+    const defaultOption = screen.getByRole('option', { name: 'Default' });
+    await waitFor(() => {
+      expect(defaultOption.getAttribute('tabindex')).toBe('0');
+      expect(document.activeElement).toBe(defaultOption);
+    });
+  });
+
+  it('includes vertical border thickness in border-box listbox maxHeight so short menus do not clip', async () => {
+    const user = userEvent.setup();
+    render(
+      <ImmersiveThemeSelect
+        label="Article theme"
+        onChange={vi.fn()}
+        options={[
+          { id: 'default', label: 'Default', swatch: '#1d2327' },
+          { id: 'newsprint', label: 'Newsprint', swatch: '#3c70c6' }
+        ]}
+        value="default"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Article theme' }));
+    const listbox = screen.getByRole('listbox', { name: 'Article theme' });
+    Object.defineProperty(listbox, 'scrollHeight', {
+      configurable: true,
+      value: 104
+    });
+    Object.defineProperty(listbox, 'clientHeight', {
+      configurable: true,
+      value: 104
+    });
+    Object.defineProperty(listbox, 'offsetHeight', {
+      configurable: true,
+      value: 106
+    });
+    fireEvent(window, new Event('resize'));
+
+    await waitFor(() => {
+      expect(listbox.style.maxHeight).toBe('106px');
+    });
+  });
+
+  it('does not emit themeApplyFailed when AppearanceControls unmounts while a successful save apply is pending, but still reports real post-unmount apply failures', async () => {
+    const user = userEvent.setup();
+    let resolveApplySuccess: ((applied: boolean) => void) | undefined;
+    const onNotificationSuccess = vi.fn();
+    const savedItem = {
+      articleThemeName: 'Remount Theme',
+      codeThemeName: 'Remount Code',
+      css: '.remount { color: teal; }',
+      id: 'remount-theme',
+      scopedCss: '.easymde-rendered-content .remount { color: teal; }'
+    };
+    const saveCustomCss = vi.fn().mockResolvedValue({
+      item: savedItem,
+      snapshot: {
+        customCss: [savedItem],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'remount-theme',
+          markdownTheme: 'custom'
+        }
+      },
+      status: 'saved' as const
+    });
+    const applyStateSuccess = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveApplySuccess = resolve;
+        })
+    );
+
+    const first = render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ applyState: applyStateSuccess, saveCustomCss })}
+        onFailure={vi.fn()}
+        onNotification={onNotificationSuccess}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog1 = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    await user.click(within(dialog1).getByRole('button', { name: 'Apply theme' }));
+    await waitFor(() => {
+      expect(applyStateSuccess).toHaveBeenCalledTimes(1);
+    });
+    first.unmount();
+    await act(async () => {
+      resolveApplySuccess?.(true);
+    });
+    await waitFor(() => {
+      expect(onNotificationSuccess).toHaveBeenCalledWith({
+        id: 'appearance-custom-css',
+        message: bootstrap.strings.cssSaved,
+        type: 'success'
+      });
+    });
+
+    let resolveApplyFailure: ((applied: boolean) => void) | undefined;
+    const onNotificationFailure = vi.fn();
+    const applyStateFailure = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveApplyFailure = resolve;
+        })
+    );
+    const second = render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ applyState: applyStateFailure, saveCustomCss })}
+        onFailure={vi.fn()}
+        onNotification={onNotificationFailure}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog2 = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    await user.click(within(dialog2).getByRole('button', { name: 'Apply theme' }));
+    await waitFor(() => {
+      expect(applyStateFailure).toHaveBeenCalledTimes(1);
+    });
+    second.unmount();
+    await act(async () => {
+      resolveApplyFailure?.(false);
+    });
+    await waitFor(() => {
+      expect(onNotificationFailure).toHaveBeenCalledWith({
+        id: 'appearance-custom-css',
+        message: bootstrap.strings.themeApplyFailed,
+        type: 'error'
+      });
+    });
+  });
+
+  it('clears the preview style element and marks preview unavailable when client-side scoping fails', async () => {
+    const user = userEvent.setup();
+    const previewCustomCss = vi.fn().mockResolvedValue({
+      scopedCss: '.easymde-immersive-workspace__custom-css-preview-content p { color: red; }',
+      status: 'ready' as const
+    });
+    const insertRuleSpy = vi
+      .spyOn(CSSStyleSheet.prototype, 'insertRule')
+      .mockImplementation(() => {
+        throw new Error('synthetic-preview-scope-failure');
+      });
+
+    try {
+      render(
+        <AppearanceControls
+          bootstrap={bootstrap}
+          port={createPort({ previewCustomCss })}
+          onFailure={vi.fn()}
+          onReady={vi.fn()}
+          messageAlertTimer={messageAlertTimer}
+          variant="immersive"
+        />
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Appearance' }));
+      await user.click(
+        screen.getByRole('button', { name: 'Create custom theme' })
+      );
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Create custom CSS theme'
+      });
+
+      await waitFor(() => {
+        expect(previewCustomCss).toHaveBeenCalled();
+      });
+      await waitFor(() => {
+        expect(within(dialog).getByRole('status').textContent).toBe(
+          customCssDialogStrings.previewUnavailable
+        );
+      });
+      const styleElement = dialog.querySelector('style');
+      expect(styleElement?.textContent ?? '').toBe('');
+    } finally {
+      insertRuleSpy.mockRestore();
+    }
   });
 });

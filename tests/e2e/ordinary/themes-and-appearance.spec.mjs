@@ -816,6 +816,7 @@ test.describe('EasyMDE editor workflows', () => {
       appearance: window.EasyMDEEditorRootBootstrap.appearance.strings.appearance,
       articleTheme: window.EasyMDEEditorRootBootstrap.appearance.strings.articleTheme,
       codeTheme: window.EasyMDEEditorRootBootstrap.appearance.strings.codeTheme,
+      createCustomTheme: window.EasyMDEEditorRootBootstrap.appearance.strings.createCustomTheme,
       customCss: window.EasyMDEEditorRootBootstrap.appearance.strings.customCss,
       customCssDialog: window.EasyMDEEditorRootBootstrap.appearance.strings.customCssDialog,
       customCssTheme: window.EasyMDEEditorRootBootstrap.appearance.strings.customCssTheme,
@@ -1098,10 +1099,10 @@ test.describe('EasyMDE editor workflows', () => {
       name: labels.immersive.themeSettings
     });
     await immersiveAppearanceDialog
-      .getByRole('button', { name: labels.customCssTheme, exact: true })
+      .getByRole('button', { name: labels.createCustomTheme, exact: true })
       .click();
     const customCssDialog = page.getByRole('dialog', {
-      name: labels.customCssTheme
+      name: labels.customCssDialog.createTitle
     });
     await expect(customCssDialog).toBeVisible();
     await customCssDialog

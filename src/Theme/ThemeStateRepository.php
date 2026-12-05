@@ -257,7 +257,19 @@ final class ThemeStateRepository {
 	}
 
 	public function update_custom_css_library( $user_id, array $library ) {
-		update_user_meta( absint( $user_id ), $this->custom_css_user_meta_key, array_values( $library ) );
+		$uid        = absint( $user_id );
+		$next_value = array_values( $library );
+		$existing   = get_user_meta( $uid, $this->custom_css_user_meta_key, true );
+
+		if ( $existing === $next_value ) {
+			return true;
+		}
+
+		if ( false !== update_user_meta( $uid, $this->custom_css_user_meta_key, $next_value ) ) {
+			return true;
+		}
+
+		return get_user_meta( $uid, $this->custom_css_user_meta_key, true ) === $next_value;
 	}
 
 	public function get_custom_css_item( $id ) {
@@ -279,17 +291,16 @@ final class ThemeStateRepository {
 	}
 
 	public function unique_custom_css_id( $name, array $library ) {
-		$base = sanitize_title( $name );
-		if ( '' === $base ) {
-			$base = 'custom-css';
+		$slug = sanitize_key( sanitize_title( $name ) );
+		$slug = trim( substr( $slug, 0, 48 ), '-_' );
+		if ( '' === $slug ) {
+			$slug = 'custom-css';
 		}
 
-		$id     = sanitize_key( $base );
-		$suffix = 2;
-		while ( isset( $library[ $id ] ) ) {
-			$id = sanitize_key( $base . '-' . $suffix );
-			++$suffix;
-		}
+		// Append a random suffix so deleted IDs are never reissued to new themes.
+		do {
+			$id = sanitize_key( $slug . '-' . bin2hex( random_bytes( 6 ) ) );
+		} while ( isset( $library[ $id ] ) );
 
 		return $id;
 	}

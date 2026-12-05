@@ -2772,11 +2772,29 @@ describe("mountAdminEditor", () => {
 				status: "failed",
 			});
 
-			// 2. Empty Preview fails before Clipboard or chunk load.
+			// 2. Empty Preview returns wechat-preview-empty before Clipboard or chunk load.
 			const emptyPreview = document.createElement("article");
 			document.body.append(emptyPreview);
 			await expect(wechatClipboard.copy(emptyPreview)).resolves.toEqual({
-				code: "wechat-preview-unavailable",
+				code: "wechat-preview-empty",
+				status: "failed",
+			});
+			const placeholderEmptyPreview = document.createElement("article");
+			placeholderEmptyPreview.setAttribute("data-easymde-preview-phase", "empty");
+			placeholderEmptyPreview.innerHTML =
+				'<p class="easymde-preview-empty">Start writing Markdown to preview the article.</p>';
+			document.body.append(placeholderEmptyPreview);
+			await expect(
+				wechatClipboard.copy(placeholderEmptyPreview, {
+					imageUploadPort: { upload: vi.fn() },
+					maxBytes: 1024,
+					pngConversionEnabled: true,
+					postId: 7,
+					visualRasterizationPort: { rasterize: vi.fn() },
+				}),
+			).resolves.toEqual({
+				code: "wechat-preview-empty",
+				sideEffects: "none",
 				status: "failed",
 			});
 

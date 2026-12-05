@@ -631,8 +631,17 @@ final class AdminAssetsTest extends WP_UnitTestCase {
 	}
 
 	public function test_wechat_residual_upload_failure_has_a_distinct_php_gettext_message() {
-		$strings = $this->get_strings->invoke( $this->admin_assets );
+		$strings   = $this->get_strings->invoke( $this->admin_assets );
+		$bootstrap = $this->get_editor_root_bootstrap->invoke( $this->admin_assets, 0 );
 
+		$this->assertSame(
+			'There is no content to copy yet. Write some content first.',
+			$strings['copyWechatEmpty']
+		);
+		$this->assertSame(
+			$strings['copyWechatEmpty'],
+			$bootstrap['wechatExport']['strings']['empty']
+		);
 		$this->assertSame(
 			'Copy for WeChat failed. Some generated images may remain in the selected image storage; review them before retrying.',
 			$strings['copyWechatFailedWithUploads']

@@ -2575,6 +2575,52 @@ describe('Immersive visual editor bridges', () => {
       }
     });
 
+    it('resolves the cleared empty formal Preview and shows a warning notice on repeated unlocked Copy clicks', async () => {
+      const { props, view, visualEditor } = await renderUnlocked(
+        'Original paragraph',
+        '<p>Original paragraph</p>'
+      );
+      try {
+        visualEditor.innerHTML = '';
+        fireEvent.input(visualEditor);
+        await waitFor(() => expect(props.submissionField.value).toBe(''));
+        const renderCount = vi.mocked(props.previewPort.render).mock.calls.length;
+        const resolvedSurfaces: Array<HTMLElement | null> = [];
+        vi.mocked(props.wechatClipboard.copy).mockImplementation(
+          async (surface, options) => {
+            const resolved = options?.resolvePreview
+              ? await options.resolvePreview(options.signal)
+              : surface;
+            resolvedSurfaces.push(resolved);
+            return resolved && '' === resolved.innerHTML.trim()
+              ? { code: 'wechat-preview-empty', status: 'failed' }
+              : { code: 'wechat-preview-unavailable', status: 'failed' };
+          }
+        );
+
+        const sink = view.container.querySelector<HTMLElement>(
+          '[data-easymde-preview-html-sink]'
+        );
+        fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+        await waitFor(() => expect(resolvedSurfaces).toEqual([sink]));
+        const firstAlert = await view.findByRole('alert');
+        expect(firstAlert.textContent).toContain('There is no content to copy yet.');
+        expect(firstAlert.classList.contains('is-warning')).toBe(true);
+        expect(view.queryByRole('button', { name: '已复制' })).toBeNull();
+
+        fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+        await waitFor(() => expect(resolvedSurfaces).toEqual([sink, sink]));
+        const secondAlert = await view.findByRole('alert');
+        expect(secondAlert.textContent).toContain('There is no content to copy yet.');
+        expect(secondAlert.classList.contains('is-warning')).toBe(true);
+        expect(vi.mocked(props.previewPort.render).mock.calls.length).toBe(
+          renderCount
+        );
+      } finally {
+        view.unmount();
+      }
+    });
+
     it('refreshes the formal Preview after an unlocked appearance change, then reuses it', async () => {
       const { props, view } = await renderUnlocked('Rendered', '<p>Rendered</p>');
       try {

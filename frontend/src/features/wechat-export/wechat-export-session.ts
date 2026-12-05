@@ -8,7 +8,7 @@ import type { WechatExportStrings } from '../../contracts/bootstrap/wechat-expor
 
 export type WechatExportStatus = Readonly<{
   message: string;
-  type: 'error' | 'success';
+  type: 'error' | 'success' | 'warning';
 }>;
 
 export type WechatExportCancellationReason = 'theme-change';
@@ -37,7 +37,8 @@ function cancellationDiagnosticLevel(code: string): WechatExportDiagnosticLevel 
   return [
     'wechat-copy-cancelled',
     'wechat-copy-failed',
-    'wechat-png-rasterization-cancelled'
+    'wechat-png-rasterization-cancelled',
+    'wechat-preview-empty'
   ].includes(code)
     ? 'info'
     : 'error';
@@ -150,6 +151,16 @@ export function createWechatExportSession({
           return result;
         }
         if ('failed' === result.status) {
+          if ('wechat-preview-empty' === result.code) {
+            if (!operationState.unexpectedError) {
+              onDiagnostic(result.code, 'info');
+            }
+            onStatus({
+              message: strings.empty,
+              type: 'warning'
+            });
+            return result;
+          }
           if (!operationState.unexpectedError) onDiagnostic(result.code);
           onStatus({
             message: 'uploads-may-remain' === result.sideEffects

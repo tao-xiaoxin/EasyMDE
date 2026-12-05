@@ -116,7 +116,7 @@ export const customCssManagementStrings = {
   builtInThemes: 'Built-in themes',
   cancelDeleteAction: 'Cancel',
   confirmDeleteAction: 'Delete',
-  confirmDeleteQuestion: 'Delete this theme?',
+  confirmDeleteQuestion: 'Delete "%s"?',
   createCustomTheme: 'Create custom theme',
   customThemesSection: 'Custom themes',
   customThemeNotFound: 'This custom theme no longer exists. Save it as a new theme instead.',

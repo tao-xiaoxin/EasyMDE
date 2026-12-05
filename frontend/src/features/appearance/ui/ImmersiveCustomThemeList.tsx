@@ -2,6 +2,7 @@ import {
   createElement,
   Fragment,
   useEffect,
+  useId,
   useRef
 } from '@wordpress/element';
 
@@ -55,6 +56,7 @@ export function ImmersiveCustomThemeList({
   onSelectCustomTheme
 }: ImmersiveCustomThemeListProps) {
   const listSectionRef = useRef<HTMLDivElement>(null);
+  const confirmPromptBaseId = useId();
   const createButtonRef = useRef<HTMLButtonElement>(null);
   const applyRowButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const cancelDeleteButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -144,12 +146,19 @@ export function ImmersiveCustomThemeList({
           className="easymde-immersive-custom-theme-list"
           aria-label={strings.myCustomThemes}
         >
-          {ownedCustomThemes.map((item) => {
+          {ownedCustomThemes.map((item, index) => {
             const isActiveTheme =
               'custom' === desiredState.markdownTheme
               && item.id === desiredState.customCssId;
             const isConfirming = confirmDeleteId === item.id;
             const isDeleting = deletingId === item.id;
+            const confirmPromptId = `${confirmPromptBaseId}-${index}`;
+            const confirmPrompt = strings.confirmDeleteQuestion.includes('%s')
+              ? strings.confirmDeleteQuestion.replace(
+                  '%s',
+                  () => item.articleThemeName
+                )
+              : `${strings.confirmDeleteQuestion} ${item.articleThemeName}`;
             return (
               <li
                 key={item.id}
@@ -158,14 +167,20 @@ export function ImmersiveCustomThemeList({
                 }`}
               >
                 {isConfirming ? (
-                  <div className="easymde-immersive-custom-theme-confirm">
-                    <span>{strings.confirmDeleteQuestion}</span>
+                  <fieldset
+                    aria-labelledby={confirmPromptId}
+                    className="easymde-immersive-custom-theme-confirm"
+                  >
+                    <span id={confirmPromptId} title={confirmPrompt}>
+                      {confirmPrompt}
+                    </span>
                     <div>
                       <button
                         ref={(element) => {
                           cancelDeleteButtonRefs.current[item.id] = element;
                         }}
                         type="button"
+                        aria-describedby={confirmPromptId}
                         disabled={isDeleting || isMutatingCustomCss}
                         onClick={() => {
                           pendingDeleteFocusRef.current = {
@@ -180,19 +195,20 @@ export function ImmersiveCustomThemeList({
                       <button
                         type="button"
                         className="is-danger"
+                        aria-describedby={confirmPromptId}
                         disabled={isDeleting || isMutatingCustomCss}
                         aria-busy={isDeleting}
                         onClick={() => {
-                          const index = ownedCustomThemes.findIndex(
+                          const itemIndex = ownedCustomThemes.findIndex(
                             (entry) => entry.id === item.id
                           );
                           pendingDeleteFocusRef.current = {
                             id: item.id,
                             kind: 'confirm-delete',
-                            nextId: ownedCustomThemes[index + 1]?.id ?? null,
+                            nextId: ownedCustomThemes[itemIndex + 1]?.id ?? null,
                             prevId:
-                              index > 0
-                                ? ownedCustomThemes[index - 1]?.id ?? null
+                              itemIndex > 0
+                                ? ownedCustomThemes[itemIndex - 1]?.id ?? null
                                 : null
                           };
                           onDeleteTheme(item.id);
@@ -201,7 +217,7 @@ export function ImmersiveCustomThemeList({
                         {strings.confirmDeleteAction}
                       </button>
                     </div>
-                  </div>
+                  </fieldset>
                 ) : (
                   <Fragment>
                     <button

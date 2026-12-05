@@ -6,6 +6,15 @@ import type {
   CustomCssVariableId
 } from '../../../contracts/bootstrap/appearance-bootstrap';
 import { CUSTOM_CSS_VARIABLE_IDS } from '../../../contracts/bootstrap/appearance-bootstrap';
+import {
+  type CssDeclaration,
+  normalizeHexColor,
+  normalizeSelectorForCompare,
+  parseCssDeclarations,
+  splitTopLevelCssBlocks
+} from './immersive-custom-css-scanner';
+
+export { normalizeHexColor };
 
 export type ThemeVariableCategory = CustomCssVariable['category'];
 export type ThemeVariables = Record<CustomCssVariableId, string>;
@@ -225,21 +234,6 @@ export function isHexColor(value: string): boolean {
   return /^#[0-9A-F]{6}$/i.test(value);
 }
 
-export function normalizeHexColor(value: string): string | null {
-  const trimmed = value.trim();
-  if (/^#[0-9A-F]{6}$/i.test(trimmed)) {
-    return trimmed.toUpperCase();
-  }
-  const shortMatch = trimmed.match(/^#([0-9A-F])([0-9A-F])([0-9A-F])$/i);
-  if (shortMatch) {
-    const [, r, g, b] = shortMatch;
-    if (r && g && b) {
-      return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
-    }
-  }
-  return null;
-}
-
 export function toCssVariableName(key: CustomCssVariableId): string {
   return `--easymde-${key.replace(
     /[A-Z]/g,
@@ -270,14 +264,48 @@ export function themeVariableDeclarations(variables: ThemeVariables): string {
   ).join('\n');
 }
 
+type ParsedHexDeclaration = Readonly<{ hex: string; important: boolean }>;
+
+function parseHexColorDeclarationValue(rawValue: string): ParsedHexDeclaration | null {
+  const importantMatch = rawValue.match(/^(.*?)\s*!\s*important\s*$/i);
+  const important = Boolean(importantMatch);
+  const candidate = importantMatch ? (importantMatch[1] ?? '') : rawValue;
+  const hex = normalizeHexColor(candidate);
+  return hex ? { hex, important } : null;
+}
+
+function pickWinningHex(
+  declarations: ReadonlyArray<CssDeclaration>,
+  variableName: string,
+  current: ParsedHexDeclaration | null
+): ParsedHexDeclaration | null {
+  let winner = current;
+  for (const decl of declarations) {
+    if (decl.property !== variableName) continue;
+    const parsed = parseHexColorDeclarationValue(decl.value);
+    if (!parsed) continue;
+    if (!winner || parsed.important || !winner.important) {
+      winner = parsed;
+    }
+  }
+  return winner;
+}
+
 function extractVariableColor(css: string, variableName: string): string | null {
-  const escaped = variableName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = css.match(
-    new RegExp(
-      `(?:^|[;{ \\t\\r\\n\\f]|\\*/)${escaped}[ \\t\\r\\n\\f]*:[ \\t\\r\\n\\f]*(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)\\b`
-    )
-  );
-  return match?.[1] ? normalizeHexColor(match[1]) : null;
+  let rootWinner: ParsedHexDeclaration | null = null;
+  let fallbackWinner: ParsedHexDeclaration | null = null;
+
+  for (const block of splitTopLevelCssBlocks(css)) {
+    if ('rule' !== block.kind) continue;
+    const declarations = parseCssDeclarations(block.body);
+    if (':root' === normalizeSelectorForCompare(block.selector)) {
+      rootWinner = pickWinningHex(declarations, variableName, rootWinner);
+    } else {
+      fallbackWinner = pickWinningHex(declarations, variableName, fallbackWinner);
+    }
+  }
+
+  return (rootWinner ?? fallbackWinner)?.hex ?? null;
 }
 
 export function deriveCustomCssSwatch(css: string): string {

@@ -442,7 +442,8 @@ final class AdminEditorStrings {
 			'editCurrentTheme'                         => __( 'Edit current theme', 'easymde' ),
 			'duplicateTheme'                           => __( 'Duplicate theme', 'easymde' ),
 			'deleteTheme'                              => __( 'Delete theme', 'easymde' ),
-			'confirmDeleteQuestion'                    => __( 'Delete this theme?', 'easymde' ),
+			/* translators: %s: Custom CSS theme name. */
+			'confirmDeleteQuestion'                    => __( 'Delete "%s"?', 'easymde' ),
 			'confirmDeleteAction'                      => __( 'Delete', 'easymde' ),
 			'cancelDeleteAction'                       => __( 'Cancel', 'easymde' ),
 			'deleteThemeFailed'                        => __( 'Theme could not be deleted.', 'easymde' ),

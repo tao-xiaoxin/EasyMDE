@@ -2,8 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildImmersiveCustomCss,
-  parseImmersiveCustomCss
+  findChangedRootVariableIds,
+  parseImmersiveCustomCss,
+  reconcileLegacyRootVariables
 } from './immersive-custom-css-helpers';
+import {
+  alignCustomSegments,
+  CUSTOM_CSS_MAX_BYTES,
+  exceedsCombinedCustomCssByteLimit,
+  exceedsCustomCssByteLimit,
+  resolveOrderedCustomCss
+} from './immersive-custom-css-order';
 import {
   appendDuplicateSuffix,
   CUSTOM_CSS_PRESETS,
@@ -13,6 +22,10 @@ import {
   deriveCustomCssCodeSwatch,
   deriveCustomCssSwatch
 } from './immersive-custom-css-presets';
+import {
+  formatBlock,
+  parseCssDeclarations
+} from './immersive-custom-css-scanner';
 
 describe('immersive-custom-css-helpers', () => {
   it('round-trips generated theme variables and non-canonical overrides without comment markers', () => {
@@ -320,8 +333,10 @@ describe('immersive-custom-css-helpers', () => {
       true,
       parsed.preservedOrder
     );
-    const customOverrideIndex = rebuilt.indexOf('background: #F8FAFC');
-    const generatedNewIndex = rebuilt.indexOf('background: #101827');
+    const customOverrideIndex = rebuilt.indexOf(defaultCodeBlockRule);
+    const generatedNewIndex = rebuilt.indexOf(
+      'pre, pre > code.hljs {\n  color: #1F2937;\n  background: #101827;'
+    );
     expect(customOverrideIndex).toBeGreaterThanOrEqual(0);
     expect(generatedNewIndex).toBeGreaterThan(customOverrideIndex);
   });
@@ -446,5 +461,155 @@ describe('immersive-custom-css-helpers', () => {
     expect(longhandIndex).toBeGreaterThanOrEqual(0);
     expect(shorthandIndex).toBeGreaterThanOrEqual(0);
     expect(longhandIndex).toBeLessThan(shorthandIndex);
+  });
+
+  it('preserves matched var(--easymde-*) canonical rules when rebuilding recognized themes', () => {
+    const baseBuilt = buildImmersiveCustomCss(DEFAULT_THEME_VARIABLES, '', '');
+    const withVarRule = baseBuilt
+      .replace(
+        `  color: ${DEFAULT_THEME_VARIABLES.textColor};`,
+        '  color: var(--easymde-text-color);'
+      )
+      .replace(
+        `h1 { color: ${DEFAULT_THEME_VARIABLES.primaryColor}; }`,
+        'h1 { color: var(--easymde-primary-color); }'
+      );
+    const scopedOverride = '.note { --easymde-primary-color: #15803D; }';
+    const fullCss = `${withVarRule}\n\n${scopedOverride}`;
+
+    const parsed = parseImmersiveCustomCss(fullCss);
+    expect(parsed.hasVariableSystem).toBe(true);
+    expect(parsed.articleCustomCss).toBe(scopedOverride);
+    expect(parsed.canonicalFormat).toBeDefined();
+
+    const rebuilt = buildImmersiveCustomCss(
+      { ...parsed.variables, linkColor: '#0EA5E9' },
+      parsed.articleCustomCss,
+      parsed.codeCustomCss,
+      true,
+      parsed.preservedOrder,
+      parsed.canonicalFormat
+    );
+    expect(rebuilt).toContain('  color: var(--easymde-text-color);');
+    expect(rebuilt).toContain('h1 { color: var(--easymde-primary-color); }');
+    expect(rebuilt).toContain('a { color: #0EA5E9; }');
+    expect(rebuilt).toContain(scopedOverride);
+  });
+
+  it('reconciles edited legacy :root variables while preserving unrelated declarations and comments', () => {
+    const legacy = [
+      '/* Keep comment */\n.note { color: var(--easymde-primary-color); }',
+      ':root {\n  --easymde-primary-color: #123456;\n  --brand: 4px;\n}',
+      ':root {\n  --easymde-link-color: #654321;\n}'
+    ].join('\n\n');
+
+    const reconciled = reconcileLegacyRootVariables(
+      legacy,
+      new Set(['primaryColor', 'linkColor'])
+    );
+    expect(reconciled).toBe(
+      '/* Keep comment */\n.note { color: var(--easymde-primary-color); }\n\n:root {\n  --brand: 4px;\n}'
+    );
+
+    const withLeadingRootComment =
+      '/* Palette */\n:root {\n  --easymde-primary-color: #123456;\n  --brand: 4px;\n}';
+    expect(
+      reconcileLegacyRootVariables(
+        withLeadingRootComment,
+        new Set(['primaryColor'])
+      )
+    ).toBe('/* Palette */\n:root {\n  --brand: 4px;\n}');
+
+    const emptiedWithLeadingComment =
+      '/* Palette */\n:root {\n  --easymde-primary-color: #123456;\n}';
+    expect(
+      reconcileLegacyRootVariables(
+        emptiedWithLeadingComment,
+        new Set(['primaryColor'])
+      )
+    ).toBe('/* Palette */');
+
+    expect(
+      Array.from(
+        findChangedRootVariableIds(
+          ':root { --easymde-primary-color: #123456; }',
+          ':root { --easymde-primary-color: #ABCDEF; }'
+        )
+      )
+    ).toEqual(['primaryColor']);
+  });
+
+  it('resolves CSS declaration precedence and comments when deriving swatches', () => {
+    expect(
+      deriveCustomCssSwatch(
+        '/* --easymde-primary-color: #111; */\n:root { --easymde-primary-color: #f00; --easymde-primary-color: #00f; }'
+      )
+    ).toBe('#0000FF');
+    expect(
+      deriveCustomCssSwatch(
+        ':root { --easymde-primary-color: #f00 !important; --easymde-primary-color: #00f; }'
+      )
+    ).toBe('#FF0000');
+    expect(
+      deriveCustomCssSwatch(
+        '.note { --easymde-primary-color: #123; }\n:root { --easymde-primary-color: #456; }'
+      )
+    ).toBe('#445566');
+    expect(
+      deriveCustomCssCodeSwatch(
+        ':root { --easymde-code-block-background: #111; --easymde-code-block-background: #222; --easymde-code-keyword-color: #abc; }'
+      )
+    ).toEqual(['#222222', '#AABBCC']);
+  });
+
+  it('does not split custom property names at escaped colons', () => {
+    const declarations = parseCssDeclarations('--extra\\:tone: red; --easymde-primary-color: #123456;');
+    expect(declarations).toEqual([
+      { property: '--extra\\:tone', value: 'red' },
+      { property: '--easymde-primary-color', value: '#123456' }
+    ]);
+    expect(formatBlock(':root', declarations.slice(0, 1))).toBe(
+      ':root {\n  --extra\\:tone: red;\n}'
+    );
+  });
+
+  it('guards oversized drafts while preserving rule order for 400-rule <=30KB cross-target themes', () => {
+    expect(exceedsCustomCssByteLimit('a'.repeat(CUSTOM_CSS_MAX_BYTES))).toBe(false);
+    expect(exceedsCustomCssByteLimit('a'.repeat(CUSTOM_CSS_MAX_BYTES + 1))).toBe(true);
+    expect(exceedsCustomCssByteLimit('中'.repeat(10_001))).toBe(true);
+    expect(
+      exceedsCombinedCustomCssByteLimit('a'.repeat(20_000), 'b'.repeat(20_000))
+    ).toBe(true);
+    expect(
+      exceedsCombinedCustomCssByteLimit('a'.repeat(15_000), 'b'.repeat(14_998))
+    ).toBe(false);
+
+    const rules = Array.from({ length: 400 }, (_, i) => `.r${i}{color:red}`).join('\n');
+    const crossTarget400 = `pre { color: blue; }\n\n${rules}`;
+    const parsed400 = parseImmersiveCustomCss(crossTarget400);
+    if (!parsed400.preservedOrder) throw new Error('preserved-order-400-missing');
+    const editedRules = rules.replace('.r0{color:red}', '.r0{color:green}');
+    const reordered400 = resolveOrderedCustomCss(
+      editedRules,
+      parsed400.codeCustomCss,
+      parsed400.preservedOrder
+    );
+    expect(reordered400.startsWith('pre { color: blue; }\n\n.r0{color:green}')).toBe(true);
+
+    const parsed = parseImmersiveCustomCss('pre { color: red; }\n\np { color: blue; }');
+    if (!parsed.preservedOrder) throw new Error('preserved-order-missing');
+    const oversizedArticle = `.a{color:red}`.repeat(3000);
+    const ordered = resolveOrderedCustomCss(
+      oversizedArticle,
+      parsed.codeCustomCss,
+      parsed.preservedOrder
+    );
+    expect(ordered).toContain(oversizedArticle);
+    const aligned = alignCustomSegments(
+      oversizedArticle,
+      parsed.codeCustomCss,
+      parsed.preservedOrder
+    );
+    expect(aligned.beforeCode).toBe(oversizedArticle);
   });
 });

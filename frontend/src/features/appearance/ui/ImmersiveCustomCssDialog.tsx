@@ -13,6 +13,7 @@ import type {
   CustomCssVariable,
   CustomCssVariableId
 } from '../../../contracts/bootstrap/appearance-bootstrap';
+import { CUSTOM_CSS_VARIABLE_IDS } from '../../../contracts/bootstrap/appearance-bootstrap';
 import type {
   CustomCssPreviewErrorCode,
   CustomCssPreviewResult
@@ -40,8 +41,14 @@ import {
 } from './ImmersiveCustomCssDialogParts';
 import {
   buildImmersiveCustomCss,
-  parseImmersiveCustomCss
+  findChangedRootVariableIds,
+  parseImmersiveCustomCss,
+  reconcileLegacyRootVariables
 } from './immersive-custom-css-helpers';
+import {
+  exceedsCombinedCustomCssByteLimit,
+  exceedsCustomCssByteLimit
+} from './immersive-custom-css-order';
 import {
   buildPreviewStyle,
   CUSTOM_CSS_PRESETS,
@@ -179,6 +186,9 @@ export function ImmersiveCustomCssDialog({
   const [useVariableLayer, setUseVariableLayer] = useState(
     () => initialUseVariableLayer
   );
+  const [editedVariableIds, setEditedVariableIds] = useState<
+    ReadonlySet<CustomCssVariableId>
+  >(() => new Set());
   const [cssTarget, setCssTarget] = useState<'article' | 'code'>('article');
   const [activeCategory, setActiveCategory] =
     useState<ThemeVariableCategory>('foundation');
@@ -365,23 +375,38 @@ export function ImmersiveCustomCssDialog({
     () => customCssPlaceholder(themeVariables, strings),
     [strings, themeVariables]
   );
-  const previewCss = useMemo(
+  const isDraftTooLarge =
+    isCssDirty
+    && exceedsCombinedCustomCssByteLimit(articleCustomCss, codeCustomCss);
+  const reconciledArticleCustomCss = useMemo(
     () =>
-      isCssDirty
+      useVariableLayer && editedVariableIds.size > 0 && !isDraftTooLarge
+        ? reconcileLegacyRootVariables(articleCustomCss, editedVariableIds)
+        : articleCustomCss,
+    [articleCustomCss, editedVariableIds, isDraftTooLarge, useVariableLayer]
+  );
+  const previewCss = useMemo(
+    () => {
+      if (isDraftTooLarge) return '';
+      return isCssDirty
         ? buildImmersiveCustomCss(
             themeVariables,
-            articleCustomCss,
+            reconciledArticleCustomCss,
             codeCustomCss,
             useVariableLayer,
-            parsedInitial.preservedOrder
+            parsedInitial.preservedOrder,
+            parsedInitial.canonicalFormat
           )
-        : initialCss,
+        : initialCss;
+    },
     [
-      articleCustomCss,
       codeCustomCss,
       initialCss,
       isCssDirty,
+      isDraftTooLarge,
+      parsedInitial.canonicalFormat,
       parsedInitial.preservedOrder,
+      reconciledArticleCustomCss,
       themeVariables,
       useVariableLayer
     ]
@@ -391,11 +416,23 @@ export function ImmersiveCustomCssDialog({
     useVariableLayer
     && Object.values(themeVariables).some((value) => !isHexColor(value));
   const hasMissingName = !articleName.trim() || !codeName.trim();
-  const hasEmptyCss = '' === previewCss.trim();
+  const hasEmptyCss = !isDraftTooLarge && '' === previewCss.trim();
+  const effectivePreviewStatus = isDraftTooLarge ? 'invalid' : previewStatus;
+  const effectivePreviewErrorCode = isDraftTooLarge
+    ? 'too-large'
+    : previewErrorCode;
   const hasFormError =
-    hasInvalidColor || hasMissingName || hasEmptyCss || 'invalid' === previewStatus;
+    hasInvalidColor
+    || hasMissingName
+    || hasEmptyCss
+    || 'invalid' === effectivePreviewStatus;
 
   useEffect(() => {
+    if (isDraftTooLarge) {
+      setPreviewStatus('invalid');
+      setPreviewErrorCode('too-large');
+      return undefined;
+    }
     setPreviewStatus('ready');
     setPreviewErrorCode(undefined);
     const controller = new AbortController();
@@ -423,13 +460,14 @@ export function ImmersiveCustomCssDialog({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [onPreview, previewCss]);
+  }, [isDraftTooLarge, onPreview, previewCss]);
 
   const selectStarterPreset = (presetId: CustomCssPresetId) => {
     const preset = CUSTOM_CSS_PRESETS.find(({ id }) => id === presetId);
     if (!preset) return;
     setSelectedPresetId(preset.id);
     setThemeVariables({ ...preset.variables });
+    setEditedVariableIds(new Set(CUSTOM_CSS_VARIABLE_IDS));
     setUseVariableLayer(true);
 
     const knownArticleDefaults = new Set([
@@ -479,6 +517,7 @@ export function ImmersiveCustomCssDialog({
       setCodeCustomCss('');
       setUseVariableLayer(true);
     }
+    setEditedVariableIds(new Set());
     setCssTarget('article');
     setActiveCategory('foundation');
     setCssEditorExpanded(false);
@@ -498,6 +537,7 @@ export function ImmersiveCustomCssDialog({
     }
     if ('edit' === mode || 'duplicate' === mode || hasInitialCss) {
       setThemeVariables({ ...parsedInitial.variables });
+      setEditedVariableIds(new Set());
       setUseVariableLayer(initialUseVariableLayer);
       return;
     }
@@ -505,6 +545,7 @@ export function ImmersiveCustomCssDialog({
       CUSTOM_CSS_PRESETS.find(({ id }) => id === selectedPresetId)
       ?? CUSTOM_CSS_PRESETS[0];
     setThemeVariables({ ...(preset?.variables ?? DEFAULT_THEME_VARIABLES) });
+    setEditedVariableIds(new Set());
     setUseVariableLayer(true);
   };
 
@@ -514,10 +555,40 @@ export function ImmersiveCustomCssDialog({
 
   const handleVariableChange = (id: CustomCssVariableId, value: string) => {
     setUseVariableLayer(true);
+    setEditedVariableIds((current) => {
+      if (current.has(id)) return current;
+      const next = new Set(current);
+      next.add(id);
+      return next;
+    });
     setThemeVariables((current) => ({
       ...current,
       [id]: value
     }));
+  };
+
+  const handleArticleCustomCssChange = (nextCss: string) => {
+    if (
+      editedVariableIds.size > 0
+      && !exceedsCustomCssByteLimit(articleCustomCss)
+      && !exceedsCustomCssByteLimit(nextCss)
+    ) {
+      const changedRootVars = findChangedRootVariableIds(
+        articleCustomCss,
+        nextCss
+      );
+      if (changedRootVars.size > 0) {
+        setEditedVariableIds((current) => {
+          let mutated = false;
+          const next = new Set(current);
+          for (const key of changedRootVars) {
+            if (next.delete(key)) mutated = true;
+          }
+          return mutated ? next : current;
+        });
+      }
+    }
+    setArticleCustomCss(nextCss);
   };
 
   const applyCustomTheme = async (saveAsNew = false) => {
@@ -564,7 +635,7 @@ export function ImmersiveCustomCssDialog({
       ? strings.missingName
       : hasEmptyCss
         ? strings.customCssCodeHelp
-        : 'invalid' === previewStatus
+        : 'invalid' === effectivePreviewStatus
           ? strings.previewInvalidBadge
           : 'edit' === mode
             ? isDirty
@@ -573,13 +644,14 @@ export function ImmersiveCustomCssDialog({
             : strings.unsavedChanges;
 
   const showFooterNotice =
-    'invalid' === previewStatus
-    || 'unavailable' === previewStatus
+    'invalid' === effectivePreviewStatus
+    || 'unavailable' === effectivePreviewStatus
     || hasEmptyCss;
-  const footerNoticeIsError = 'invalid' === previewStatus || hasEmptyCss;
+  const footerNoticeIsError =
+    'invalid' === effectivePreviewStatus || hasEmptyCss;
   const footerNoticeText =
-    'invalid' === previewStatus
-      ? previewErrorMessage(strings, previewErrorCode)
+    'invalid' === effectivePreviewStatus
+      ? previewErrorMessage(strings, effectivePreviewErrorCode)
       : hasEmptyCss
         ? strings.customCssCodeHelp
         : strings.previewUnavailable;
@@ -785,7 +857,7 @@ export function ImmersiveCustomCssDialog({
                   cssTargetPanelId={cssTargetPanelId}
                   cssTargetTabId={cssTargetTabId}
                   isSaving={isSaving}
-                  onArticleCustomCssChange={setArticleCustomCss}
+                  onArticleCustomCssChange={handleArticleCustomCssChange}
                   onCodeCustomCssChange={setCodeCustomCss}
                   onCssTargetChange={setCssTarget}
                   placeholder={placeholder}

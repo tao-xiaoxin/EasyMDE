@@ -1,5 +1,47 @@
 import { splitTopLevelCssSegments } from './immersive-custom-css-scanner';
 
+export const CUSTOM_CSS_MAX_BYTES = 30_000;
+const CUSTOM_CSS_LCS_CELL_LIMIT = 4_000_000;
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(value: string): number {
+  if (!value) return 0;
+  return utf8Encoder.encode(value).byteLength;
+}
+
+export function exceedsCustomCssByteLimit(value: string): boolean {
+  if (value.length > CUSTOM_CSS_MAX_BYTES) return true;
+  if (value.length * 3 <= CUSTOM_CSS_MAX_BYTES) return false;
+  return utf8ByteLength(value) > CUSTOM_CSS_MAX_BYTES;
+}
+
+export function exceedsCombinedCustomCssByteLimit(
+  articleCss: string,
+  codeCss: string
+): boolean {
+  const trimmedArticle = articleCss.trim();
+  const trimmedCode = codeCss.trim();
+  if (
+    exceedsCustomCssByteLimit(trimmedArticle)
+    || exceedsCustomCssByteLimit(trimmedCode)
+  ) {
+    return true;
+  }
+  const separatorBytes = trimmedArticle && trimmedCode ? 2 : 0;
+  if (
+    (trimmedArticle.length + trimmedCode.length) * 3 + separatorBytes
+    <= CUSTOM_CSS_MAX_BYTES
+  ) {
+    return false;
+  }
+  return (
+    utf8ByteLength(trimmedArticle)
+    + utf8ByteLength(trimmedCode)
+    + separatorBytes
+    > CUSTOM_CSS_MAX_BYTES
+  );
+}
+
 export type PreservedCustomCssBlock = Readonly<{
   section: 'before-code' | 'after-code';
   target: 'article' | 'code';
@@ -48,19 +90,20 @@ function lcsMatchPairs(
 
   const midM = m - prefix - suffix;
   const midN = n - prefix - suffix;
-  if (midM > 0 && midN > 0) {
-    const dp: number[][] = Array.from({ length: midM + 1 }, () =>
-      Array.from({ length: midN + 1 }, () => 0)
-    );
+  if (midM > 0 && midN > 0 && midM * midN <= CUSTOM_CSS_LCS_CELL_LIMIT) {
+    const cols = midN + 1;
+    const dp = new Int32Array((midM + 1) * cols);
     for (let i = midM - 1; i >= 0; i -= 1) {
-      const row = dp[i];
-      const nextRow = dp[i + 1];
-      if (!row || !nextRow) continue;
+      const rowOffset = i * cols;
+      const nextRowOffset = (i + 1) * cols;
       for (let j = midN - 1; j >= 0; j -= 1) {
         if (origList[prefix + i] === nextList[prefix + j]) {
-          row[j] = 1 + (nextRow[j + 1] ?? 0);
+          dp[rowOffset + j] = 1 + (dp[nextRowOffset + j + 1] ?? 0);
         } else {
-          row[j] = Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
+          dp[rowOffset + j] = Math.max(
+            dp[nextRowOffset + j] ?? 0,
+            dp[rowOffset + j + 1] ?? 0
+          );
         }
       }
     }
@@ -71,7 +114,7 @@ function lcsMatchPairs(
         pairs.push([prefix + i, prefix + j]);
         i += 1;
         j += 1;
-      } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
+      } else if ((dp[(i + 1) * cols + j] ?? 0) >= (dp[i * cols + j + 1] ?? 0)) {
         i += 1;
       } else {
         j += 1;
@@ -152,6 +195,16 @@ export function alignCustomSegments(
 ): { beforeCode: string; afterCode: string; combined: string } {
   const trimmedArticle = articleCustomCss.trim();
   const trimmedCode = codeCustomCss.trim();
+  if (
+    exceedsCombinedCustomCssByteLimit(trimmedArticle, trimmedCode)
+    || exceedsCustomCssByteLimit(preservedOrder.combinedCustomCss)
+  ) {
+    return {
+      beforeCode: trimmedArticle,
+      afterCode: trimmedCode,
+      combined: [trimmedArticle, trimmedCode].filter(Boolean).join('\n\n')
+    };
+  }
   const articleSegments = trimmedArticle
     ? splitTopLevelCssSegments(trimmedArticle)
     : [];
@@ -223,6 +276,12 @@ export function resolveOrderedCustomCss(
     && trimmedCode === preservedOrder.codeCustomCss
   ) {
     return preservedOrder.combinedCustomCss;
+  }
+  if (
+    exceedsCombinedCustomCssByteLimit(trimmedArticle, trimmedCode)
+    || exceedsCustomCssByteLimit(preservedOrder.combinedCustomCss)
+  ) {
+    return [trimmedArticle, trimmedCode].filter(Boolean).join('\n\n');
   }
   const articleSegments = trimmedArticle
     ? splitTopLevelCssSegments(trimmedArticle)

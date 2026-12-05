@@ -1,5 +1,3 @@
-import { normalizeHexColor } from './immersive-custom-css-presets';
-
 export type CssTopLevelBlock =
   | Readonly<{ kind: 'at-rule'; header: string; body: string; raw: string }>
   | Readonly<{ kind: 'rule'; selector: string; body: string; raw: string }>;
@@ -97,6 +95,19 @@ function scanCss(css: string, visitor: CssScannerVisitor): void {
   }
 }
 
+export function extractLeadingCssComments(segment: string): string {
+  let firstTokenIndex = -1;
+  scanCss(segment, {
+    onChar: (ch, index) => {
+      if (-1 === firstTokenIndex && !/[ \t\r\n\f]/.test(ch)) {
+        firstTokenIndex = index;
+      }
+    }
+  });
+  if (firstTokenIndex <= 0) return '';
+  return trimCssWhitespace(segment.slice(0, firstTokenIndex));
+}
+
 export function stripCssComments(css: string): string {
   let output = '';
   let keepFrom = 0;
@@ -181,20 +192,33 @@ export function splitTopLevelCssBlocks(css: string): ReadonlyArray<CssTopLevelBl
   return blocks;
 }
 
+export function normalizeHexColor(value: string): string | null {
+  const trimmed = value.trim();
+  if (/^#[0-9A-F]{6}$/i.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  const shortMatch = trimmed.match(/^#([0-9A-F])([0-9A-F])([0-9A-F])$/i);
+  if (shortMatch) {
+    const [, r, g, b] = shortMatch;
+    if (r && g && b) {
+      return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+    }
+  }
+  return null;
+}
+
 export function parseCssDeclarations(body: string): ReadonlyArray<CssDeclaration> {
   const declarations: CssDeclaration[] = [];
   let start = 0;
+  let firstColon = -1;
 
-  const pushSlice = (end: number) => {
-    const chunk = trimCssWhitespace(body.slice(start, end));
-    if (!chunk) return;
-    const colon = chunk.indexOf(':');
-    if (-1 === colon) return;
-    const rawProperty = trimCssWhitespace(chunk.slice(0, colon));
+  const pushSlice = (end: number, colonIndex: number) => {
+    if (-1 === colonIndex) return;
+    const rawProperty = trimCssWhitespace(body.slice(start, colonIndex));
     const property = rawProperty.startsWith('--')
       ? rawProperty
       : rawProperty.toLowerCase();
-    const value = trimCssWhitespace(chunk.slice(colon + 1));
+    const value = trimCssWhitespace(body.slice(colonIndex + 1, end));
     if (property && value) {
       declarations.push({ property, value });
     }
@@ -203,17 +227,22 @@ export function parseCssDeclarations(body: string): ReadonlyArray<CssDeclaration
   scanCss(body, {
     onChar: (ch, index, state) => {
       if (
-        0 === state.parenDepth
-        && 0 === state.braceDepthAfter
-        && 0 === state.bracketDepth
-        && ';' === ch
+        0 !== state.parenDepth
+        || 0 !== state.braceDepthAfter
+        || 0 !== state.bracketDepth
       ) {
-        pushSlice(index);
+        return;
+      }
+      if (';' === ch) {
+        pushSlice(index, firstColon);
         start = index + 1;
+        firstColon = -1;
+      } else if (':' === ch && -1 === firstColon) {
+        firstColon = index;
       }
     }
   });
-  pushSlice(body.length);
+  pushSlice(body.length, firstColon);
   return declarations;
 }
 

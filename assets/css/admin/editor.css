@@ -444,13 +444,14 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-immersive-secondary-actions .easymde-toolbar-popover-anchor > .easymde-toolbar-button:hover { border-color: transparent; background: var(--easymde-chrome-hover, #eaeef2); color: var(--easymde-chrome-ink, #1d2327); box-shadow: none; transform: none; }
 .easymde-immersive-secondary-actions .easymde-toolbar-popover-anchor > .easymde-toolbar-button.is-active { border-color: var(--easymde-chrome-accent-border, #b8d4ea); background: var(--easymde-chrome-accent-soft, #eef5fb); color: var(--easymde-chrome-accent-hover, #135e96); }
 .easymde-immersive-control-label { font-size: 13px; font-weight: 500; line-height: 18px; white-space: nowrap; }
-.easymde-immersive-theme-accent { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #dc2626; }
+.easymde-immersive-theme-accent { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #4f6380; }
 
 /* --------------------------------------------------------------------------
    5. Immersive Appearance & Font Popovers
    -------------------------------------------------------------------------- */
 .easymde-toolbar-popover.is-immersive-panel { position: fixed; right: auto; z-index: 100200; border-color: var(--easymde-chrome-divider, #d5dae0); background: #fff; color: var(--easymde-chrome-ink, #1d2327); font-size: 13px; box-shadow: var(--easymde-chrome-shadow-popover, 0 8px 24px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06)); }
-.easymde-toolbar-popover-appearance-panel.is-immersive-panel { box-sizing: border-box; width: 248px; padding: 0; overflow: visible; border-radius: var(--easymde-chrome-radius-md, 8px); }
+.easymde-toolbar-popover-appearance-panel.is-immersive-panel { box-sizing: border-box; width: min(316px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; overflow: hidden; border-radius: var(--easymde-chrome-radius-md, 8px); }
+.easymde-toolbar-popover-appearance-panel.is-immersive-panel:not([hidden]) { display: flex; flex-direction: column; }
 .easymde-toolbar-popover-font-panel.is-immersive-panel { width: min(360px, calc(100vw - 24px)); padding: 16px; border-color: var(--easymde-chrome-divider, #d5dae0); border-radius: var(--easymde-chrome-radius-md, 8px); box-shadow: var(--easymde-chrome-shadow-popover, 0 8px 24px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06)); }
 .easymde-toolbar-popover.is-immersive-panel .easymde-toolbar-control { color: var(--easymde-chrome-ink, #1d2327); font-size: 13px; }
 .easymde-toolbar-popover.is-immersive-panel .easymde-toolbar-control-label { font-weight: 500; }
@@ -459,11 +460,11 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-toolbar-popover-font-panel.is-immersive-panel .easymde-toolbar-control { grid-template-columns: 80px minmax(0, 1fr); gap: 12px; margin-bottom: 12px; font-size: 13px; }
 .easymde-toolbar-popover-font-panel.is-immersive-panel .easymde-toolbar-control select { min-height: 32px; color: var(--easymde-chrome-ink, #1d2327); font-size: 13px; font-weight: 400; }
 .easymde-toolbar-popover-font-panel.is-immersive-panel .easymde-toolbar-help { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--easymde-chrome-border-subtle, #e5e8ec); color: var(--easymde-chrome-ink-secondary, #50575e); font-size: 12px; line-height: 1.5; }
-.easymde-immersive-theme-panel-header { position: relative; display: flex; min-height: 40px; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--easymde-chrome-border-subtle, #e5e8ec); border-radius: 8px 8px 0 0; background: var(--easymde-chrome-bg, #f6f7f8); }
+.easymde-immersive-theme-panel-header { position: relative; display: flex; flex: 0 0 auto; min-height: 40px; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--easymde-chrome-border-subtle, #e5e8ec); border-radius: 8px 8px 0 0; background: var(--easymde-chrome-bg, #f6f7f8); }
 .easymde-immersive-theme-panel-header::after { display: none; content: none; }
 .easymde-immersive-theme-panel-header > span { display: flex; align-items: center; gap: 8px; transform: none; }
 .easymde-immersive-theme-panel-header strong { color: var(--easymde-chrome-ink, #1d2327); font-size: 13px; font-weight: 600; line-height: 20px; transform: none; }
-.easymde-immersive-theme-panel-body { padding: 14px 16px 16px; transform: none; }
+.easymde-immersive-theme-panel-body { flex: 1 1 auto; min-height: 0; padding: 14px 16px 16px; overflow-y: auto; transform: none; }
 .easymde-immersive-theme-field + .easymde-immersive-theme-field { margin-top: 12px; }
 .easymde-immersive-theme-field-label { display: block; margin-bottom: 6px; color: var(--easymde-chrome-ink-secondary, #50575e); font-size: 12px; font-weight: 500; line-height: 16px; }
 .easymde-immersive-theme-select { position: relative; display: flex; width: 100%; height: auto; margin: 0; align-items: center; }
@@ -493,14 +494,46 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-immersive-theme-swatch { display: inline-block; width: 11px; height: 11px; flex: 0 0 auto; overflow: hidden; border: 1px solid rgba(0, 0, 0, .12); border-radius: 50%; box-shadow: none; }
 .easymde-immersive-theme-swatch.is-split { display: inline-flex; }
 .easymde-immersive-theme-swatch.is-split > span { height: 100%; flex: 1; }
-.easymde-immersive-theme-options { position: absolute; z-index: 70; top: 100%; inset-inline: 0; max-height: 224px; margin-top: 4px; padding: 4px; overflow-y: auto; border: 1px solid var(--easymde-chrome-divider, #d5dae0); border-radius: var(--easymde-chrome-radius-md, 8px); background: #fff; box-shadow: var(--easymde-chrome-shadow-popover, 0 8px 24px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06)); }
-.easymde-immersive-secondary-actions .easymde-immersive-theme-options > button { display: flex; width: 100%; height: auto; min-height: 32px; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: var(--easymde-chrome-radius-sm, 6px); background: transparent; box-shadow: none; color: var(--easymde-chrome-ink, #1d2327); font-size: 13px; line-height: 18px; text-align: start; }
-.easymde-immersive-secondary-actions .easymde-immersive-theme-options > button:hover { background: var(--easymde-chrome-accent-soft, #eef5fb); color: var(--easymde-chrome-accent-hover, #135e96); }
-.easymde-immersive-secondary-actions .easymde-immersive-theme-options > button:focus-visible { outline: 2px solid var(--easymde-chrome-accent, #2271b1); outline-offset: -2px; }
-.easymde-immersive-secondary-actions .easymde-immersive-theme-options > button.is-active { background: var(--easymde-chrome-accent-soft, #eef5fb); color: var(--easymde-chrome-accent-hover, #135e96); font-weight: 600; }
+.easymde-immersive-theme-options { box-sizing: border-box; position: fixed; z-index: 100210; max-height: 224px; padding: 4px; overflow-y: auto; border: 1px solid var(--easymde-chrome-divider, #d5dae0); border-radius: var(--easymde-chrome-radius-md, 8px); background: #fff; box-shadow: var(--easymde-chrome-shadow-popover, 0 8px 24px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06)); }
+.easymde-immersive-theme-group-label { padding: 6px 8px 4px; margin-top: 4px; border-top: 1px solid var(--easymde-chrome-border-subtle, #e5e8ec); color: #526078; font-size: 11px; font-weight: 600; line-height: 15px; }
+.easymde-immersive-secondary-actions .easymde-immersive-theme-options button[role="option"] { display: flex; width: 100%; height: auto; min-height: 32px; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: var(--easymde-chrome-radius-sm, 6px); background: transparent; box-shadow: none; color: var(--easymde-chrome-ink, #1d2327); font-size: 13px; line-height: 18px; text-align: start; }
+.easymde-immersive-secondary-actions .easymde-immersive-theme-options button[role="option"]:hover { background: var(--easymde-chrome-accent-soft, #eef5fb); color: var(--easymde-chrome-accent-hover, #135e96); }
+.easymde-immersive-secondary-actions .easymde-immersive-theme-options button[role="option"]:focus-visible { outline: 2px solid var(--easymde-chrome-accent, #2271b1); outline-offset: -2px; }
+.easymde-immersive-secondary-actions .easymde-immersive-theme-options button[role="option"].is-active { background: var(--easymde-chrome-accent-soft, #eef5fb); color: var(--easymde-chrome-accent-hover, #135e96); font-weight: 600; }
 .easymde-immersive-theme-option-check { display: flex; width: 14px; flex: 0 0 auto; justify-content: center; color: var(--easymde-chrome-accent, #2271b1); }
-.easymde-immersive-custom-css-action { display: flex; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--easymde-chrome-border-subtle, #e5e8ec); align-items: center; justify-content: center; }
-.easymde-immersive-secondary-actions .easymde-immersive-custom-css-trigger { display: flex; box-sizing: border-box; width: 100%; height: 34px; margin: 0; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--easymde-chrome-accent-border, #b8d4ea); border-radius: var(--easymde-chrome-radius-sm, 6px); background: var(--easymde-chrome-accent-soft, #eef5fb); box-shadow: none; color: var(--easymde-chrome-accent-hover, #135e96); font-size: 13px; font-weight: 500; line-height: 18px; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+.easymde-immersive-custom-themes-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--easymde-chrome-border-subtle, #e5e8ec); }
+.easymde-immersive-custom-themes-header { margin-bottom: 8px; color: var(--easymde-chrome-ink-secondary, #50575e); font-size: 11.5px; font-weight: 600; line-height: 16px; }
+.easymde-immersive-snapshot-fallback { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; padding: 9px 10px; border: 1px solid var(--easymde-chrome-border-subtle, #e5e8ec); border-radius: var(--easymde-chrome-radius-md, 8px); background: var(--easymde-chrome-bg, #f6f7f8); }
+.easymde-immersive-snapshot-fallback-meta { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--easymde-chrome-ink, #1d2327); font-size: 12.5px; font-weight: 600; }
+.easymde-immersive-snapshot-fallback-meta > span:nth-child(2) { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.easymde-immersive-snapshot-badge { flex: 0 0 auto; padding: 1px 6px; border-radius: 4px; background: #e2e8f0; color: #3c434a; font-size: 10.5px; font-weight: 600; }
+.easymde-immersive-snapshot-save { display: inline-flex; width: 100%; height: 32px; align-items: center; justify-content: center; border: 1px solid var(--easymde-chrome-accent-border, #b8d4ea); border-radius: var(--easymde-chrome-radius-sm, 6px); background: #fff; color: var(--easymde-chrome-accent-hover, #135e96); font-size: 12px; font-weight: 600; cursor: pointer; }
+.easymde-immersive-snapshot-save:hover { background: var(--easymde-chrome-accent-soft, #eef5fb); }
+.easymde-immersive-snapshot-save:focus-visible { outline: 2px solid var(--easymde-chrome-accent, #2271b1); outline-offset: -2px; }
+.easymde-immersive-custom-theme-list { display: flex; max-height: 156px; flex-direction: column; gap: 4px; margin: 0 0 10px; padding: 0; overflow-y: auto; list-style: none; }
+.easymde-immersive-custom-theme-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid transparent; border-radius: var(--easymde-chrome-radius-md, 8px); transition: background-color 120ms, border-color 120ms; }
+.easymde-immersive-custom-theme-row:hover { background: var(--easymde-chrome-bg, #f6f7f8); }
+.easymde-immersive-custom-theme-row.is-active { border-color: var(--easymde-chrome-accent-border, #b8d4ea); background: var(--easymde-chrome-accent-soft, #eef5fb); }
+.easymde-immersive-custom-theme-apply { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; padding: 4px; border: 0; border-radius: var(--easymde-chrome-radius-sm, 6px); background: transparent; color: var(--easymde-chrome-ink, #1d2327); font-size: 12.5px; font-weight: 500; text-align: start; cursor: pointer; }
+.easymde-immersive-custom-theme-apply:focus-visible { outline: 2px solid var(--easymde-chrome-accent, #2271b1); outline-offset: -2px; }
+.easymde-immersive-custom-theme-row.is-active .easymde-immersive-custom-theme-apply { color: var(--easymde-chrome-accent-hover, #135e96); font-weight: 600; }
+.easymde-immersive-custom-theme-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.easymde-immersive-custom-theme-active-badge { flex: 0 0 auto; padding: 1px 5px; border-radius: 4px; background: #dcebfa; color: var(--easymde-chrome-accent-hover, #135e96); font-size: 10px; font-weight: 600; line-height: 14px; }
+.easymde-immersive-custom-theme-actions { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; }
+.easymde-immersive-custom-theme-actions button { display: grid; width: 26px; height: 26px; padding: 0; place-items: center; border: 0; border-radius: var(--easymde-chrome-radius-sm, 6px); background: transparent; color: var(--easymde-chrome-ink-secondary, #50575e); cursor: pointer; }
+.easymde-immersive-custom-theme-actions button:hover { background: var(--easymde-chrome-hover, #eaeef2); color: var(--easymde-chrome-ink, #1d2327); }
+.easymde-immersive-custom-theme-actions button:focus-visible { background: var(--easymde-chrome-hover, #eaeef2); color: var(--easymde-chrome-ink, #1d2327); outline: 2px solid var(--easymde-chrome-accent, #2271b1); outline-offset: -2px; }
+.easymde-immersive-custom-theme-actions button.is-danger:hover,
+.easymde-immersive-custom-theme-actions button.is-danger:focus-visible { background: #fef2f2; color: #b91c1c; }
+.easymde-immersive-custom-theme-confirm { display: flex; width: 100%; min-width: 0; min-inline-size: 0; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 2px 4px; border: 0; }
+.easymde-immersive-custom-theme-confirm > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #b91c1c; font-size: 12px; font-weight: 600; }
+.easymde-immersive-custom-theme-confirm > div { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.easymde-immersive-custom-theme-confirm button { height: 24px; padding: 0 8px; border: 1px solid var(--easymde-chrome-divider, #d5dae0); border-radius: 5px; background: #fff; color: var(--easymde-chrome-ink, #1d2327); font-size: 11.5px; font-weight: 500; cursor: pointer; }
+.easymde-immersive-custom-theme-confirm button:focus-visible { outline: 2px solid var(--easymde-chrome-accent, #2271b1); outline-offset: -2px; }
+.easymde-immersive-custom-theme-confirm button.is-danger { border-color: #dc2626; background: #dc2626; color: #fff; }
+.easymde-immersive-custom-theme-confirm button:disabled { opacity: .6; cursor: not-allowed; }
+.easymde-immersive-custom-css-action { display: flex; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--easymde-chrome-border-subtle, #e5e8ec); align-items: center; justify-content: center; }
+.easymde-immersive-secondary-actions .easymde-immersive-custom-css-trigger { display: flex; box-sizing: border-box; width: 100%; height: 34px; margin: 0; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--easymde-chrome-accent-border, #b8d4ea); border-radius: var(--easymde-chrome-radius-sm, 6px); background: var(--easymde-chrome-accent-soft, #eef5fb); box-shadow: none; color: var(--easymde-chrome-accent-hover, #135e96); font-size: 13px; font-weight: 500; line-height: 18px; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
 .easymde-immersive-secondary-actions .easymde-immersive-custom-css-trigger:hover { border-color: #93bfe0; background: #e3eff9; }
 .easymde-immersive-secondary-actions .easymde-immersive-custom-css-trigger:focus-visible { outline: 2px solid var(--easymde-chrome-accent, #2271b1); outline-offset: -2px; }
 
@@ -522,8 +555,8 @@ body:has(.easymde-editor.is-immersive) .wrap {
     position: relative;
     display: flex;
     box-sizing: border-box;
-    width: min(1120px, calc(100vw - 24px));
-    height: min(726px, calc(100vh - 32px));
+    width: min(1140px, calc(100vw - 24px));
+    height: min(760px, calc(100vh - 32px));
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
@@ -537,25 +570,15 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-immersive-custom-css-dialog > header {
     position: relative;
     box-sizing: border-box;
-    height: 88px;
-    flex: 0 0 auto;
-    padding: 22px 38px 12px;
-}
-.easymde-immersive-custom-css-dialog > header.has-message-alert {
-    display: grid;
     height: auto;
-    min-height: 88px;
-    grid-template-columns: minmax(0, 1fr) 344px minmax(0, 1fr);
-    grid-template-rows: auto auto;
+    min-height: 68px;
+    flex: 0 0 auto;
+    padding: 16px 68px 8px 30px;
 }
 .easymde-immersive-custom-css-dialog > header > div {
     display: flex;
     align-items: center;
     gap: 11px;
-}
-.easymde-immersive-custom-css-dialog > header.has-message-alert > div:first-child {
-    grid-column: 1;
-    grid-row: 1;
 }
 #wpbody-content .easymde-immersive-custom-css-dialog > header h1 {
     display: block;
@@ -568,19 +591,15 @@ body:has(.easymde-editor.is-immersive) .wrap {
     line-height: 30px;
 }
 .easymde-immersive-custom-css-dialog > header p {
-    margin: 3px 0 0 4px;
+    margin: 2px 0 0 4px;
     color: #66758f;
-    font-size: 14px;
-    line-height: 21px;
-}
-.easymde-immersive-custom-css-dialog > header.has-message-alert > p {
-    grid-column: 1;
-    grid-row: 2;
+    font-size: 13.5px;
+    line-height: 20px;
 }
 .easymde-immersive-custom-css-dialog > header > button {
     position: absolute;
-    top: 20px;
-    inset-inline-end: 31px;
+    top: 16px;
+    inset-inline-end: 26px;
     display: grid;
     width: 33.75px;
     height: 33.75px;
@@ -593,36 +612,58 @@ body:has(.easymde-editor.is-immersive) .wrap {
 }
 .easymde-immersive-custom-css-dialog > header > button:hover { background: #f3f6fa; color: #27364f; }
 .easymde-immersive-custom-css-dialog > header > button:focus-visible { outline: 2px solid #2271b1; outline-offset: -2px; }
+.easymde-immersive-custom-css-error-row {
+    flex: 0 0 auto;
+    padding: 0 30px 6px;
+}
+.easymde-immersive-custom-css-dialog .easymde-editor-message-alert-host.is-dialog-compact {
+    position: static;
+    inset: auto;
+    z-index: auto;
+    width: 100%;
+    max-width: none;
+    justify-content: flex-start;
+    transform: none;
+    pointer-events: auto;
+}
+.easymde-immersive-custom-css-dialog .easymde-editor-message-alert.is-error.is-compact {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    box-shadow: none;
+}
 .easymde-immersive-custom-css-names {
     display: flex;
     box-sizing: border-box;
-    height: 58px;
+    min-height: 48px;
     flex: 0 0 auto;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
-    padding: 0 38px;
+    gap: 8px 12px;
+    padding: 4px 30px 8px;
 }
 .easymde-immersive-custom-css-names > label {
-    width: 72px;
-    flex: 0 0 72px;
+    width: auto;
+    flex: 0 0 auto;
     color: #172238;
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 600;
-    line-height: 22.5px;
+    line-height: 20px;
+    white-space: nowrap;
 }
 .easymde-immersive-custom-css-names > label:nth-of-type(2) {
-    margin-inline-start: 8px;
+    margin-inline-start: 6px;
 }
 .easymde-immersive-custom-css-names > div:not(.easymde-immersive-custom-css-validity) {
     position: relative;
-    width: 250px;
-    flex: 0 0 250px;
+    flex: 1 1 180px;
+    max-width: 248px;
 }
 .easymde-immersive-custom-css-names input {
     box-sizing: border-box;
     width: 100%;
-    height: 39px;
-    padding: 0 58px 0 14px;
+    height: 37px;
+    padding: 0 58px 0 12px;
     border: 1px solid #e1e7ef;
     border-radius: 8px;
     outline: 0;
@@ -638,13 +679,13 @@ body:has(.easymde-editor.is-immersive) .wrap {
     background: #fff;
     box-shadow: 0 0 0 2px #e3ecff;
 }
-.easymde-immersive-custom-css-names > div > span {
+.easymde-immersive-custom-css-names > div:not(.easymde-immersive-custom-css-validity) > span {
     position: absolute;
     top: 50%;
-    inset-inline-end: 14px;
+    inset-inline-end: 12px;
     color: #8290a5;
-    font-size: 13px;
-    line-height: 19.5px;
+    font-size: 12.5px;
+    line-height: 18px;
     transform: translateY(-50%);
 }
 .easymde-immersive-custom-css-validity {
@@ -652,11 +693,11 @@ body:has(.easymde-editor.is-immersive) .wrap {
     min-width: 0;
     align-items: center;
     justify-content: flex-end;
-    gap: 7px;
+    gap: 6px;
     color: #27b86a;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 500;
-    line-height: 21px;
+    line-height: 20px;
     margin-inline-start: auto;
     white-space: nowrap;
 }
@@ -665,7 +706,7 @@ body:has(.easymde-editor.is-immersive) .wrap {
     box-sizing: border-box;
     min-height: 0;
     flex: 1;
-    padding: 14px 30px 13px;
+    padding: 8px 30px 10px;
 }
 .easymde-immersive-custom-css-grid {
     display: grid;
@@ -753,6 +794,7 @@ body:has(.easymde-editor.is-immersive) .wrap {
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
     font-size: 14px;
     line-height: 1.7;
+    user-select: none;
 }
 .easymde-custom-theme-preview,
 .easymde-custom-theme-preview * {
@@ -826,6 +868,7 @@ body:has(.easymde-editor.is-immersive) .wrap {
     font-family: "EasyMDE JetBrains Mono", monospace;
     font-size: 12.5px;
 }
+#easymde-editor-root .easymde-custom-theme-preview pre,
 .easymde-custom-theme-preview pre {
     position: relative;
     box-sizing: border-box;
@@ -844,6 +887,7 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-custom-theme-preview pre::after,
 .easymde-custom-theme-preview .code-block::before,
 .easymde-custom-theme-preview .code-block::after { display: none; content: none; }
+#easymde-editor-root .easymde-custom-theme-preview .code-block,
 .easymde-custom-theme-preview .code-block {
     display: block;
     box-sizing: border-box;
@@ -854,7 +898,7 @@ body:has(.easymde-editor.is-immersive) .wrap {
     border: 0 solid var(--easymde-border-color);
     border-radius: 6px;
     background: var(--easymde-code-block-background);
-    color: inherit;
+    color: var(--easymde-code-block-text-color);
     font-family: "EasyMDE JetBrains Mono", monospace;
     font-size: 12.5px;
     line-height: 1.65;
@@ -884,9 +928,22 @@ body:has(.easymde-editor.is-immersive) .wrap {
     color: var(--easymde-code-comment-color);
     text-align: center;
 }
+#easymde-editor-root .easymde-custom-theme-preview .hljs-keyword,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-title,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-built_in,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-type,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-selector-tag,
 .easymde-custom-theme-preview .hljs-keyword,
 .easymde-custom-theme-preview .hljs-title { color: var(--easymde-code-keyword-color); }
+#easymde-editor-root .easymde-custom-theme-preview .hljs-string,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-number,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-attr,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-attribute,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-literal,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-regexp,
 .easymde-custom-theme-preview .hljs-string { color: var(--easymde-code-string-color); }
+#easymde-editor-root .easymde-custom-theme-preview .hljs-comment,
+#easymde-editor-root .easymde-custom-theme-preview .hljs-quote,
 .easymde-custom-theme-preview .hljs-comment { color: var(--easymde-code-comment-color); }
 .easymde-custom-theme-preview blockquote {
     margin: 13px 0;
@@ -1042,23 +1099,134 @@ body:has(.easymde-editor.is-immersive) .wrap {
     font-size: 12px;
 }
 .easymde-custom-theme-preview hr { margin: 16px 0; border: 0; border-top: 1px solid var(--easymde-border-color); }
-.easymde-immersive-custom-css-controls-header { padding: 0 5px; }
-.easymde-immersive-custom-css-controls-header > div { display: flex; align-items: center; gap: 3px; }
-.easymde-immersive-custom-css-controls-header button {
+.easymde-immersive-custom-css-controls-header {
+    display: flex;
+    height: auto;
+    min-height: 32px;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px 8px;
+}
+.easymde-immersive-custom-css-mode-switch {
+    display: inline-grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 2px;
+    margin: 0;
+    padding: 2px;
+    border: 0;
+    border-radius: 7px;
+    background: #eef2f7;
+}
+.easymde-immersive-custom-css-mode-switch button {
     display: inline-flex;
     height: 26px;
     align-items: center;
-    gap: 6px;
-    padding: 0 7.5px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: #64748b;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 18px;
+    cursor: pointer;
+    transition: background-color 150ms, color 150ms, box-shadow 150ms;
+}
+.easymde-immersive-custom-css-mode-switch button:hover { color: #334155; }
+.easymde-immersive-custom-css-mode-switch button[aria-pressed="true"] {
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(38, 53, 78, .12);
+    color: #2167ea;
+    font-weight: 600;
+}
+.easymde-immersive-custom-css-controls-actions { display: flex; align-items: center; gap: 4px; }
+.easymde-immersive-custom-css-controls-actions button {
+    display: inline-flex;
+    height: 26px;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
     border: 0;
     border-radius: 6px;
     background: transparent;
     color: #67758c;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
-    line-height: 19.5px;
+    line-height: 18px;
+    cursor: pointer;
 }
-.easymde-immersive-custom-css-controls-header button:hover { background: #f3f6fa; color: #30415d; }
+.easymde-immersive-custom-css-controls-actions button:hover { background: #f3f6fa; color: #30415d; }
+.easymde-immersive-custom-css-presets {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0 0 8px;
+    padding: 0;
+    border: 0;
+}
+.easymde-immersive-custom-css-presets-label {
+    color: #64748b;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+.easymde-immersive-custom-css-presets-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.easymde-immersive-custom-css-presets-list button {
+    display: inline-flex;
+    height: 24px;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    border: 1px solid #dbe3ee;
+    border-radius: 999px;
+    background: #f8fafc;
+    color: #475569;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+}
+.easymde-immersive-custom-css-presets-list button:hover { border-color: #bfcde2; background: #fff; }
+.easymde-immersive-custom-css-presets-list button[aria-pressed="true"] {
+    border-color: #93b4ff;
+    background: #eff5ff;
+    color: #1d4ed8;
+    font-weight: 600;
+}
+.easymde-immersive-custom-css-preset-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+.easymde-immersive-custom-css-legacy-notice {
+    flex: 0 0 auto;
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border: 1px solid #dbe4f0;
+    border-radius: 8px;
+    background: #f8fafd;
+}
+.easymde-immersive-custom-css-legacy-notice label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #1e293b;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.easymde-immersive-custom-css-legacy-notice p {
+    margin: 4px 0 0;
+    color: #64748b;
+    font-size: 11.5px;
+    line-height: 16px;
+}
 .easymde-immersive-custom-css-variable-panel,
 .easymde-immersive-custom-css-code-panel {
     display: flex;
@@ -1129,7 +1297,7 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-immersive-custom-css-variable-list > div {
     display: grid;
     box-sizing: border-box;
-    min-height: 54px;
+    min-height: 45px;
     align-items: center;
     grid-template-columns: 120px minmax(0, 1fr) 84px;
     gap: 7.5px;
@@ -1219,99 +1387,42 @@ body:has(.easymde-editor.is-immersive) .wrap {
 }
 .easymde-custom-css-code-editor {
     position: relative;
-    display: grid;
+    display: flex;
     min-height: 0;
     flex: 1;
-    grid-template-columns: 52px minmax(0, 1fr);
+    flex-direction: column;
     overflow: hidden;
     border: 1px solid #d8e1ed;
     border-radius: 7px;
     background: #fff;
 }
-.easymde-custom-css-code-lines {
-    padding: 8px 12px 8px 0;
-    overflow: hidden;
-    border-inline-end: 1px solid #e5eaf1;
-    background: #fafbfd;
-    color: #8795aa;
-    font-family: "EasyMDE JetBrains Mono", monospace;
-    font-size: 13.5px;
-    line-height: 1.72;
-    text-align: end;
+.easymde-custom-css-code-editor:focus-within {
+    border-color: #8eb1ff;
+    box-shadow: 0 0 0 2px #e3ecff;
 }
-.easymde-custom-css-code-lines span { display: block; }
-.easymde-custom-css-code-editor textarea {
-    box-sizing: border-box;
-    width: 100%;
-    height: 100%;
-    padding: 8px 14px;
-    resize: none;
-    border: 0;
-    outline: 0;
-    background: #fff;
-    box-shadow: none;
-    color: #27364f;
-    font-family: "EasyMDE JetBrains Mono", monospace;
-    font-size: 13.5px;
-    line-height: 1.72;
-    tab-size: 2;
+.easymde-custom-css-code-editor.is-disabled { opacity: .75; }
+.easymde-custom-css-code-editor .cm-editor {
+    min-height: 0;
+    flex: 1;
 }
-.easymde-immersive-custom-css-code-toggle {
-    display: flex;
-    box-sizing: border-box;
-    height: 51px;
-    flex: 0 0 auto;
-    align-items: center;
-    margin-top: 13px;
-    padding: 0 14px;
-    border: 1px solid #dfe6ef;
-    border-radius: 8px;
-    background: linear-gradient(90deg, #f8faff 0%, #f9fafc 100%);
-    text-align: start;
+.easymde-custom-css-code-editor .cm-scroller {
+    overflow: auto;
 }
-.easymde-immersive-custom-css-code-toggle-label {
-    box-sizing: border-box;
-    display: inline-flex;
-    height: 34px;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 8px;
-    padding: 0 10px;
-    border: 1px solid #d5e0f5;
-    border-radius: 7px;
-    background: #fff;
-    box-shadow: 0 1px 3px rgba(42, 61, 94, .05);
-    color: #3976ea;
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 19.5px;
-}
-.easymde-immersive-custom-css-code-toggle-help {
-    box-sizing: border-box;
-    min-width: 0;
-    margin-inline-start: 14px;
-    overflow: hidden;
-    color: #78859a;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 18px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.easymde-immersive-custom-css-dialog.is-code-expanded .easymde-immersive-custom-css-grid {
+    grid-template-columns: minmax(0, 1fr);
 }
 .easymde-immersive-custom-css-dialog.is-code-expanded .easymde-immersive-custom-css-controls {
-    position: absolute;
-    z-index: 2;
-    inset: 36px;
-    box-shadow: 0 18px 46px rgba(38, 53, 78, .16);
+    min-height: 0;
+    flex: 1;
 }
 .easymde-immersive-custom-css-dialog > footer {
     display: flex;
     box-sizing: border-box;
-    min-height: 68px;
+    min-height: 60px;
     flex: 0 0 auto;
     align-items: center;
     gap: 16px;
-    padding: 10px 30px;
+    padding: 8px 30px;
     border-top: 1px solid #e5eaf1;
 }
 .easymde-immersive-custom-css-notice {
@@ -1356,19 +1467,19 @@ body:has(.easymde-editor.is-immersive) .wrap {
     margin-inline-start: auto;
 }
 .easymde-immersive-custom-css-actions button {
-    height: 44px;
-    min-width: 100px;
-    padding: 0 18.75px;
+    height: 38px;
+    min-width: 94px;
+    padding: 0 16px;
     border: 1px solid #d5dfeb;
     border-radius: 8px;
     background: #fff;
     color: #46556e;
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 500;
-    line-height: 24px;
+    line-height: 20px;
 }
 .easymde-immersive-custom-css-actions button.is-primary {
-    min-width: 132px;
+    min-width: 120px;
     border: 0;
     background: var(--easymde-chrome-accent, #2271b1);
     box-shadow: none;
@@ -1403,6 +1514,13 @@ body:has(.easymde-editor.is-immersive) .wrap {
     }
     .easymde-immersive-custom-css-notice { animation: none; }
 }
+@media (max-height: 760px) {
+    .easymde-immersive-custom-css-dialog { height: calc(100vh - 20px); }
+    .easymde-immersive-custom-css-dialog > header { min-height: 54px; padding: 12px 64px 6px 26px; }
+    .easymde-immersive-custom-css-names { padding: 2px 26px 6px; }
+    .easymde-immersive-custom-css-main { padding: 6px 26px 8px; }
+    .easymde-immersive-custom-css-dialog > footer { min-height: 52px; padding: 6px 26px; }
+}
 @media (max-width: 900px) {
     .easymde-immersive-custom-css-dialog { height: calc(100vh - 24px); }
     .easymde-immersive-custom-css-names { display: grid; height: auto; grid-template-columns: 110px minmax(0, 1fr); padding-block: 8px; }
@@ -1423,8 +1541,16 @@ body:has(.easymde-editor.is-immersive) .wrap {
     .easymde-immersive-custom-css-variable-list > div > span { display: none; }
     .easymde-immersive-custom-css-dialog > footer { flex-wrap: wrap; gap: 8px; padding-inline: 12px; }
     .easymde-immersive-custom-css-notice { width: 100%; max-width: none; }
-    .easymde-immersive-custom-css-actions { width: 100%; gap: 8px; }
-    .easymde-immersive-custom-css-actions button { min-width: 0; flex: 1; padding: 0 8px; font-size: 14px; }
+    .easymde-immersive-custom-css-actions { width: 100%; flex-wrap: wrap; gap: 8px; }
+    .easymde-immersive-custom-css-actions button,
+    .easymde-immersive-custom-css-actions button.is-primary { min-width: 0; flex: 1 1 auto; padding: 0 8px; padding-inline: 8px; font-size: 14px; }
+}
+.easymde-immersive-custom-css-dialog > header[hidden],
+.easymde-immersive-custom-css-dialog > .easymde-immersive-custom-css-names[hidden],
+.easymde-immersive-custom-css-dialog > footer[hidden],
+.easymde-immersive-custom-css-dialog .easymde-immersive-custom-css-preview[hidden],
+.easymde-immersive-custom-css-dialog .easymde-immersive-custom-css-actions[hidden] {
+    display: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -2268,57 +2394,6 @@ body:has(.easymde-editor.is-immersive) .wrap {
 
 @media (max-width: 900px) {
     .easymde-publish-dialog-body { grid-template-columns: 1fr; }
-}
-
-/* --------------------------------------------------------------------------
-   14. Custom CSS Dialog Compact Alert Overrides
-   -------------------------------------------------------------------------- */
-.easymde-immersive-custom-css-dialog > header > .easymde-editor-message-alert-host.is-dialog-compact {
-    position: static;
-    z-index: auto;
-    display: flex;
-    box-sizing: border-box;
-    grid-column: 2;
-    grid-row: 1 / 3;
-    width: 344px;
-    max-width: 344px;
-    align-self: start;
-    justify-content: center;
-    justify-self: center;
-    margin: -2px 0 0;
-    padding: 0;
-    transform: none;
-}
-
-@media (max-width: 1080px) {
-    .easymde-immersive-custom-css-dialog > header.has-message-alert {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto auto auto;
-    }
-
-    .easymde-immersive-custom-css-dialog > header > .easymde-editor-message-alert-host.is-dialog-compact {
-        grid-column: 1;
-        grid-row: 3;
-        width: 100%;
-        max-width: none;
-        margin-top: 12px;
-    }
-}
-
-.easymde-immersive-custom-css-dialog .easymde-editor-message-alert.is-error.is-compact {
-    width: 344px;
-    box-shadow: none;
-}
-
-@media (max-width: 600px) {
-    .easymde-immersive-custom-css-dialog > header > .easymde-editor-message-alert-host.is-dialog-compact {
-        width: 100%;
-        padding-inline: 12px;
-    }
-
-    .easymde-immersive-custom-css-dialog .easymde-editor-message-alert.is-error.is-compact {
-        width: 100%;
-    }
 }
 
 /* --------------------------------------------------------------------------

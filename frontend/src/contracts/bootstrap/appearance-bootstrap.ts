@@ -25,6 +25,7 @@ export type CustomCssItem = Readonly<{
   codeThemeName: string;
   css: string;
   scopedCss: string;
+  isSnapshotFallback?: boolean;
 }>;
 
 export type AppearanceState = Readonly<{
@@ -45,6 +46,23 @@ export type AppearanceStrings = Readonly<{
   customCss: string;
   customCssDialog: CustomCssDialogStrings;
   customCssTheme: string;
+  createCustomTheme: string;
+  customThemesSection: string;
+  myCustomThemes: string;
+  builtInThemes: string;
+  editTheme: string;
+  editCurrentTheme: string;
+  duplicateTheme: string;
+  deleteTheme: string;
+  confirmDeleteQuestion: string;
+  confirmDeleteAction: string;
+  cancelDeleteAction: string;
+  deleteThemeFailed: string;
+  themeDeleted: string;
+  saveAsMyTheme: string;
+  snapshotReadOnlyBadge: string;
+  customThemeNotFound: string;
+  activeBadge: string;
   cssName: string;
   saveCss: string;
   cssSaved: string;
@@ -56,6 +74,9 @@ export type AppearanceStrings = Readonly<{
 
 const CUSTOM_CSS_DIALOG_STRING_KEYS = [
   'description',
+  'createTitle',
+  'editTitle',
+  'duplicateTitle',
   'close',
   'closeTitle',
   'articleThemeName',
@@ -63,17 +84,33 @@ const CUSTOM_CSS_DIALOG_STRING_KEYS = [
   'articleNamePlaceholder',
   'codeNamePlaceholder',
   'unsavedChanges',
+  'readyStatus',
+  'modifiedPendingSave',
   'invalidColor',
   'missingName',
   'previewTitle',
   'livePreview',
   'previewHelp',
   'previewInvalid',
+  'previewBlockedError',
+  'previewTooLargeError',
+  'previewInvalidBadge',
   'previewUnavailable',
   'themeVariables',
   'themeVariableCategories',
   'themeVariablePanelLabel',
   'customCssCodeTitle',
+  'editorModeGroupLabel',
+  'customCssCodeHint',
+  'enableVariableLayer',
+  'legacyRawCssNotice',
+  'starterPresetLabel',
+  'presetBlue',
+  'presetWarmPaper',
+  'presetEmeraldInk',
+  'presetDarkSlate',
+  'duplicateSuffix',
+  'duplicateCodeSuffix',
   'reset',
   'expandCode',
   'shrinkCode',
@@ -92,7 +129,11 @@ const CUSTOM_CSS_DIALOG_STRING_KEYS = [
   'backToThemeVariables',
   'cancel',
   'resetAll',
+  'resetChanges',
+  'restoreDefaults',
   'applyCustomTheme',
+  'saveChanges',
+  'saveAsNew',
   'defaultArticleName',
   'defaultCodeName',
   'colorPickerLabel',
@@ -346,6 +387,12 @@ function parseCustomCss(value: unknown): ReadonlyArray<CustomCssItem> {
     if ('string' !== typeof item.scopedCss || item.scopedCss.length > 250_000) {
       throw new AppearanceBootstrapError('invalid-scoped-custom-css');
     }
+    if (
+      undefined !== item.isSnapshotFallback
+      && 'boolean' !== typeof item.isSnapshotFallback
+    ) {
+      throw new AppearanceBootstrapError('invalid-custom-css-snapshot-fallback');
+    }
 
     return {
       id,
@@ -358,7 +405,8 @@ function parseCustomCss(value: unknown): ReadonlyArray<CustomCssItem> {
         'invalid-custom-css-code-theme-name'
       ),
       css: item.css,
-      scopedCss: item.scopedCss
+      scopedCss: item.scopedCss,
+      ...(true === item.isSnapshotFallback ? { isSnapshotFallback: true } : {})
     };
   });
 }
@@ -403,6 +451,23 @@ function parseStrings(value: unknown): AppearanceStrings {
     'codeTheme',
     'customCss',
     'customCssTheme',
+    'createCustomTheme',
+    'customThemesSection',
+    'myCustomThemes',
+    'builtInThemes',
+    'editTheme',
+    'editCurrentTheme',
+    'duplicateTheme',
+    'deleteTheme',
+    'confirmDeleteQuestion',
+    'confirmDeleteAction',
+    'cancelDeleteAction',
+    'deleteThemeFailed',
+    'themeDeleted',
+    'saveAsMyTheme',
+    'snapshotReadOnlyBadge',
+    'customThemeNotFound',
+    'activeBadge',
     'cssName',
     'saveCss',
     'cssSaved',

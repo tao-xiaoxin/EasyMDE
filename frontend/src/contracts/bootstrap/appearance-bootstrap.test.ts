@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   customCssDialogStrings,
+  customCssManagementStrings,
   customCssVariables
 } from '../../test/fixtures/appearance-bootstrap';
 import {
@@ -60,6 +61,7 @@ const bootstrap = {
     codeTheme: 'Code theme',
     customCss: 'Custom CSS',
     customCssTheme: 'Custom CSS theme',
+    ...customCssManagementStrings,
     customCssDialog: customCssDialogStrings,
     cssName: 'CSS name',
     saveCss: 'Save CSS',

@@ -79,14 +79,38 @@ function assertDeclaration(rule, property, valuePattern) {
   );
 }
 
-test('immersive Custom CSS expanded editor is anchored to its dialog', () => {
+test('immersive Custom CSS expanded editor expands cleanly inside the dialog grid', () => {
   assert.match(
     css,
     /\.easymde-immersive-custom-css-dialog\s*\{[^}]*position:\s*relative;/s
   );
   assert.match(
     css,
-    /\.easymde-immersive-custom-css-dialog\.is-code-expanded \.easymde-immersive-custom-css-controls\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*36px;/s
+    /\.easymde-immersive-custom-css-dialog\.is-code-expanded \.easymde-immersive-custom-css-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/s
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-custom-css-dialog\.is-code-expanded \.easymde-immersive-custom-css-controls\s*\{[^}]*min-height:\s*0;[^}]*flex:\s*1;/s
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-custom-css-names > div:not\(\.easymde-immersive-custom-css-validity\) > span\s*\{[^}]*position:\s*absolute;/s
+  );
+  assert.doesNotMatch(
+    css,
+    /\.easymde-immersive-custom-css-names > div > span\s*\{/
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-custom-css-dialog > header\[hidden\],\s*\.easymde-immersive-custom-css-dialog > \.easymde-immersive-custom-css-names\[hidden\],\s*\.easymde-immersive-custom-css-dialog > footer\[hidden\],\s*\.easymde-immersive-custom-css-dialog \.easymde-immersive-custom-css-preview\[hidden\],\s*\.easymde-immersive-custom-css-dialog \.easymde-immersive-custom-css-actions\[hidden\]\s*\{[^}]*display:\s*none;/s
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-theme-options\s*\{[^}]*box-sizing:\s*border-box;/s
+  );
+  assert.match(
+    css,
+    /@media \(max-width:\s*640px\)\s*\{[\s\S]*?\.easymde-immersive-custom-css-actions\s*\{[^}]*flex-wrap:\s*wrap;[^}]*\}[\s\S]*?\.easymde-immersive-custom-css-actions button,\s*\.easymde-immersive-custom-css-actions button\.is-primary\s*\{[^}]*min-width:\s*0;[^}]*padding-inline:\s*8px;/s
   );
 });
 
@@ -126,18 +150,18 @@ test('immersive Custom CSS tabs own their geometry and interaction states', () =
   );
 });
 
-test('immersive Custom CSS toggle separates its label from help text', () => {
+test('immersive Custom CSS mode switch separates theme variables and code editor cleanly', () => {
   assert.doesNotMatch(
     css,
-    /\.easymde-immersive-custom-css-code-toggle\s*>\s*span\s*\{/
+    /\.easymde-immersive-custom-css-code-toggle\b/
   );
   assert.match(
     css,
-    /\.easymde-immersive-custom-css-code-toggle-label\s*\{[^}]*box-sizing:\s*border-box;[^}]*display:\s*inline-flex;[^}]*height:\s*34px;[^}]*gap:\s*8px;[^}]*padding:\s*0 10px;[^}]*border:\s*1px solid #d5e0f5;[^}]*border-radius:\s*7px;[^}]*font-size:\s*13px;[^}]*font-weight:\s*500;[^}]*line-height:\s*19\.5px;/s
+    /\.easymde-immersive-custom-css-mode-switch\s*\{[^}]*display:\s*inline-grid;[^}]*grid-template-columns:\s*repeat\(2, auto\);/s
   );
   assert.match(
     css,
-    /\.easymde-immersive-custom-css-code-toggle-help\s*\{[^}]*box-sizing:\s*border-box;[^}]*min-width:\s*0;[^}]*margin-inline-start:\s*14px;[^}]*overflow:\s*hidden;[^}]*color:\s*#78859a;[^}]*font-size:\s*12px;[^}]*font-weight:\s*500;[^}]*line-height:\s*18px;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/s
+    /\.easymde-immersive-custom-css-mode-switch button\[aria-pressed="true"\]\s*\{[^}]*background:\s*#fff;[^}]*color:\s*#2167ea;/s
   );
 });
 
@@ -248,7 +272,7 @@ test('shared editor message alerts use an opaque, non-overlapping semantic treat
   );
   assert.match(
     css,
-    /\.easymde-immersive-secondary-actions \.easymde-immersive-theme-options > button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--easymde-chrome-accent, #2271b1\);[^}]*outline-offset:\s*-2px;/s
+    /\.easymde-immersive-secondary-actions \.easymde-immersive-theme-options button\[role="option"\]:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--easymde-chrome-accent, #2271b1\);[^}]*outline-offset:\s*-2px;/s
   );
   assert.match(
     css,
@@ -294,32 +318,41 @@ test('shared editor message alerts use an opaque, non-overlapping semantic treat
   assert.doesNotMatch(css, /\.easymde-editor-message-alert\s*\{/);
 });
 
-test('immersive Custom CSS duplicate error keeps the approved centered width', () => {
-  const header = cssRule(
+test('immersive Custom CSS duplicate error renders below header without squeezing title', () => {
+  const errorRow = cssRule(
     css,
-    '.easymde-immersive-custom-css-dialog > header.has-message-alert'
+    '.easymde-immersive-custom-css-error-row'
   );
-  assertDeclaration(
-    header,
-    'grid-template-columns',
-    'minmax(0, 1fr) 344px minmax(0, 1fr)'
-  );
+  assertDeclaration(errorRow, 'flex', '0 0 auto');
+  assertDeclaration(errorRow, 'padding', '0 30px 6px');
   const host = cssRule(
     css,
-    '.easymde-immersive-custom-css-dialog > header > .easymde-editor-message-alert-host.is-dialog-compact'
+    '.easymde-immersive-custom-css-dialog .easymde-editor-message-alert-host.is-dialog-compact'
   );
-  assertDeclaration(host, 'grid-column', '2');
-  assertDeclaration(host, 'grid-row', '1 / 3');
-  assertDeclaration(host, 'width', '344px');
-  assertDeclaration(host, 'max-width', '344px');
-  assertDeclaration(host, 'justify-self', 'center');
-  assertDeclaration(
-    cssRule(
-      css,
-      '.easymde-immersive-custom-css-dialog .easymde-editor-message-alert.is-error.is-compact'
-    ),
-    'width',
-    '344px'
+  assertDeclaration(host, 'position', 'static');
+  assertDeclaration(host, 'inset', 'auto');
+  assertDeclaration(host, 'z-index', 'auto');
+  assertDeclaration(host, 'width', '100%');
+  assertDeclaration(host, 'max-width', 'none');
+  assertDeclaration(host, 'justify-content', 'flex-start');
+  assertDeclaration(host, 'transform', 'none');
+  assertDeclaration(host, 'pointer-events', 'auto');
+  const alert = cssRule(
+    css,
+    '.easymde-immersive-custom-css-dialog .easymde-editor-message-alert.is-error.is-compact'
+  );
+  assertDeclaration(alert, 'width', '100%');
+  assertDeclaration(alert, 'min-width', '0');
+  assertDeclaration(alert, 'max-width', 'none');
+  assertDeclaration(alert, 'box-shadow', 'none');
+  assert.doesNotMatch(css, /header\s*>\s*\.easymde-editor-message-alert-host/);
+  assert.doesNotMatch(
+    css,
+    /\.easymde-immersive-custom-css-dialog\s+\.easymde-editor-message-alert\.is-error\.is-compact\s*\{[^}]*width:\s*344px/s
+  );
+  assert.equal(
+    (css.match(/@media\s*\(max-height:\s*760px\)\s*\{\s*\.easymde-immersive-custom-css-dialog\b/g) ?? []).length,
+    1
   );
 });
 

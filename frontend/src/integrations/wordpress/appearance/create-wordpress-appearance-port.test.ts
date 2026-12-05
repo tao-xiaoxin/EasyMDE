@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppearanceBootstrap } from '../../../contracts/bootstrap/appearance-bootstrap';
 import {
   customCssDialogStrings,
+  customCssManagementStrings,
   customCssVariables
 } from '../../../test/fixtures/appearance-bootstrap';
 import { createWordPressAppearancePort } from './create-wordpress-appearance-port';
@@ -57,6 +58,7 @@ function fixture() {
       cssSaveFailed: 'CSS save failed', cssSaved: 'CSS saved',
       themeApplyFailed: 'Theme could not be applied. The saved theme is still available.',
       customCss: 'Custom CSS', customCssTheme: 'Custom CSS theme',
+      ...customCssManagementStrings,
       customCssDialog: customCssDialogStrings,
       namedCustomCss: 'Named CSS', saveCss: 'Save CSS'
     }
@@ -666,7 +668,21 @@ describe('createWordPressAppearancePort', () => {
 
     await expect(
       port.previewCustomCss('h2 {', new AbortController().signal)
-    ).resolves.toEqual({ status: 'invalid' });
+    ).resolves.toEqual({ code: 'invalid', status: 'invalid' });
+
+    options.apiFetch.mockRejectedValueOnce({
+      code: 'easymde_blocked_custom_css'
+    });
+    await expect(
+      port.previewCustomCss('@import url(foo);', new AbortController().signal)
+    ).resolves.toEqual({ code: 'blocked', status: 'invalid' });
+
+    options.apiFetch.mockRejectedValueOnce({
+      code: 'easymde_custom_css_too_large'
+    });
+    await expect(
+      port.previewCustomCss('a{}'.repeat(20_000), new AbortController().signal)
+    ).resolves.toEqual({ code: 'too-large', status: 'invalid' });
 
     options.apiFetch.mockRejectedValueOnce({ code: 'rest_cookie_invalid_nonce' });
     await expect(
@@ -815,6 +831,187 @@ describe('createWordPressAppearancePort', () => {
     }
   });
 
+  it('maps not-found failures when strictUpdate targets a deleted theme', async () => {
+    const options = fixture();
+    options.apiFetch.mockRejectedValue({
+      code: 'easymde_custom_css_not_found',
+      message: 'Custom CSS style not found.'
+    });
+    const port = createWordPressAppearancePort(options);
+
+    await expect(port.saveCustomCss({
+      articleThemeName: 'Writer Article',
+      codeThemeName: 'Writer Code',
+      css: '.saved { color: green; }',
+      id: 'missing-id',
+      strictUpdate: true
+    })).resolves.toEqual({
+      code: 'not-found',
+      status: 'failed'
+    });
+    expect(options.apiFetch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          id: 'missing-id',
+          strictUpdate: true
+        })
+      })
+    );
+  });
+
+  it('deletes a saved custom CSS item via DELETE and updates the active custom style on fallback', async () => {
+    const options = fixtureWithInitialCustomCss();
+    options.apiFetch.mockResolvedValue({ customCss: [] });
+    const port = createWordPressAppearancePort(options);
+
+    await expect(port.deleteCustomCss('writer-css')).resolves.toEqual({
+      customCss: [],
+      status: 'deleted'
+    });
+    expect(options.apiFetch).toHaveBeenCalledWith({
+      headers: { 'X-WP-Nonce': 'synthetic-nonce' },
+      method: 'DELETE',
+      url: 'https://example.test/wp-json/easymde/v1/custom-css/writer-css'
+    });
+
+    await expect(port.applyState({
+      codeTheme: 'atom-one-dark',
+      customCssId: '',
+      markdownTheme: 'default'
+    }, false)).resolves.toBe(true);
+    expect(document.querySelector<HTMLStyleElement>('#easymde-custom-css-preview')?.textContent)
+      .toBe('');
+    port.dispose();
+  });
+
+  it('replaces the active custom style element when the same customCssId is edited in place', async () => {
+    const options = fixtureWithInitialCustomCss();
+    const port = createWordPressAppearancePort(options);
+    options.apiFetch.mockResolvedValue({
+      customCss: [{
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: '.note { color: teal; }',
+        id: 'writer-css',
+        scopedCss: '.easymde-rendered-content .note { color: teal; }'
+      }],
+      item: { id: 'writer-css' }
+    });
+
+    const saved = await port.saveCustomCss({
+      articleThemeName: 'Writer Article',
+      codeThemeName: 'Writer Code',
+      css: '.note { color: teal; }',
+      id: 'writer-css',
+      strictUpdate: true
+    });
+    expect(saved.status).toBe('saved');
+
+    await expect(port.applyState({
+      codeTheme: 'atom-one-dark',
+      customCssId: 'writer-css',
+      markdownTheme: 'custom'
+    }, false)).resolves.toBe(true);
+    expect(document.querySelector<HTMLStyleElement>('#easymde-custom-css-preview')?.textContent)
+      .toBe('.easymde-rendered-content .note { color: teal; }');
+    port.dispose();
+  });
+
+  it('reconciles the cached library when DELETE returns 404 not-found', async () => {
+    const options = fixtureWithInitialCustomCss();
+    options.apiFetch.mockRejectedValue({
+      code: 'easymde_custom_css_not_found'
+    });
+    const port = createWordPressAppearancePort(options);
+
+    await expect(port.deleteCustomCss('writer-css')).resolves.toEqual({
+      customCss: [],
+      status: 'deleted'
+    });
+    await expect(port.applyState({
+      codeTheme: 'atom-one-dark',
+      customCssId: '',
+      markdownTheme: 'default'
+    }, false)).resolves.toBe(true);
+    expect(document.querySelector<HTMLStyleElement>('#easymde-custom-css-preview')?.textContent)
+      .toBe('');
+    port.dispose();
+  });
+
+  it('preserves active snapshot fallback item when deleting another personal custom theme', async () => {
+    const options = fixture();
+    options.bootstrap = {
+      ...options.bootstrap,
+      customCss: [
+        {
+          id: 'snapshot-css',
+          articleThemeName: 'Snapshot Article',
+          codeThemeName: 'Snapshot Code',
+          css: '.snapshot { color: teal; }',
+          scopedCss: '.easymde-rendered-content .snapshot { color: teal; }',
+          isSnapshotFallback: true
+        },
+        {
+          id: 'personal-css',
+          articleThemeName: 'Personal Article',
+          codeThemeName: 'Personal Code',
+          css: '.personal { color: navy; }',
+          scopedCss: '.easymde-rendered-content .personal { color: navy; }'
+        }
+      ],
+      state: {
+        codeTheme: 'atom-one-dark',
+        customCssId: 'snapshot-css',
+        markdownTheme: 'custom'
+      }
+    };
+    options.apiFetch.mockResolvedValue({ customCss: [] });
+    const port = createWordPressAppearancePort(options);
+
+    const deleted = await port.deleteCustomCss('personal-css');
+    expect(deleted).toEqual({
+      status: 'deleted',
+      customCss: [
+        expect.objectContaining({
+          id: 'snapshot-css',
+          isSnapshotFallback: true
+        })
+      ]
+    });
+  });
+
+  it('builds /preview and DELETE URLs safely when customCssUrl carries query parameters or rest_route', async () => {
+    const langOptions = fixture();
+    langOptions.customCssUrl = 'https://example.test/wp-json/easymde/v1/custom-css?lang=zh';
+    langOptions.apiFetch.mockResolvedValue({ scopedCss: '', status: 'ready' });
+    const langPort = createWordPressAppearancePort(langOptions);
+    await langPort.previewCustomCss('p { color: red; }', new AbortController().signal);
+    expect(langOptions.apiFetch).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'https://example.test/wp-json/easymde/v1/custom-css/preview?lang=zh'
+    }));
+    langOptions.apiFetch.mockResolvedValue({ customCss: [] });
+    await langPort.deleteCustomCss('writer-css');
+    expect(langOptions.apiFetch).toHaveBeenLastCalledWith(expect.objectContaining({
+      method: 'DELETE',
+      url: 'https://example.test/wp-json/easymde/v1/custom-css/writer-css?lang=zh'
+    }));
+
+    const restRouteOptions = fixture();
+    restRouteOptions.customCssUrl = 'https://example.test/index.php?rest_route=/easymde/v1/custom-css&_locale=user';
+    restRouteOptions.apiFetch.mockResolvedValue({ scopedCss: '', status: 'ready' });
+    const restRoutePort = createWordPressAppearancePort(restRouteOptions);
+    await restRoutePort.previewCustomCss('p { color: red; }', new AbortController().signal);
+    expect(restRouteOptions.apiFetch).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'https://example.test/index.php?rest_route=%2Feasymde%2Fv1%2Fcustom-css%2Fpreview&_locale=user'
+    }));
+    restRouteOptions.apiFetch.mockResolvedValue({ customCss: [] });
+    await restRoutePort.deleteCustomCss('writer-css');
+    expect(restRouteOptions.apiFetch).toHaveBeenLastCalledWith(expect.objectContaining({
+      method: 'DELETE',
+      url: 'https://example.test/index.php?rest_route=%2Feasymde%2Fv1%2Fcustom-css%2Fwriter-css&_locale=user'
+    }));
+  });
+
   it.each([
     { customCssUrl: 'https://remote.test/custom-css' },
     { bootstrap: { ...fixture().bootstrap, articleThemes: [{ cssUrl: 'https://remote.test/theme.css', id: 'default', label: 'Default', defaultCodeTheme: 'atom-one-dark', markupProfile: 'common-v1' }] } },
@@ -822,5 +1019,192 @@ describe('createWordPressAppearancePort', () => {
   ])('rejects remote or escaping runtime URLs', (override) => {
     expect(() => createWordPressAppearancePort({ ...fixture(), ...override }))
       .toThrowError();
+  });
+
+  it('ignores Object.prototype error codes when mapping previewCustomCss errors', async () => {
+    const options = fixture();
+    options.apiFetch.mockRejectedValue({ code: 'toString' });
+    const port = createWordPressAppearancePort(options);
+
+    await expect(
+      port.previewCustomCss('p { color: red; }', new AbortController().signal)
+    ).rejects.toEqual({ code: 'toString' });
+  });
+
+  it('preserves active snapshot fallback item when saving another custom theme', async () => {
+    const options = fixture();
+    options.bootstrap = {
+      ...options.bootstrap,
+      customCss: [
+        {
+          id: 'snapshot-css',
+          articleThemeName: 'Snapshot Article',
+          codeThemeName: 'Snapshot Code',
+          css: '.snapshot { color: teal; }',
+          scopedCss: '.easymde-rendered-content .snapshot { color: teal; }',
+          isSnapshotFallback: true
+        }
+      ],
+      state: {
+        codeTheme: 'atom-one-dark',
+        customCssId: 'snapshot-css',
+        markdownTheme: 'custom'
+      }
+    };
+    const newItem = {
+      id: 'new-css',
+      articleThemeName: 'New Article',
+      codeThemeName: 'New Code',
+      css: '.new { color: blue; }',
+      scopedCss: '.easymde-rendered-content .new { color: blue; }'
+    };
+    options.apiFetch.mockResolvedValue({
+      customCss: [newItem],
+      item: newItem
+    });
+    const port = createWordPressAppearancePort(options);
+
+    const saved = await port.saveCustomCss({
+      articleThemeName: 'New Article',
+      codeThemeName: 'New Code',
+      css: '.new { color: blue; }',
+      id: ''
+    });
+    expect(saved.status).toBe('saved');
+    if ('saved' === saved.status) {
+      expect(saved.snapshot.customCss).toEqual([
+        newItem,
+        expect.objectContaining({
+          id: 'snapshot-css',
+          isSnapshotFallback: true
+        })
+      ]);
+    }
+    port.dispose();
+  });
+
+  it('serializes overlapping DELETE mutations in order inside the port', async () => {
+    const options = fixture();
+    options.bootstrap = {
+      ...options.bootstrap,
+      customCss: [
+        {
+          id: 'a-css',
+          articleThemeName: 'A Article',
+          codeThemeName: 'A Code',
+          css: '.a { color: red; }',
+          scopedCss: '.easymde-rendered-content .a { color: red; }'
+        },
+        {
+          id: 'b-css',
+          articleThemeName: 'B Article',
+          codeThemeName: 'B Code',
+          css: '.b { color: blue; }',
+          scopedCss: '.easymde-rendered-content .b { color: blue; }'
+        }
+      ]
+    };
+    const callOrder: string[] = [];
+    let resolveFirst: ((value: unknown) => void) | undefined;
+    options.apiFetch
+      .mockImplementationOnce(
+        (request: { method?: string; url?: string }) =>
+          new Promise((resolve) => {
+            callOrder.push(`${request.method ?? ''} ${request.url ?? ''}`);
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        async (request: { method?: string; url?: string }) => {
+          callOrder.push(`${request.method ?? ''} ${request.url ?? ''}`);
+          return { customCss: [] };
+        }
+      );
+
+    const port = createWordPressAppearancePort(options);
+    const firstDelete = port.deleteCustomCss('b-css');
+    const secondDelete = port.deleteCustomCss('a-css');
+
+    await vi.waitFor(() => {
+      expect(callOrder).toEqual([
+        'DELETE https://example.test/wp-json/easymde/v1/custom-css/b-css'
+      ]);
+    });
+    resolveFirst?.({
+      customCss: [options.bootstrap.customCss[0]]
+    });
+
+    await expect(firstDelete).resolves.toEqual({
+      status: 'deleted',
+      customCss: [expect.objectContaining({ id: 'a-css' })]
+    });
+    await expect(secondDelete).resolves.toEqual({
+      status: 'deleted',
+      customCss: []
+    });
+    expect(callOrder).toEqual([
+      'DELETE https://example.test/wp-json/easymde/v1/custom-css/b-css',
+      'DELETE https://example.test/wp-json/easymde/v1/custom-css/a-css'
+    ]);
+    port.dispose();
+  });
+
+  it('commits the latest custom CSS snapshot if updated before article stylesheet load settles', async () => {
+    const options = fixtureWithInitialCustomCss();
+    options.bootstrap = {
+      ...options.bootstrap,
+      state: {
+        codeTheme: 'atom-one-dark',
+        customCssId: '',
+        markdownTheme: 'newsprint'
+      }
+    };
+    const articleLink = document.getElementById('easymde-article-theme-css');
+    if (!(articleLink instanceof HTMLLinkElement)) {
+      throw new Error('article-link-missing');
+    }
+    articleLink.href = `${assetBaseUrl}assets/themes/article/newsprint.css`;
+
+    const port = createWordPressAppearancePort(options);
+    const applyPromise = port.applyState(
+      {
+        codeTheme: 'atom-one-dark',
+        customCssId: 'writer-css',
+        markdownTheme: 'custom'
+      },
+      false
+    );
+
+    options.apiFetch.mockResolvedValue({
+      customCss: [{
+        articleThemeName: 'Writer Article',
+        codeThemeName: 'Writer Code',
+        css: '.note { color: crimson; }',
+        id: 'writer-css',
+        scopedCss: '.easymde-rendered-content .note { color: crimson; }'
+      }],
+      item: { id: 'writer-css' }
+    });
+    await expect(port.saveCustomCss({
+      articleThemeName: 'Writer Article',
+      codeThemeName: 'Writer Code',
+      css: '.note { color: crimson; }',
+      id: 'writer-css',
+      strictUpdate: true
+    })).resolves.toMatchObject({ status: 'saved' });
+
+    const candidate = Array.from(document.querySelectorAll('link')).find(
+      (link) => link !== articleLink && link.href.includes('default.css')
+    );
+    if (!(candidate instanceof HTMLLinkElement)) {
+      throw new Error('candidate-link-missing');
+    }
+    attachStylesheet(candidate);
+    candidate.dispatchEvent(new Event('load'));
+
+    await expect(applyPromise).resolves.toBe(true);
+    expect(document.querySelector<HTMLStyleElement>('#easymde-custom-css-preview')?.textContent)
+      .toBe('.easymde-rendered-content .note { color: crimson; }');
+    port.dispose();
   });
 });

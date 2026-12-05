@@ -1,29 +1,29 @@
 {
-  "_admin-editor-chunk-BBFvCZwd.js": {
-    "file": "assets/admin-editor-chunk-BBFvCZwd.js",
-    "name": "decode",
-    "imports": [
-      "_admin-editor-chunk-CVwcYV46.js"
-    ]
-  },
-  "_admin-editor-chunk-CVwcYV46.js": {
-    "file": "assets/admin-editor-chunk-CVwcYV46.js",
-    "name": "shared"
-  },
-  "_admin-editor-chunk-CryZ979R.js": {
-    "file": "assets/admin-editor-chunk-CryZ979R.js",
+  "_admin-editor-chunk-DP_jD3iE.js": {
+    "file": "assets/admin-editor-chunk-DP_jD3iE.js",
     "name": "wechat-managed-fonts",
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js"
+      "_admin-editor-chunk-UPfhL9D-.js"
     ]
   },
+  "_admin-editor-chunk-DqCtYfjk.js": {
+    "file": "assets/admin-editor-chunk-DqCtYfjk.js",
+    "name": "decode",
+    "imports": [
+      "_admin-editor-chunk-UPfhL9D-.js"
+    ]
+  },
+  "_admin-editor-chunk-UPfhL9D-.js": {
+    "file": "assets/admin-editor-chunk-UPfhL9D-.js",
+    "name": "shared"
+  },
   "frontend/src/entrypoints/admin-editor.tsx": {
-    "file": "assets/admin-editor-DVES_vDl.js",
+    "file": "assets/admin-editor-Ccu5LC5h.js",
     "name": "editor",
     "src": "frontend/src/entrypoints/admin-editor.tsx",
     "isEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js"
+      "_admin-editor-chunk-UPfhL9D-.js"
     ],
     "dynamicImports": [
       "frontend/src/features/appearance/ui/ImmersiveCustomCssDialog.tsx",
@@ -38,88 +38,88 @@
     ]
   },
   "frontend/src/features/appearance/ui/ImmersiveCustomCssDialog.tsx": {
-    "file": "assets/admin-editor-chunk-CvZtqYmo.js",
+    "file": "assets/admin-editor-chunk-BvKU3XxO.js",
     "name": "ImmersiveCustomCssDialog",
     "src": "frontend/src/features/appearance/ui/ImmersiveCustomCssDialog.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js"
+      "_admin-editor-chunk-UPfhL9D-.js"
     ]
   },
   "frontend/src/features/immersive-editor/ui/ImmersivePublishDialog.tsx": {
-    "file": "assets/admin-editor-chunk-BPmTAnM5.js",
+    "file": "assets/admin-editor-chunk-DOreVNjM.js",
     "name": "ImmersivePublishDialog",
     "src": "frontend/src/features/immersive-editor/ui/ImmersivePublishDialog.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js",
-      "_admin-editor-chunk-BBFvCZwd.js"
+      "_admin-editor-chunk-UPfhL9D-.js",
+      "_admin-editor-chunk-DqCtYfjk.js"
     ]
   },
   "frontend/src/features/immersive-visual/MountedProseMirrorVisualEditor.tsx": {
-    "file": "assets/admin-editor-chunk-DKiJg5mh.js",
+    "file": "assets/admin-editor-chunk-D1_CruxT.js",
     "name": "MountedProseMirrorVisualEditor",
     "src": "frontend/src/features/immersive-visual/MountedProseMirrorVisualEditor.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js",
-      "_admin-editor-chunk-BBFvCZwd.js"
+      "_admin-editor-chunk-UPfhL9D-.js",
+      "_admin-editor-chunk-DqCtYfjk.js"
     ]
   },
   "frontend/src/integrations/browser/wechat/create-browser-wechat-clipboard.ts": {
-    "file": "assets/admin-editor-chunk-BSysLA-C.js",
+    "file": "assets/admin-editor-chunk-BUdnvejc.js",
     "name": "create-browser-wechat-clipboard",
     "src": "frontend/src/integrations/browser/wechat/create-browser-wechat-clipboard.ts",
     "isDynamicEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js",
-      "_admin-editor-chunk-CryZ979R.js"
+      "_admin-editor-chunk-UPfhL9D-.js",
+      "_admin-editor-chunk-DP_jD3iE.js"
     ]
   },
   "frontend/src/integrations/browser/wechat/create-browser-wechat-visual-rasterizer.ts": {
-    "file": "assets/admin-editor-chunk-Cm-RE832.js",
+    "file": "assets/admin-editor-chunk-Q9tWqOVD.js",
     "name": "create-browser-wechat-visual-rasterizer",
     "src": "frontend/src/integrations/browser/wechat/create-browser-wechat-visual-rasterizer.ts",
     "isDynamicEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js",
-      "_admin-editor-chunk-CryZ979R.js"
+      "_admin-editor-chunk-UPfhL9D-.js",
+      "_admin-editor-chunk-DP_jD3iE.js"
     ]
   },
   "node_modules/@codemirror/lang-json/dist/index.js": {
-    "file": "assets/admin-editor-chunk-CAPnm_yK.js",
+    "file": "assets/admin-editor-chunk-CyRZRwFA.js",
     "name": "dist",
     "src": "node_modules/@codemirror/lang-json/dist/index.js",
     "isDynamicEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js"
+      "_admin-editor-chunk-UPfhL9D-.js"
     ]
   },
   "node_modules/@codemirror/lang-python/dist/index.js": {
-    "file": "assets/admin-editor-chunk-BMC9X1NB.js",
+    "file": "assets/admin-editor-chunk-DWbKzYp5.js",
     "name": "dist",
     "src": "node_modules/@codemirror/lang-python/dist/index.js",
     "isDynamicEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js"
+      "_admin-editor-chunk-UPfhL9D-.js"
     ]
   },
   "node_modules/@codemirror/lang-sql/dist/index.js": {
-    "file": "assets/admin-editor-chunk-D2m0wVOS.js",
+    "file": "assets/admin-editor-chunk-B8UD0AN4.js",
     "name": "dist",
     "src": "node_modules/@codemirror/lang-sql/dist/index.js",
     "isDynamicEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js"
+      "_admin-editor-chunk-UPfhL9D-.js"
     ]
   },
   "node_modules/@codemirror/lang-yaml/dist/index.js": {
-    "file": "assets/admin-editor-chunk-D9E-AoFJ.js",
+    "file": "assets/admin-editor-chunk-QOlE8_8z.js",
     "name": "dist",
     "src": "node_modules/@codemirror/lang-yaml/dist/index.js",
     "isDynamicEntry": true,
     "imports": [
-      "_admin-editor-chunk-CVwcYV46.js"
+      "_admin-editor-chunk-UPfhL9D-.js"
     ]
   },
   "frontend/src/integrations/browser/wechat/wechat-png-encoder.worker.ts": {

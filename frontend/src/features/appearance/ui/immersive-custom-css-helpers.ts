@@ -266,17 +266,21 @@ function matchCanonicalSequences(
   if (!matchesRulePairSequence(blocks, articleStart, articlePairs)) {
     return null;
   }
+  let matchedCodeStart: number | null = null;
   const maxCodeStart = blocks.length - codePairs.length;
   for (let codeStart = articleEnd; codeStart <= maxCodeStart; codeStart += 1) {
-    if (matchesRulePairSequence(blocks, codeStart, codePairs)) {
-      return {
-        articleEnd,
-        codeStart,
-        codeEnd: codeStart + codePairs.length
-      };
+    if (!matchesRulePairSequence(blocks, codeStart, codePairs)) continue;
+    if (null !== matchedCodeStart) {
+      return null;
     }
+    matchedCodeStart = codeStart;
   }
-  return null;
+  if (null === matchedCodeStart) return null;
+  return {
+    articleEnd,
+    codeStart: matchedCodeStart,
+    codeEnd: matchedCodeStart + codePairs.length
+  };
 }
 
 export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
@@ -291,7 +295,7 @@ export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
   }
 
   const blocks = splitTopLevelCssBlocks(trimmed);
-  const variables: ThemeVariables = { ...DEFAULT_THEME_VARIABLES };
+  const canonicalVariables: ThemeVariables = { ...DEFAULT_THEME_VARIABLES };
   const firstBlock = blocks[0];
   let matched: MatchedCanonicalSequences | null = null;
   let rootDecls: ReadonlyArray<CssDeclaration> = [];
@@ -310,7 +314,7 @@ export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
       if (!variableKey) continue;
       const normalizedColor = normalizeHexColor(decl.value);
       if (normalizedColor) {
-        variables[variableKey] = normalizedColor;
+        canonicalVariables[variableKey] = normalizedColor;
         seenHexVariables.add(variableKey);
       } else {
         hasUnmappedEasyMdeVar = true;
@@ -323,27 +327,61 @@ export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
     ) {
       let rootHasBaseColor = false;
       let rootHasBaseBackground = false;
-      let hasPrecedingBaseOverride = false;
+      let seenCustomRootDecl = false;
+      let hasCustomBeforeCanonical = false;
       for (const decl of rootDecls) {
-        const matchedBase = matchCanonicalRootBaseProperty(decl, variables);
-        if ('color' === matchedBase) {
+        if (decl.property in VARIABLE_NAME_TO_KEY) {
+          if (seenCustomRootDecl) {
+            hasCustomBeforeCanonical = true;
+            break;
+          }
+          continue;
+        }
+        const matchedBase = matchCanonicalRootBaseProperty(decl, canonicalVariables);
+        if ('color' === matchedBase && !rootHasBaseColor) {
+          if (seenCustomRootDecl) {
+            hasCustomBeforeCanonical = true;
+            break;
+          }
           rootHasBaseColor = true;
-        } else if ('color' === decl.property && !rootHasBaseColor) {
-          hasPrecedingBaseOverride = true;
+          continue;
         }
-        if ('background' === matchedBase) {
+        if ('background' === matchedBase && !rootHasBaseBackground) {
+          if (seenCustomRootDecl) {
+            hasCustomBeforeCanonical = true;
+            break;
+          }
           rootHasBaseBackground = true;
-        } else if ('background' === decl.property && !rootHasBaseBackground) {
-          hasPrecedingBaseOverride = true;
+          continue;
         }
+        seenCustomRootDecl = true;
       }
-      if (rootHasBaseColor && rootHasBaseBackground && !hasPrecedingBaseOverride) {
-        const canonical = buildCanonicalRuleSignatures(variables);
+      if (rootHasBaseColor && rootHasBaseBackground && !hasCustomBeforeCanonical) {
+        const canonical = buildCanonicalRuleSignatures(canonicalVariables);
         matched = matchCanonicalSequences(
           blocks,
           canonical.articlePairs,
           canonical.codePairs
         );
+      }
+    }
+  }
+
+  const variables: ThemeVariables = matched
+    ? canonicalVariables
+    : { ...DEFAULT_THEME_VARIABLES };
+  if (!matched) {
+    for (const block of blocks) {
+      if ('rule' !== block.kind || ':root' !== normalizeSelectorForCompare(block.selector)) {
+        continue;
+      }
+      for (const decl of parseCssDeclarations(block.body)) {
+        const variableKey = VARIABLE_NAME_TO_KEY[decl.property];
+        if (!variableKey) continue;
+        const normalizedColor = normalizeHexColor(decl.value);
+        if (normalizedColor) {
+          variables[variableKey] = normalizedColor;
+        }
       }
     }
   }

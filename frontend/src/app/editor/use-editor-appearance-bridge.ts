@@ -315,6 +315,7 @@ export function useEditorAppearanceBridge({
           if (
             !applied
             && rootActiveRef.current
+            && !isCustomCssAvailable(appearanceSnapshotRef.current.state)
             && null === pendingApplyTargetRef.current
           ) {
             setAppearanceNotification({
@@ -636,12 +637,14 @@ export function useEditorAppearanceBridge({
                 const targetState = activeUnavailable
                   ? defaultFallbackState(codeChoiceState, explicit)
                   : codeChoiceState;
-                fallbackApplied = await applyState(targetState, explicit, false);
-                if (
-                  !fallbackApplied
+                const applied = await applyState(targetState, explicit, false);
+                const fallbackUnresolved =
+                  !applied
                   && rootActiveRef.current
-                  && null === pendingApplyTargetRef.current
-                ) {
+                  && !isCustomCssAvailable(appearanceSnapshotRef.current.state)
+                  && null === pendingApplyTargetRef.current;
+                fallbackApplied = !fallbackUnresolved;
+                if (fallbackUnresolved) {
                   setAppearanceNotification({
                     id: 'appearance-custom-css',
                     message: appearance.strings.themeApplyFailed,

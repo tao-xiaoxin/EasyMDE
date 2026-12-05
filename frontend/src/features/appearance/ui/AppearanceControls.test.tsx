@@ -2835,11 +2835,16 @@ describe('AppearanceControls', () => {
     let resolveDelete:
       | ((value: Awaited<ReturnType<AppearancePort['deleteCustomCss']>>) => void)
       | undefined;
-    const applyState = vi.fn().mockImplementation(
-      () => new Promise<boolean>((resolve) => {
-        setTimeout(() => resolve(true), 5);
-      })
-    );
+    let resolveFirstApply: ((value: boolean) => void) | undefined;
+    const applyState = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveFirstApply = resolve;
+          })
+      )
+      .mockResolvedValue(true);
     const deleteCustomCss = vi.fn().mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -2883,6 +2888,7 @@ describe('AppearanceControls', () => {
         true
       );
     });
+    resolveFirstApply?.(false);
   });
 
   it('closes ImmersiveThemeSelect listbox on Tab/Shift+Tab and when scrolling the panel body hides the trigger', async () => {

@@ -4308,14 +4308,14 @@ describe('EditorRoot publish and appearance', () => {
         deleteCustomCss: vi
           .fn()
           .mockImplementationOnce(
-            () =>
+            (id: string) =>
               new Promise((resolve) => {
-                callOrder.push('delete-b');
+                callOrder.push(`delete:${id}`);
                 resolveDeleteB = resolve;
               })
           )
-          .mockImplementationOnce(async () => {
-            callOrder.push('delete-a');
+          .mockImplementationOnce(async (id: string) => {
+            callOrder.push(`delete:${id}`);
             return { customCss: [], status: 'deleted' as const };
           })
       };
@@ -4402,7 +4402,7 @@ describe('EditorRoot publish and appearance', () => {
       const deleteA = bridgePort.deleteCustomCss('theme-a');
 
       await vi.waitFor(() => {
-        expect(callOrder).toEqual(['delete-b']);
+        expect(callOrder).toEqual(['delete:theme-b']);
       });
       resolveDeleteB?.({ customCss: [itemA], status: 'deleted' });
       await deleteB;
@@ -4413,7 +4413,9 @@ describe('EditorRoot publish and appearance', () => {
       await harness.loadPendingCodeLink('github.css', '.hljs { color: navy; }');
       await deleteA;
 
-      expect(callOrder).toEqual(['delete-b', 'delete-a']);
+      expect(callOrder).toEqual(['delete:theme-b', 'delete:theme-a']);
+      expect(rawAppearancePort.deleteCustomCss).toHaveBeenNthCalledWith(1, 'theme-b');
+      expect(rawAppearancePort.deleteCustomCss).toHaveBeenNthCalledWith(2, 'theme-a');
       expect(latestSnapshot).toEqual([]);
       expect(latestState).toEqual({
         codeTheme: 'github',
@@ -4559,6 +4561,17 @@ describe('EditorRoot publish and appearance', () => {
           type: 'error'
         });
       });
+      expect(rawAppearancePort.applyState).toHaveBeenCalledTimes(2);
+      expect(rawAppearancePort.applyState).toHaveBeenNthCalledWith(
+        1,
+        { codeTheme: 'atom-one-dark', customCssId: '', markdownTheme: 'newsprint' },
+        false
+      );
+      expect(rawAppearancePort.applyState).toHaveBeenNthCalledWith(
+        2,
+        { codeTheme: 'atom-one-dark', customCssId: '', markdownTheme: 'default' },
+        false
+      );
     } finally {
       view?.unmount();
       surface.remove();
@@ -4731,6 +4744,157 @@ describe('EditorRoot publish and appearance', () => {
       );
       expect(publishEditorStatus).not.toHaveBeenCalledWith(
         expect.objectContaining({ message: appearance.strings.themeDeleted })
+      );
+    } finally {
+      view?.unmount();
+      surface.remove();
+      harness.dispose();
+    }
+  });
+
+  it('does not report fallbackApplied as false when a delete fallback is superseded by a successful theme change', async () => {
+    const harness = createRealCodeThemeHarness();
+    let view: ReturnType<typeof render> | null = null;
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    try {
+      await harness.activateInitialAtomOneDark();
+      const baseProps = fixture();
+      const itemA = {
+        articleThemeName: 'Theme A',
+        codeThemeName: 'Code A',
+        css: '.a { color: red; }',
+        id: 'theme-a',
+        scopedCss: '.easymde-rendered-content .a { color: red; }'
+      };
+      const appearance = {
+        ...baseProps.appearance,
+        customCss: [itemA],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'theme-a',
+          markdownTheme: 'custom'
+        }
+      };
+
+      const fallbackDeferred = (() => {
+        let resolve!: (value: boolean) => void;
+        const promise = new Promise<boolean>((res) => {
+          resolve = res;
+        });
+        return { promise, resolve };
+      })();
+      const publishEditorStatus = vi.fn();
+      const rawAppearancePort: AppearancePort = {
+        ...baseProps.appearancePort,
+        applyState: vi
+          .fn()
+          .mockImplementationOnce(() => fallbackDeferred.promise)
+          .mockImplementationOnce(async (_state, _explicit, onBeforePublish) => {
+            onBeforePublish?.();
+            return true;
+          }),
+        deleteCustomCss: vi.fn().mockResolvedValue({
+          customCss: [],
+          status: 'deleted' as const
+        })
+      };
+
+      let capturedPort: AppearancePort | null = null;
+      let latestState = appearance.state;
+
+      function BridgeHarness() {
+        const appearanceSessionRef = useRef(null);
+        const appearanceTransitionPendingRef = useRef<number | null>(null);
+        const codeThemePreparationGenerationRef = useRef(0);
+        const codeThemePreparationRef = useRef<CodeThemePreparation | null>(null);
+        const fontControlsSessionRef = useRef(null);
+        const ordinarySettingsSessionRef = useRef(null);
+        const previewAppearanceRef = useRef(appearance.state);
+        const previewRefreshPendingRef = useRef(false);
+        const previewRuntimeRef = useRef<PreviewSurfaceRuntime | null>({
+          surface
+        } as unknown as PreviewSurfaceRuntime);
+        const rootActiveRef = useRef(true);
+        const submissionStateRef = useRef({
+          ...appearance.state,
+          ...baseProps.fonts.state,
+          codeThemeExplicit: appearance.codeThemeExplicit
+        });
+        const toolbarSessionRef = useRef(null);
+        const visualEditorRuntimeRef = useRef(null);
+        const visualPreviewEditingRef = useRef(false);
+
+        const bridge = useEditorAppearanceBridge({
+          appearance,
+          appearancePort: rawAppearancePort,
+          appearanceSessionRef,
+          appearanceTransitionPendingRef,
+          cancelVisualUnlockPreparation: vi.fn(),
+          cancelWechatBackgroundPreparation: vi.fn(),
+          cancelWechatCopyForThemeChange: vi.fn(),
+          codeThemePreparationGenerationRef,
+          codeThemePreparationRef,
+          documentSession: null,
+          enhancementPort: harness.enhancementPort,
+          fontControlsPort: baseProps.fontControlsPort,
+          fontControlsSessionRef,
+          fonts: baseProps.fonts,
+          markVisualPreviewChanged: vi.fn(),
+          ordinarySettingsSessionRef,
+          previewAppearanceRef,
+          previewPresentation: 'split',
+          previewRefreshPendingRef,
+          previewRuntimeRef,
+          protectedOperationError: () => null,
+          publishEditorStatus,
+          reportFailure: vi.fn(),
+          rootActiveRef,
+          scheduleCurrentWechatPreviewPreparation: vi.fn(),
+          schedulePreview: vi.fn(),
+          scheduleWechatPreviewPreparation: vi.fn(),
+          setEditorStatusState: vi.fn(),
+          submissionStateRef,
+          toolbarSessionRef,
+          visualEditorRuntimeRef,
+          visualPreviewEditingRef,
+          wechatCopyStatus: createWechatCopyStatusStore()
+        });
+        capturedPort = bridge.appearancePort;
+        latestState = bridge.currentAppearance.state;
+        return null;
+      }
+
+      view = render(<BridgeHarness />);
+      if (!capturedPort) throw new Error('bridge-harness-not-initialized');
+      const bridgePort: AppearancePort = capturedPort;
+
+      const deletePromise = bridgePort.deleteCustomCss('theme-a');
+      await vi.waitFor(() => {
+        expect(rawAppearancePort.applyState).toHaveBeenCalledTimes(1);
+      });
+
+      const supersedingApply = bridgePort.applyState(
+        { codeTheme: 'atom-one-dark', customCssId: '', markdownTheme: 'newsprint' },
+        false
+      );
+      await expect(supersedingApply).resolves.toBe(true);
+
+      // Even if the superseded fallback call resolves true late or is aborted as false in bridge,
+      // the bridge must report fallbackApplied: true because Newsprint already succeeded.
+      fallbackDeferred.resolve(false);
+      await expect(deletePromise).resolves.toEqual({
+        customCss: [],
+        fallbackApplied: true,
+        status: 'deleted'
+      });
+      expect(latestState).toEqual({
+        codeTheme: 'atom-one-dark',
+        customCssId: '',
+        markdownTheme: 'newsprint'
+      });
+      expect(publishEditorStatus).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
       );
     } finally {
       view?.unmount();

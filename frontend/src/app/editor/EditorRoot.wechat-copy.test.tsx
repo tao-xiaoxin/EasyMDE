@@ -1337,4 +1337,37 @@ describe('EditorRoot WeChat copy & preview presentation', () => {
     expect(view.getByRole('status').textContent).toContain('Copied');
     expect(props.wechatClipboard.copy).toHaveBeenCalledTimes(2);
   });
+
+  it('shows a friendly warning toast instead of an error when copying empty content in ordinary and immersive modes', async () => {
+    const props = fixture();
+    props.submissionField.value = '';
+    vi.mocked(props.wechatClipboard.copy).mockResolvedValue({
+      code: 'wechat-preview-empty',
+      status: 'failed'
+    });
+    const view = render(
+      <EditorRoot
+        {...props}
+        preview={{ ...props.preview, html: '' as typeof props.preview.html }}
+      />
+    );
+
+    // Ordinary toolbar click
+    fireEvent.click(await view.findByRole('button', { name: 'Copy to WeChat' }));
+    const ordinaryAlert = await view.findByRole('alert');
+    expect(ordinaryAlert.textContent).toContain('There is no content to copy yet.');
+    expect(ordinaryAlert.classList.contains('is-warning')).toBe(true);
+    expect(ordinaryAlert.classList.contains('is-error')).toBe(false);
+    expect(props.onFailure).toHaveBeenCalledWith('wechat-preview-empty', 'info');
+
+    // Immersive mode click
+    fireEvent.click(view.getByRole('button', { name: '进入沉浸写作' }));
+    fireEvent.click(view.getByRole('button', { name: '复制到公众号' }));
+    const immersiveAlert = await view.findByRole('alert');
+    expect(immersiveAlert.textContent).toContain('There is no content to copy yet.');
+    expect(immersiveAlert.classList.contains('is-warning')).toBe(true);
+    expect(immersiveAlert.classList.contains('is-error')).toBe(false);
+    expect(view.queryByRole('button', { name: '已复制' })).toBeNull();
+    expect(view.getByRole('button', { name: '复制到公众号' })).not.toBeNull();
+  });
 });

@@ -19,6 +19,7 @@ import {
 import type { BrowserWechatClipboardRuntime } from "./wechat-clipboard-runtime";
 import {
 	hasValidPngCopyOptions,
+	previewEmpty,
 	previewReady,
 } from "./wechat-copy-preconditions";
 import {
@@ -134,10 +135,13 @@ export function createBrowserWechatClipboard(
 			Boolean(options.resolvePreview) &&
 			preview.classList.contains("easymde-preview-surface-hidden");
 		if (!hiddenFormalPreview && !previewReady(preview)) {
+			const code = previewEmpty(preview)
+				? "wechat-preview-empty"
+				: "wechat-preview-unavailable";
 			prestartedWrite?.disposeColdSourceFreshness?.();
-			prestartedWrite?.reject(new Error("wechat-preview-unavailable"));
+			prestartedWrite?.reject(new Error(code));
 			return {
-				code: "wechat-preview-unavailable",
+				code,
 				...(pngConversionEnabled ? { sideEffects: "none" as const } : {}),
 				status: "failed",
 			};

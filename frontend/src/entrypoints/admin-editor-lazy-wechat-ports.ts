@@ -15,6 +15,7 @@ import type { BrowserWechatVisualRasterizerRuntime } from "../integrations/brows
 import {
 	clipboardTaskCheckboxState,
 	hasValidPngCopyOptions,
+	previewEmpty,
 	previewReady,
 	REFRESH_ONLY_PREVIEW_ATTRIBUTES,
 } from "../integrations/browser/wechat/wechat-copy-preconditions";
@@ -463,7 +464,9 @@ export function createLazyBrowserWechatClipboard(
 				preview.classList.contains("easymde-preview-surface-hidden");
 			if (!hiddenFormalPreview && !previewReady(preview)) {
 				return Promise.resolve({
-					code: "wechat-preview-unavailable",
+					code: previewEmpty(preview)
+						? "wechat-preview-empty"
+						: "wechat-preview-unavailable",
 					...(png ? { sideEffects: "none" as const } : {}),
 					status: "failed",
 				});

@@ -340,23 +340,26 @@ final class EditorSaveHandler {
 	}
 
 	private function native_autosave_request() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- The native action nonce is verified below after the request shape is validated.
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- The native action nonce is verified below after the request shape is validated.
 		if ( ! isset( $_POST['data']['wp_autosave'] ) || ! is_array( $_POST['data']['wp_autosave'] ) ) {
 			return false;
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- The native action nonce is verified below.
-		$autosave = $_POST['data']['wp_autosave'];
 		if (
-			! isset( $autosave['post_id'], $autosave['_wpnonce'], $autosave['_easymde_enabled'], $autosave['_easymde_markdown'] )
-			|| '1' !== sanitize_text_field( wp_unslash( $autosave['_easymde_enabled'] ) )
+			! isset(
+				$_POST['data']['wp_autosave']['post_id'],
+				$_POST['data']['wp_autosave']['_wpnonce'],
+				$_POST['data']['wp_autosave']['_easymde_enabled'],
+				$_POST['data']['wp_autosave']['_easymde_markdown']
+			)
+			|| '1' !== sanitize_text_field( wp_unslash( $_POST['data']['wp_autosave']['_easymde_enabled'] ) )
 		) {
 			return false;
 		}
 
-		$post_id = absint( $autosave['post_id'] );
+		$post_id = absint( wp_unslash( $_POST['data']['wp_autosave']['post_id'] ) );
 		$post    = $post_id ? get_post( $post_id ) : null;
-		$nonce   = sanitize_text_field( wp_unslash( $autosave['_wpnonce'] ) );
+		$nonce   = sanitize_text_field( wp_unslash( $_POST['data']['wp_autosave']['_wpnonce'] ) );
 		if (
 			! $post
 			|| ! $this->post_document->is_supported_post_type( $post->post_type )
@@ -365,6 +368,38 @@ final class EditorSaveHandler {
 		) {
 			return false;
 		}
+
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Raw Markdown source stays slashed here and is unslashed and rendered via CommonMark downstream.
+		$raw_markdown = is_scalar( $_POST['data']['wp_autosave']['_easymde_markdown'] )
+			? (string) $_POST['data']['wp_autosave']['_easymde_markdown']
+			: '';
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+		$autosave = array(
+			'post_id'           => $post_id,
+			'_easymde_enabled'  => '1',
+			'_easymde_markdown' => $raw_markdown,
+		);
+
+		foreach (
+			array(
+				'_easymde_markdown_theme',
+				'_easymde_code_theme',
+				'_easymde_code_theme_explicit',
+				'_easymde_custom_css_id',
+				'_easymde_custom_font',
+				'_easymde_windows_font',
+				'_easymde_apple_font',
+				'_easymde_serif_font',
+			) as $key
+		) {
+			if ( isset( $_POST['data']['wp_autosave'][ $key ] ) && ! is_array( $_POST['data']['wp_autosave'][ $key ] ) ) {
+				$autosave[ $key ] = wp_slash(
+					sanitize_text_field( wp_unslash( $_POST['data']['wp_autosave'][ $key ] ) )
+				);
+			}
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		return $autosave;
 	}

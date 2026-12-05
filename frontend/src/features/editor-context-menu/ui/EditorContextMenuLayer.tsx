@@ -64,6 +64,16 @@ type MenuLayerProps = Readonly<{
   onDismiss: (dismiss: EditorContextMenuDismiss) => void;
   onFocusPath: (path: string) => void;
   onHoverPath: (path: string | null) => void;
+  onPointerEnterItem: (
+    path: string,
+    item: EditorContextMenuItem,
+    point: Readonly<{ x: number; y: number }>
+  ) => void;
+  onPointerMoveItem: (
+    path: string,
+    item: EditorContextMenuItem,
+    point: Readonly<{ x: number; y: number }>
+  ) => void;
   onCloseSubmenusToLayer: (path: string, updateFocusPath?: boolean) => void;
   onOpenSubmenu: (
     path: string,
@@ -169,6 +179,8 @@ function MenuLayerComponent({
   onDismiss,
   onFocusPath,
   onHoverPath,
+  onPointerEnterItem,
+  onPointerMoveItem,
   onCloseSubmenusToLayer,
   onOpenSubmenu,
   onSubmenuScroll,
@@ -280,13 +292,17 @@ function MenuLayerComponent({
                 // Restoring a DOM selection can focus the contenteditable surface.
                 onInteraction();
               }}
-              onMouseEnter={() => {
-                onHoverPath(currentPath);
-                if ('submenu' === item.kind && !item.disabled) {
-                  onOpenSubmenu(currentPath, item.children, 'pointer');
-                } else {
-                  onCloseSubmenusToLayer(currentPath, false);
-                }
+              onMouseEnter={(event) => {
+                onPointerEnterItem(currentPath, item, {
+                  x: event.clientX,
+                  y: event.clientY
+                });
+              }}
+              onMouseMove={(event) => {
+                onPointerMoveItem(currentPath, item, {
+                  x: event.clientX,
+                  y: event.clientY
+                });
               }}
               ref={getButtonRefCallback(currentPath)}
               role="menuitem"
@@ -344,6 +360,8 @@ function MenuLayerComponent({
                       onDismiss={onDismiss}
                       onFocusPath={onFocusPath}
                       onHoverPath={onHoverPath}
+                      onPointerEnterItem={onPointerEnterItem}
+                      onPointerMoveItem={onPointerMoveItem}
                       onCloseSubmenusToLayer={onCloseSubmenusToLayer}
                       onOpenSubmenu={onOpenSubmenu}
                       onSubmenuScroll={onSubmenuScroll}

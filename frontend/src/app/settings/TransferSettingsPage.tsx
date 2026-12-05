@@ -418,6 +418,8 @@ export function TransferSettingsPage({
 	bootstrap,
 	settings,
 	defaultSettings,
+	feedback = null,
+	onFeedbackChange,
 	onSettingsChange,
 	onResetSettings,
 }: {
@@ -425,6 +427,8 @@ export function TransferSettingsPage({
 	bootstrap: SettingsCenterBootstrap;
 	settings: SettingsCenterSettings;
 	defaultSettings: SettingsCenterSettings;
+	feedback?: string | null;
+	onFeedbackChange?: (message: string | null) => void;
 	onSettingsChange: (settings: SettingsCenterSettings) => void;
 	onResetSettings: (settings: SettingsCenterSettings) => void;
 }) {
@@ -433,9 +437,12 @@ export function TransferSettingsPage({
 	const [importFile, setImportFile] = useState<File | null>(null);
 	const [importing, setImporting] = useState(false);
 	const [dialog, setDialog] = useState<DialogKind | null>(null);
-	const [feedback, setFeedback] = useState<string | null>(null);
 	const importFileRef = useRef<HTMLInputElement>(null);
 	const dialogTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+	const showFeedback = (nextFeedback: string | null) => {
+		onFeedbackChange?.(nextFeedback);
+	};
 
 	useEffect(() => {
 		if (!dialog) return;
@@ -454,7 +461,7 @@ export function TransferSettingsPage({
 
 	const selectImportFile = (file: File | null) => {
 		setImportFile(file);
-		setFeedback(
+		showFeedback(
 			file
 				? formatSinglePlaceholder(strings.transferFileSelectedNotice, file.name)
 				: null,
@@ -468,10 +475,10 @@ export function TransferSettingsPage({
 	};
 	const resetSettings = () => {
 		onResetSettings({ ...defaultSettings, revision: settings.revision });
-		setFeedback(strings.transferResetApplied);
+		showFeedback(strings.transferResetApplied);
 	};
 	const clearLocalCache = () => {
-		setFeedback(
+		showFeedback(
 			clearEasyMdeLocalCache()
 				? strings.transferLocalCacheCleared
 				: strings.transferLocalCacheClearFailed,
@@ -506,9 +513,9 @@ export function TransferSettingsPage({
 			anchor.click();
 			anchor.remove();
 			URL.revokeObjectURL(url);
-			setFeedback(strings.transferExportSuccess);
+			showFeedback(strings.transferExportSuccess);
 		} catch (error) {
-			setFeedback(
+			showFeedback(
 				error instanceof Error &&
 					error.message === "settings-center-transfer-export-name-invalid"
 					? strings.transferExportNameInvalid
@@ -524,9 +531,9 @@ export function TransferSettingsPage({
 			onSettingsChange({ ...imported, revision: settings.revision });
 			setImportFile(null);
 			if (importFileRef.current) importFileRef.current.value = "";
-			setFeedback(strings.transferImportApplied);
+			showFeedback(strings.transferImportApplied);
 		} catch {
-			setFeedback(strings.transferImportInvalid);
+			showFeedback(strings.transferImportInvalid);
 		} finally {
 			setImporting(false);
 		}
@@ -555,9 +562,9 @@ export function TransferSettingsPage({
 			if (!navigator.clipboard?.writeText)
 				throw new Error("settings-center-transfer-clipboard-unavailable");
 			await navigator.clipboard.writeText(strings.transferStorageLocationValue);
-			setFeedback(strings.transferStorageLocationCopied);
+			showFeedback(strings.transferStorageLocationCopied);
 		} catch {
-			setFeedback(strings.transferStorageLocationCopyFailed);
+			showFeedback(strings.transferStorageLocationCopyFailed);
 		}
 	};
 
@@ -584,7 +591,7 @@ export function TransferSettingsPage({
 						<EditorMessageAlert
 							closeLabel={strings.closeTransferFeedback}
 							message={feedback}
-							onDismiss={() => setFeedback(null)}
+							onDismiss={() => showFeedback(null)}
 							type="info"
 						/>
 					</div>,

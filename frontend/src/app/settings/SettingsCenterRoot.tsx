@@ -76,6 +76,7 @@ export function SettingsCenterRoot({
 
 	const strings = bootstrap.strings;
 	const {
+		clearSaveFeedback,
 		duplicateSaveTrigger,
 		imageDraft,
 		imageHostingSecretRevealPort,
@@ -89,13 +90,14 @@ export function SettingsCenterRoot({
 		saveSettings,
 		saveStatus,
 		setDuplicateSaveTrigger,
-		setSaveFeedback,
 		setSaveFeedbackFocused,
 		setShortcutConflictDialog,
+		setTransferFeedback,
 		settings,
 		settingsDirty,
 		shortcutConflictDialog,
 		shortcutConflicts,
+		transferFeedback,
 		updateApplyEditorThemeToFrontend,
 		updateGeneralSettings,
 		updateImageSettings,
@@ -414,6 +416,8 @@ export function SettingsCenterRoot({
 										bootstrap={bootstrap}
 										settings={settings}
 										defaultSettings={bootstrap.defaultSettings}
+										feedback={transferFeedback}
+										onFeedbackChange={setTransferFeedback}
 										onSettingsChange={replaceSettingsDraft}
 										onResetSettings={resetSettingsDraft}
 									/>
@@ -481,7 +485,7 @@ export function SettingsCenterRoot({
 							<EditorMessageAlert
 								closeLabel={strings.closeSettingsFeedback}
 								message={saveFeedback.message}
-								onDismiss={() => setSaveFeedback(null)}
+								onDismiss={clearSaveFeedback}
 								onFocusChange={setSaveFeedbackFocused}
 								type={saveFeedback.kind}
 							/>

@@ -475,10 +475,10 @@ describe('EditorToolbar', () => {
       />
     );
 
-    expect(container.querySelectorAll('.easymde-toolbar-divider')).toHaveLength(5);
+    expect(container.querySelectorAll('.easymde-toolbar-divider')).toHaveLength(4);
     expect(
       container.querySelector('.easymde-toolbar-divider + .easymde-toolbar-divider')
-    ).not.toBeNull();
+    ).toBeNull();
     expect(container.querySelector('[data-easymde-command="codefence"] svg')).not.toEqual(
       container.querySelector('[data-easymde-command="inlinecode"] svg')
     );

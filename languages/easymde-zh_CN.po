@@ -1243,9 +1243,11 @@ msgstr "复制主题"
 msgid "Delete theme"
 msgstr "删除主题"
 
-#: src/Admin/AdminEditorStrings.php:444
-msgid "Delete this theme?"
-msgstr "确认删除？"
+#. translators: %s: Custom CSS theme name.
+#: src/Admin/AdminEditorStrings.php:446
+#, php-format
+msgid "Delete \"%s\"?"
+msgstr "删除“%s”？"
 
 #: src/Admin/AdminEditorStrings.php:445 src/Admin/AdminEditorStrings.php:518
 msgid "Delete"

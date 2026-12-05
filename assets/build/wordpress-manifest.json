@@ -3,8 +3,8 @@
   "entries": {
     "frontend/src/entrypoints/admin-editor.tsx": {
       "handle": "easymde-admin-editor-toolbar",
-      "file": "assets/admin-editor-DVES_vDl.js",
-      "asset": "assets/admin-editor-DVES_vDl.asset.php",
+      "file": "assets/admin-editor-Ccu5LC5h.js",
+      "asset": "assets/admin-editor-Ccu5LC5h.asset.php",
       "moduleFormat": "esm",
       "dependencies": [
         "wp-api-fetch",
@@ -16,18 +16,18 @@
         "assets/wechat-png-encoder-D32FIHI0.js"
       ],
       "chunks": [
-        "assets/admin-editor-chunk-BBFvCZwd.js",
-        "assets/admin-editor-chunk-BMC9X1NB.js",
-        "assets/admin-editor-chunk-BPmTAnM5.js",
-        "assets/admin-editor-chunk-BSysLA-C.js",
-        "assets/admin-editor-chunk-CAPnm_yK.js",
-        "assets/admin-editor-chunk-CVwcYV46.js",
-        "assets/admin-editor-chunk-Cm-RE832.js",
-        "assets/admin-editor-chunk-CryZ979R.js",
-        "assets/admin-editor-chunk-CvZtqYmo.js",
-        "assets/admin-editor-chunk-D2m0wVOS.js",
-        "assets/admin-editor-chunk-D9E-AoFJ.js",
-        "assets/admin-editor-chunk-DKiJg5mh.js"
+        "assets/admin-editor-chunk-B8UD0AN4.js",
+        "assets/admin-editor-chunk-BUdnvejc.js",
+        "assets/admin-editor-chunk-BvKU3XxO.js",
+        "assets/admin-editor-chunk-CyRZRwFA.js",
+        "assets/admin-editor-chunk-D1_CruxT.js",
+        "assets/admin-editor-chunk-DOreVNjM.js",
+        "assets/admin-editor-chunk-DP_jD3iE.js",
+        "assets/admin-editor-chunk-DWbKzYp5.js",
+        "assets/admin-editor-chunk-DqCtYfjk.js",
+        "assets/admin-editor-chunk-Q9tWqOVD.js",
+        "assets/admin-editor-chunk-QOlE8_8z.js",
+        "assets/admin-editor-chunk-UPfhL9D-.js"
       ]
     }
   }

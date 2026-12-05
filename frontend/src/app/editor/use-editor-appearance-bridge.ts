@@ -360,10 +360,12 @@ export function useEditorAppearanceBridge({
           if (!isCurrentGeneration()) {
             preparation.prepared.cancel();
             preparation.prepared = null;
+            clearPendingApplyTarget();
             if (codeThemePreparationRef.current?.generation === generation) {
               codeThemePreparationRef.current = null;
             }
             clearAppearanceTransition();
+            await fallbackIfActiveDeleted();
             return false;
           }
         }
@@ -412,6 +414,10 @@ export function useEditorAppearanceBridge({
             rollbackPrepared?.cancel();
           }
         };
+        const preRawApplySignature = activeCustomCssSignature(
+          appearanceSnapshotRef.current.customCss,
+          state
+        );
         let applied: boolean;
         try {
           applied = preparation.prepared
@@ -476,6 +482,43 @@ export function useEditorAppearanceBridge({
           await fallbackIfActiveDeleted();
           return false;
         }
+        let latestCustomCssSignature = activeCustomCssSignature(
+          appearanceSnapshotRef.current.customCss,
+          state
+        );
+        if (latestCustomCssSignature !== preRawApplySignature) {
+          let revalidatedApplied = false;
+          try {
+            revalidatedApplied = await rawAppearancePort.applyState(
+              state,
+              nextCodeThemeExplicit
+            );
+          } catch {
+            revalidatedApplied = false;
+          }
+          if (!revalidatedApplied || !isCurrentGeneration()) {
+            preparation.prepared?.cancel();
+            preparation.prepared = null;
+            if (!revalidatedApplied) {
+              await rollbackCommittedCodeTheme();
+            }
+            const stillCurrent = isCurrentGeneration();
+            clearPendingApplyTarget();
+            if (codeThemePreparationRef.current?.generation === generation) {
+              codeThemePreparationRef.current = null;
+            }
+            clearAppearanceTransition();
+            if (!revalidatedApplied && stillCurrent) {
+              reportFailure('react-editor-appearance-failed');
+            }
+            await fallbackIfActiveDeleted();
+            return false;
+          }
+          latestCustomCssSignature = activeCustomCssSignature(
+            appearanceSnapshotRef.current.customCss,
+            state
+          );
+        }
         if (!codeThemeCommitted && preparation.prepared) {
           const prepared = preparation.prepared;
           preparation.prepared = null;
@@ -522,8 +565,12 @@ export function useEditorAppearanceBridge({
             return false;
           }
         }
+        const customCssChangedSinceCommit =
+          committedCustomCssSignatureRef.current !== latestCustomCssSignature;
         clearPendingApplyTarget();
-        if (appearanceChanged) cancelWechatCopyForThemeChange();
+        if (appearanceChanged || customCssChangedSinceCommit) {
+          cancelWechatCopyForThemeChange();
+        }
         clearAppearanceTransition();
         codeThemePreparationRef.current = null;
         if (shouldPrepareCodeTheme) {
@@ -551,7 +598,7 @@ export function useEditorAppearanceBridge({
         };
         documentSession?.replaceSubmissionState(submissionStateRef.current);
         previewAppearanceRef.current = state;
-        committedCustomCssSignatureRef.current = nextCustomCssSignature;
+        committedCustomCssSignatureRef.current = latestCustomCssSignature;
         const defaults = appearance.articleThemes.find(
           ({ id }) => id === state.markdownTheme
         )?.fontDefaults;
@@ -560,7 +607,7 @@ export function useEditorAppearanceBridge({
         }
         const customCssChanged =
           previousState.customCssId !== state.customCssId
-          || customCssContentChanged
+          || customCssChangedSinceCommit
           || ('custom' === state.markdownTheme
             && 'custom' !== previousState.markdownTheme);
         if (visualPreviewEditingRef.current) {

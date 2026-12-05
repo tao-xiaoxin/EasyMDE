@@ -96,8 +96,12 @@ export function PreviewContent({
       }
     };
     node.addEventListener('click', blockInteractiveDefaults);
+    node.addEventListener('mousedown', blockInteractiveDefaults);
+    node.addEventListener('auxclick', blockInteractiveDefaults);
     return () => {
       node.removeEventListener('click', blockInteractiveDefaults);
+      node.removeEventListener('mousedown', blockInteractiveDefaults);
+      node.removeEventListener('auxclick', blockInteractiveDefaults);
     };
   }, []);
 

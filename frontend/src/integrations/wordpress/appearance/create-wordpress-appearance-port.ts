@@ -652,10 +652,11 @@ export function createWordPressAppearancePort({
           return;
         }
         try {
+          const latestResolved = resolveState(state);
           commitPreparedState(
             state,
             codeThemeExplicit,
-            resolved,
+            latestResolved,
             articleLink,
             candidate,
             onBeforePublish
@@ -722,7 +723,11 @@ export function createWordPressAppearancePort({
           });
         } catch (error) {
           if ('easymde_custom_css_not_found' === restErrorCode(error)) {
-            return { code: 'not-found', status: 'failed' };
+            const missingCustomCss = snapshot.customCss.filter(
+              (item) => item.id !== cleanId
+            );
+            snapshot = { ...snapshot, customCss: missingCustomCss };
+            return { customCss: missingCustomCss, status: 'deleted' };
           }
           return { code: 'custom-css-delete-failed', status: 'failed' };
         }

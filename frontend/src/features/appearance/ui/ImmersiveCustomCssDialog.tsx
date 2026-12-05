@@ -69,11 +69,14 @@ type ImmersiveCustomCssDialogProps = Readonly<{
   initialCodeThemeName: string;
   messageAlertTimer: MessageAlertTimer;
   mode?: CustomCssDialogMode;
-  onApply: (input: Readonly<{
-    articleThemeName: string;
-    codeThemeName: string;
-    css: string;
-  }>) => Promise<
+  onApply: (
+    input: Readonly<{
+      articleThemeName: string;
+      codeThemeName: string;
+      css: string;
+    }>,
+    options?: Readonly<{ saveAsNew?: boolean }>
+  ) => Promise<
     Readonly<{ status: 'saved' }> |
     Readonly<{
       status: 'failed';
@@ -135,10 +138,11 @@ export function ImmersiveCustomCssDialog({
   const dialogRef = useRef<HTMLElement>(null);
   const previewStyleRef = useRef<HTMLStyleElement>(null);
   const applyButtonRef = useRef<HTMLButtonElement>(null);
+  const saveAsNewButtonRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   const activeRef = useRef(true);
   const savingRef = useRef(false);
-  const restoreApplyFocusRef = useRef(false);
+  const restoreApplyFocusRef = useRef<'apply' | 'save-as-new' | null>(null);
   const saveErrorTimerRef = useRef<{
     deadline: number | null;
     error: CustomCssSaveError | null;
@@ -185,6 +189,7 @@ export function ImmersiveCustomCssDialog({
   const cssEditorExpandedRef = useRef(cssEditorExpanded);
   cssEditorExpandedRef.current = cssEditorExpanded;
   const [isSaving, setIsSaving] = useState(false);
+  const [notFoundOnSave, setNotFoundOnSave] = useState(false);
   const [saveError, setSaveError] = useState<CustomCssSaveError | null>(null);
   const [saveErrorFocused, setSaveErrorFocused] = useState(false);
   const [scopedPreviewCss, setScopedPreviewCss] = useState('');
@@ -214,8 +219,13 @@ export function ImmersiveCustomCssDialog({
 
   useEffect(() => {
     if (!isSaving && restoreApplyFocusRef.current) {
-      restoreApplyFocusRef.current = false;
-      applyButtonRef.current?.focus();
+      const target = restoreApplyFocusRef.current;
+      restoreApplyFocusRef.current = null;
+      if ('save-as-new' === target) {
+        (saveAsNewButtonRef.current ?? applyButtonRef.current)?.focus();
+      } else {
+        applyButtonRef.current?.focus();
+      }
     }
   }, [isSaving]);
 
@@ -472,6 +482,7 @@ export function ImmersiveCustomCssDialog({
     setCssTarget('article');
     setActiveCategory('foundation');
     setCssEditorExpanded(false);
+    setNotFoundOnSave(false);
     setSaveErrorFocused(false);
     setSaveError(null);
   };
@@ -509,24 +520,36 @@ export function ImmersiveCustomCssDialog({
     }));
   };
 
-  const applyCustomTheme = async () => {
+  const applyCustomTheme = async (saveAsNew = false) => {
     if (savingRef.current || hasFormError) return;
+    const activeElement = dialogRef.current?.ownerDocument.activeElement;
     restoreApplyFocusRef.current =
-      dialogRef.current?.ownerDocument.activeElement === applyButtonRef.current;
+      activeElement === saveAsNewButtonRef.current
+        ? 'save-as-new'
+        : activeElement === applyButtonRef.current
+          ? 'apply'
+          : null;
     savingRef.current = true;
     setIsSaving(true);
     setSaveErrorFocused(false);
     setSaveError(null);
     try {
-      const result = await onApply({
-        articleThemeName: articleName.trim(),
-        codeThemeName: codeName.trim(),
-        css: previewCss
-      });
+      const result = await onApply(
+        {
+          articleThemeName: articleName.trim(),
+          codeThemeName: codeName.trim(),
+          css: previewCss
+        },
+        saveAsNew ? { saveAsNew: true } : undefined
+      );
       if (!activeRef.current) return;
       if ('saved' === result.status) {
+        setNotFoundOnSave(false);
         onClose();
       } else {
+        if ('not-found' === result.code) {
+          setNotFoundOnSave(true);
+        }
         setSaveError(result);
       }
     } finally {
@@ -822,12 +845,25 @@ export function ImmersiveCustomCssDialog({
             <button type="button" disabled={isSaving} onClick={resetAll}>
               {'edit' === mode ? strings.resetChanges : strings.resetAll}
             </button>
+            {'edit' === mode && notFoundOnSave ? (
+              <button
+                ref={saveAsNewButtonRef}
+                type="button"
+                className="is-primary"
+                disabled={hasFormError || isSaving}
+                onClick={() => void applyCustomTheme(true)}
+              >
+                {strings.saveAsNew}
+              </button>
+            ) : null}
             <button
               ref={applyButtonRef}
               type="button"
-              className="is-primary"
+              className={
+                'edit' === mode && notFoundOnSave ? undefined : 'is-primary'
+              }
               disabled={hasFormError || isSaving}
-              onClick={applyCustomTheme}
+              onClick={() => void applyCustomTheme(false)}
             >
               {'edit' === mode ? strings.saveChanges : strings.applyCustomTheme}
             </button>

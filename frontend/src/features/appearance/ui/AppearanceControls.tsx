@@ -534,9 +534,12 @@ export function AppearanceControls({
           customCss: result.customCss,
           state: snapshotRef.current.state
         };
-        const deletingActiveTheme =
+        const activeUnavailable =
           'custom' === snapshotRef.current.state.markdownTheme
-          && id === snapshotRef.current.state.customCssId;
+          && '' !== snapshotRef.current.state.customCssId
+          && !result.customCss.some(
+            (item) => item.id === snapshotRef.current.state.customCssId
+          );
         const hasOtherPendingIntent =
           applyPendingRef.current
           && (desiredStateRef.current.markdownTheme !== snapshotRef.current.state.markdownTheme
@@ -547,14 +550,25 @@ export function AppearanceControls({
             || result.customCss.some(
               (item) => item.id === desiredStateRef.current.customCssId
             ));
+        const pendingExplicit = desiredCodeThemeExplicitRef.current;
+        const pendingCodeTheme = desiredStateRef.current.codeTheme;
+        const hasPendingExplicitChoice =
+          applyPendingRef.current && pendingExplicit;
         replaceSnapshot(nextLibrarySnapshot);
         let fallbackApplied = true;
-        if (deletingActiveTheme && !hasOtherPendingIntent) {
-          const nextExplicit = desiredCodeThemeExplicitRef.current;
+        if (undefined !== result.fallbackApplied) {
+          fallbackApplied = result.fallbackApplied;
+        } else if (activeUnavailable && !hasOtherPendingIntent) {
+          const nextExplicit = hasPendingExplicitChoice
+            ? pendingExplicit
+            : codeThemeExplicitRef.current;
+          const fallbackCodeSource = hasPendingExplicitChoice
+            ? pendingCodeTheme
+            : snapshotRef.current.state.codeTheme;
           const fallbackState: AppearanceState = {
             markdownTheme: 'default',
             codeTheme: nextExplicit
-              ? desiredStateRef.current.codeTheme
+              ? fallbackCodeSource
               : associatedCodeTheme(bootstrap, 'default'),
             customCssId: ''
           };
@@ -860,6 +874,7 @@ export function AppearanceControls({
             <div className="easymde-immersive-theme-panel-body">
               <ImmersiveThemeSelect
                 customGroupLabel={bootstrap.strings.myCustomThemes}
+                snapshotGroupLabel={bootstrap.strings.snapshotReadOnlyBadge}
                 label={bootstrap.strings.articleTheme}
                 open={'article' === openSelect}
                 onOpenChange={(nextOpen) =>
@@ -871,6 +886,7 @@ export function AppearanceControls({
               />
               <ImmersiveThemeSelect
                 customGroupLabel={bootstrap.strings.myCustomThemes}
+                snapshotGroupLabel={bootstrap.strings.snapshotReadOnlyBadge}
                 label={bootstrap.strings.codeTheme}
                 open={'code' === openSelect}
                 onOpenChange={(nextOpen) =>
@@ -914,13 +930,13 @@ export function AppearanceControls({
           initialCodeThemeName={customDialogDraft.initialCodeThemeName}
           messageAlertTimer={requireMessageAlertTimer(messageAlertTimer)}
           mode={customDialogDraft.mode}
-          onApply={(input) =>
+          onApply={(input, options) =>
             saveCustomCss(
               input,
-              'edit' === customDialogDraft.mode
+              'edit' === customDialogDraft.mode && !options?.saveAsNew
                 ? customDialogDraft.editingId
                 : '',
-              'edit' === customDialogDraft.mode
+              'edit' === customDialogDraft.mode && !options?.saveAsNew
             )
           }
           onClose={() => {

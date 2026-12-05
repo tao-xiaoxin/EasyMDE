@@ -54,12 +54,21 @@ export function ImmersiveCustomThemeList({
   onSaveSnapshotAsMyTheme,
   onSelectCustomTheme
 }: ImmersiveCustomThemeListProps) {
+  const listSectionRef = useRef<HTMLDivElement>(null);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  const applyRowButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const cancelDeleteButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const deleteRowButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const pendingDeleteFocusRef = useRef<{
-    id: string;
-    kind: 'cancel' | 'delete';
-  } | null>(null);
+  const pendingDeleteFocusRef = useRef<
+    | { id: string; kind: 'cancel' | 'delete' }
+    | {
+        id: string;
+        kind: 'confirm-delete';
+        nextId: string | null;
+        prevId: string | null;
+      }
+    | null
+  >(null);
 
   useEffect(() => {
     const focusIntent = pendingDeleteFocusRef.current;
@@ -70,11 +79,42 @@ export function ImmersiveCustomThemeList({
     } else if ('delete' === focusIntent.kind && null === confirmDeleteId) {
       pendingDeleteFocusRef.current = null;
       deleteRowButtonRefs.current[focusIntent.id]?.focus();
+    } else if (
+      'confirm-delete' === focusIntent.kind
+      && null === confirmDeleteId
+      && !isMutatingCustomCss
+    ) {
+      pendingDeleteFocusRef.current = null;
+      const doc = listSectionRef.current?.ownerDocument;
+      const active = doc?.activeElement;
+      const shouldRestoreFocus =
+        !active || active === doc?.body || active === doc?.documentElement;
+      if (!shouldRestoreFocus) return;
+      const target =
+        (ownedCustomThemes.some((entry) => entry.id === focusIntent.id)
+          ? deleteRowButtonRefs.current[focusIntent.id]
+          : null)
+        ?? (focusIntent.nextId
+          ? applyRowButtonRefs.current[focusIntent.nextId]
+          : null)
+        ?? (focusIntent.prevId
+          ? applyRowButtonRefs.current[focusIntent.prevId]
+          : null)
+        ?? (ownedCustomThemes[0]
+          ? applyRowButtonRefs.current[ownedCustomThemes[0].id]
+          : null)
+        ?? createButtonRef.current;
+      if (target && !target.closest('[hidden]')) {
+        target.focus();
+      }
     }
-  }, [confirmDeleteId]);
+  }, [confirmDeleteId, isMutatingCustomCss, ownedCustomThemes]);
 
   return (
-    <div className="easymde-immersive-custom-themes-section">
+    <div
+      ref={listSectionRef}
+      className="easymde-immersive-custom-themes-section"
+    >
       <div className="easymde-immersive-custom-themes-header">
         <span>{strings.customThemesSection}</span>
       </div>
@@ -142,7 +182,21 @@ export function ImmersiveCustomThemeList({
                         className="is-danger"
                         disabled={isDeleting || isMutatingCustomCss}
                         aria-busy={isDeleting}
-                        onClick={() => onDeleteTheme(item.id)}
+                        onClick={() => {
+                          const index = ownedCustomThemes.findIndex(
+                            (entry) => entry.id === item.id
+                          );
+                          pendingDeleteFocusRef.current = {
+                            id: item.id,
+                            kind: 'confirm-delete',
+                            nextId: ownedCustomThemes[index + 1]?.id ?? null,
+                            prevId:
+                              index > 0
+                                ? ownedCustomThemes[index - 1]?.id ?? null
+                                : null
+                          };
+                          onDeleteTheme(item.id);
+                        }}
                       >
                         {strings.confirmDeleteAction}
                       </button>
@@ -151,6 +205,9 @@ export function ImmersiveCustomThemeList({
                 ) : (
                   <Fragment>
                     <button
+                      ref={(element) => {
+                        applyRowButtonRefs.current[item.id] = element;
+                      }}
                       type="button"
                       className="easymde-immersive-custom-theme-apply"
                       aria-pressed={isActiveTheme}
@@ -224,6 +281,7 @@ export function ImmersiveCustomThemeList({
       ) : null}
       <div className="easymde-immersive-custom-css-action">
         <button
+          ref={createButtonRef}
           type="button"
           className="easymde-immersive-custom-css-trigger"
           disabled={isMutatingCustomCss}

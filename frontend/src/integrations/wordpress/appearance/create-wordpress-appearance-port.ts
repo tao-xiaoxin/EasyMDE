@@ -172,6 +172,24 @@ function selectedCustomCss(
   return items.find(({ id }) => id === state.customCssId) ?? null;
 }
 
+function mergeSnapshotFallbackCustomCss(
+  previousCustomCss: ReadonlyArray<CustomCssItem>,
+  nextCustomCss: ReadonlyArray<CustomCssItem>,
+  excludeId?: string
+): ReadonlyArray<CustomCssItem> {
+  const mergedCustomCss = [...nextCustomCss];
+  for (const fallbackItem of previousCustomCss) {
+    if (
+      true === fallbackItem.isSnapshotFallback
+      && fallbackItem.id !== excludeId
+      && !mergedCustomCss.some((item) => item.id === fallbackItem.id)
+    ) {
+      mergedCustomCss.push(fallbackItem);
+    }
+  }
+  return mergedCustomCss;
+}
+
 export function createWordPressAppearancePort({
   apiFetch,
   assetBaseUrl,
@@ -206,6 +224,13 @@ export function createWordPressAppearancePort({
     }
     return [theme.id, localAssetUrl(theme.cssUrl, assetBaseUrl)] as const;
   }));
+
+  let mutationQueue: Promise<unknown> = Promise.resolve();
+  const enqueueMutation = <T,>(task: () => Promise<T>): Promise<T> => {
+    const run = mutationQueue.then(task, task);
+    mutationQueue = run.catch(() => undefined);
+    return run;
+  };
 
   let snapshot: AppearanceSnapshot = {
     customCss: bootstrap.customCss,
@@ -676,54 +701,52 @@ export function createWordPressAppearancePort({
       pendingArticleTheme = null;
     },
     closeOtherPopovers: () => undefined,
-    async deleteCustomCss(id: string): Promise<CustomCssDeleteResult> {
-      const cleanId = id.trim();
-      if (!cleanId) {
-        return { code: 'not-found', status: 'failed' };
-      }
-      const targetUrl = appendCustomCssEndpointSegment(
-        endpoint,
-        encodeURIComponent(cleanId),
-        siteUrl,
-        'appearance-custom-css-delete-url-invalid'
-      );
-      let response: unknown;
-      try {
-        response = await apiFetch({
-          headers: { 'X-WP-Nonce': nonce },
-          method: 'DELETE',
-          url: targetUrl
-        });
-      } catch (error) {
-        if ('easymde_custom_css_not_found' === restErrorCode(error)) {
+    deleteCustomCss(id: string): Promise<CustomCssDeleteResult> {
+      return enqueueMutation(async () => {
+        const cleanId = id.trim();
+        if (!cleanId) {
           return { code: 'not-found', status: 'failed' };
         }
-        return { code: 'custom-css-delete-failed', status: 'failed' };
-      }
+        const targetUrl = appendCustomCssEndpointSegment(
+          endpoint,
+          encodeURIComponent(cleanId),
+          siteUrl,
+          'appearance-custom-css-delete-url-invalid'
+        );
+        let response: unknown;
+        try {
+          response = await apiFetch({
+            headers: { 'X-WP-Nonce': nonce },
+            method: 'DELETE',
+            url: targetUrl
+          });
+        } catch (error) {
+          if ('easymde_custom_css_not_found' === restErrorCode(error)) {
+            return { code: 'not-found', status: 'failed' };
+          }
+          return { code: 'custom-css-delete-failed', status: 'failed' };
+        }
 
-      if (!response || 'object' !== typeof response || Array.isArray(response)) {
-        throw new Error('custom-css-delete-response-invalid');
-      }
-      const result = response as Record<string, unknown>;
-      const parsed = parseAppearanceSnapshot({
-        customCss: result.customCss,
-        state: {
-          codeTheme: snapshot.state.codeTheme,
-          customCssId: '',
-          markdownTheme: 'default'
+        if (!response || 'object' !== typeof response || Array.isArray(response)) {
+          throw new Error('custom-css-delete-response-invalid');
         }
-      }, bootstrap);
-      const preservedFallback = snapshot.customCss.filter(
-        (item) => true === item.isSnapshotFallback && item.id !== cleanId
-      );
-      const mergedCustomCss = [...parsed.customCss];
-      for (const fallbackItem of preservedFallback) {
-        if (!mergedCustomCss.some((item) => item.id === fallbackItem.id)) {
-          mergedCustomCss.push(fallbackItem);
-        }
-      }
-      snapshot = { ...snapshot, customCss: mergedCustomCss };
-      return { customCss: mergedCustomCss, status: 'deleted' };
+        const result = response as Record<string, unknown>;
+        const parsed = parseAppearanceSnapshot({
+          customCss: result.customCss,
+          state: {
+            codeTheme: snapshot.state.codeTheme,
+            customCssId: '',
+            markdownTheme: 'default'
+          }
+        }, bootstrap);
+        const mergedCustomCss = mergeSnapshotFallbackCustomCss(
+          snapshot.customCss,
+          parsed.customCss,
+          cleanId
+        );
+        snapshot = { ...snapshot, customCss: mergedCustomCss };
+        return { customCss: mergedCustomCss, status: 'deleted' };
+      });
     },
     dispose: () => {
       if (disposed) return;
@@ -761,50 +784,57 @@ export function createWordPressAppearancePort({
       }
       return { scopedCss, status: 'ready' };
     },
-    async saveCustomCss(input: CustomCssSaveInput): Promise<CustomCssSaveResult> {
-      let response: unknown;
-      try {
-        response = await apiFetch({
-          data: input,
-          headers: { 'X-WP-Nonce': nonce },
-          method: 'POST',
-          url: endpoint
-        });
-      } catch (error) {
-        const code = restErrorCode(error);
-        if ('easymde_duplicate_custom_css_name' === code) {
-          return {
-            code: 'duplicate-name',
-            status: 'failed'
-          };
+    saveCustomCss(input: CustomCssSaveInput): Promise<CustomCssSaveResult> {
+      return enqueueMutation(async () => {
+        let response: unknown;
+        try {
+          response = await apiFetch({
+            data: input,
+            headers: { 'X-WP-Nonce': nonce },
+            method: 'POST',
+            url: endpoint
+          });
+        } catch (error) {
+          const code = restErrorCode(error);
+          if ('easymde_duplicate_custom_css_name' === code) {
+            return {
+              code: 'duplicate-name',
+              status: 'failed'
+            };
+          }
+          if ('easymde_custom_css_not_found' === code) {
+            return {
+              code: 'not-found',
+              status: 'failed'
+            };
+          }
+          return { code: 'custom-css-save-failed', status: 'failed' };
         }
-        if ('easymde_custom_css_not_found' === code) {
-          return {
-            code: 'not-found',
-            status: 'failed'
-          };
-        }
-        return { code: 'custom-css-save-failed', status: 'failed' };
-      }
 
-      if (!response || 'object' !== typeof response || Array.isArray(response)) {
-        throw new Error('custom-css-response-invalid');
-      }
-      const result = response as Record<string, unknown>;
-      if (!result.item || 'object' !== typeof result.item || Array.isArray(result.item)) {
-        throw new Error('custom-css-response-invalid');
-      }
-      const item = result.item as Record<string, unknown>;
-      const saved = parseAppearanceSnapshot({
-        customCss: result.customCss,
-        state: {
-          codeTheme: snapshot.state.codeTheme,
-          customCssId: item.id,
-          markdownTheme: 'custom'
+        if (!response || 'object' !== typeof response || Array.isArray(response)) {
+          throw new Error('custom-css-response-invalid');
         }
-      }, bootstrap);
-      snapshot = { ...snapshot, customCss: saved.customCss };
-      return { snapshot: saved, status: 'saved' };
+        const result = response as Record<string, unknown>;
+        if (!result.item || 'object' !== typeof result.item || Array.isArray(result.item)) {
+          throw new Error('custom-css-response-invalid');
+        }
+        const item = result.item as Record<string, unknown>;
+        const saved = parseAppearanceSnapshot({
+          customCss: result.customCss,
+          state: {
+            codeTheme: snapshot.state.codeTheme,
+            customCssId: item.id,
+            markdownTheme: 'custom'
+          }
+        }, bootstrap);
+        const mergedCustomCss = mergeSnapshotFallbackCustomCss(
+          snapshot.customCss,
+          saved.customCss
+        );
+        const mergedSnapshot = { ...saved, customCss: mergedCustomCss };
+        snapshot = { ...snapshot, customCss: mergedCustomCss };
+        return { snapshot: mergedSnapshot, status: 'saved' };
+      });
     }
   };
 }

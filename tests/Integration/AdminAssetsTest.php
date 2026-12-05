@@ -763,6 +763,7 @@ final class AdminAssetsTest extends WP_UnitTestCase {
 			'restoreDefaults',
 			'applyCustomTheme',
 			'saveChanges',
+			'saveAsNew',
 			'defaultArticleName',
 			'defaultCodeName',
 			'colorPickerLabel',

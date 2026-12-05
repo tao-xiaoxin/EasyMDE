@@ -299,4 +299,79 @@ describe('immersive-custom-css-helpers', () => {
       deriveCustomCssCodeSwatch(':root { --my--easymde-code-block-background: #111; --EasyMDE-code-keyword-color: #222; }')
     ).toEqual(DEFAULT_CUSTOM_CODE_SWATCH);
   });
+
+  it('preserves a before-code override matching default code colors without consuming it as canonical codeCss', () => {
+    const defaultCodeBlockRule =
+      'pre, pre > code.hljs { color: #1F2937; background: #F8FAFC; border-color: #E5E7EB; }';
+    const built = buildImmersiveCustomCss(
+      DEFAULT_THEME_VARIABLES,
+      defaultCodeBlockRule,
+      ''
+    );
+
+    const parsed = parseImmersiveCustomCss(built);
+    expect(parsed.hasVariableSystem).toBe(true);
+    expect(parsed.codeCustomCss).toBe(defaultCodeBlockRule);
+
+    const rebuilt = buildImmersiveCustomCss(
+      { ...DEFAULT_THEME_VARIABLES, codeBlockBackground: '#101827' },
+      parsed.articleCustomCss,
+      parsed.codeCustomCss,
+      true,
+      parsed.preservedOrder
+    );
+    const customOverrideIndex = rebuilt.indexOf('background: #F8FAFC');
+    const generatedNewIndex = rebuilt.indexOf('background: #101827');
+    expect(customOverrideIndex).toBeGreaterThanOrEqual(0);
+    expect(generatedNewIndex).toBeGreaterThan(customOverrideIndex);
+  });
+
+  it('consumes canonical rulePairs once and preserves duplicate custom var(--easymde-*) rules', () => {
+    const customOverride =
+      'h1 { color: red; }\n\nh1 { color: var(--easymde-primary-color); }';
+    const built = buildImmersiveCustomCss(
+      DEFAULT_THEME_VARIABLES,
+      customOverride,
+      ''
+    );
+
+    const parsed = parseImmersiveCustomCss(built);
+    expect(parsed.hasVariableSystem).toBe(true);
+    expect(parsed.articleCustomCss).toBe(customOverride);
+
+    const rebuilt = buildImmersiveCustomCss(
+      { ...DEFAULT_THEME_VARIABLES, linkColor: '#0EA5E9' },
+      parsed.articleCustomCss,
+      parsed.codeCustomCss,
+      true,
+      parsed.preservedOrder
+    );
+    expect(rebuilt.indexOf('h1 { color: red; }')).toBeLessThan(
+      rebuilt.indexOf('h1 { color: var(--easymde-primary-color); }')
+    );
+  });
+
+  it('treats stylesheets with custom rules preceding canonical rules as legacy CSS to preserve cascade order', () => {
+    const built = buildImmersiveCustomCss(DEFAULT_THEME_VARIABLES, '', '');
+    const canonicalH1 = `h1 { color: ${DEFAULT_THEME_VARIABLES.primaryColor}; }`;
+    const withPrecedingRule = built.replace(
+      canonicalH1,
+      `h1 { color: #FF0000; }\n\n${canonicalH1}`
+    );
+    expect(withPrecedingRule).toContain('h1 { color: #FF0000; }');
+
+    const parsed = parseImmersiveCustomCss(withPrecedingRule);
+    expect(parsed.hasVariableSystem).toBe(false);
+
+    const rebuilt = buildImmersiveCustomCss(
+      parsed.variables,
+      parsed.articleCustomCss,
+      parsed.codeCustomCss,
+      false,
+      parsed.preservedOrder
+    );
+    expect(rebuilt.indexOf('h1 { color: #FF0000; }')).toBeLessThan(
+      rebuilt.indexOf(canonicalH1)
+    );
+  });
 });

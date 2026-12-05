@@ -35,6 +35,7 @@ function shouldHandle(
 ): boolean {
   const target = event.target;
   if (!(target instanceof Element)) return false;
+  if (target.closest('[role="dialog"][aria-modal="true"]')) return false;
   const ownedByRegisteredSurface = isOwnedTarget?.(target) ?? false;
   if (
     !ownedByRegisteredSurface

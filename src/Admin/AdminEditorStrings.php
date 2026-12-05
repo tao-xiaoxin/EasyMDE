@@ -246,6 +246,7 @@ final class AdminEditorStrings {
 			'restoreDefaults'              => __( 'Restore defaults', 'easymde' ),
 			'applyCustomTheme'             => __( 'Apply theme', 'easymde' ),
 			'saveChanges'                  => __( 'Save changes', 'easymde' ),
+			'saveAsNew'                    => __( 'Save as new', 'easymde' ),
 			'defaultArticleName'           => __( 'EasyMDE Blue', 'easymde' ),
 			'defaultCodeName'              => __( 'EasyMDE Blue Code', 'easymde' ),
 			/* translators: %s: Custom CSS color variable label. */

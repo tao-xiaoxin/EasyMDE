@@ -112,8 +112,13 @@ final class SettingsPage {
 			return;
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only route selection for an admin screen.
-		$route = isset( $_GET['route'] ) ? wp_unslash( $_GET['route'] ) : null;
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only route selection for an admin screen.
+		if ( isset( $_GET['route'] ) && is_array( $_GET['route'] ) ) {
+			$route = '__invalid__';
+		} else {
+			$route = isset( $_GET['route'] ) ? sanitize_text_field( wp_unslash( $_GET['route'] ) ) : null;
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		if ( self::SETTINGS_CENTER_ROUTE === $route ) {
 			return;
 		}
@@ -139,7 +144,7 @@ final class SettingsPage {
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only route selection for menu highlighting.
-		$route = isset( $_GET['route'] ) ? wp_unslash( $_GET['route'] ) : null;
+		$route = isset( $_GET['route'] ) ? sanitize_text_field( wp_unslash( $_GET['route'] ) ) : null;
 		if ( self::SETTINGS_CENTER_ROUTE === $route ) {
 			return self::SETTINGS_CENTER_PAGE_SLUG . '&route=' . self::SETTINGS_CENTER_ROUTE;
 		}
@@ -218,9 +223,9 @@ final class SettingsPage {
 			status_header( 500 );
 		}
 
-		$settings_center_close_url    = admin_url( 'options-general.php' );
-		$settings_center_favicon_url  = Asset::url( 'assets/images/easymde-editor-icon.png' );
-		$settings_center_failure_code = $settings_center_assets_ready
+		$settings_center_close_url            = admin_url( 'options-general.php' );
+		$settings_center_favicon_url          = Asset::url( 'assets/images/easymde-editor-icon.png' );
+		$easymde_settings_center_failure_code = $settings_center_assets_ready
 			? 'settings-center-bundle-unavailable'
 			: 'settings-center-document-asset-invalid';
 
@@ -239,9 +244,9 @@ final class SettingsPage {
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only route selection for an admin screen.
-		$page = isset( $_GET['page'] ) ? wp_unslash( $_GET['page'] ) : null;
+		$page = isset( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : null;
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only route selection for an admin screen.
-		$route = isset( $_GET['route'] ) ? wp_unslash( $_GET['route'] ) : null;
+		$route = isset( $_GET['route'] ) ? sanitize_text_field( wp_unslash( $_GET['route'] ) ) : null;
 
 		return self::SETTINGS_CENTER_PAGE_SLUG === $page && self::SETTINGS_CENTER_ROUTE === $route;
 	}

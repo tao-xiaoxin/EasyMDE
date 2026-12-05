@@ -783,4 +783,51 @@ describe("createBrowserToolbarShortcuts", () => {
 		expect(() => binding.dispose()).not.toThrow();
 		expect(removeEventListener).not.toHaveBeenCalled();
 	});
+
+	it("ignores article shortcuts dispatched inside modal dialogs such as the CSS CodeMirror editor", () => {
+		const editorRoot = document.createElement("div");
+		const source = document.createElement("textarea");
+		const dialog = document.createElement("section");
+		dialog.setAttribute("role", "dialog");
+		dialog.setAttribute("aria-modal", "true");
+		const cssEditor = document.createElement("div");
+		cssEditor.contentEditable = "true";
+		dialog.append(cssEditor);
+		editorRoot.append(source, dialog);
+		document.body.append(editorRoot);
+
+		const execute = vi.fn();
+		const binding = createBrowserToolbarShortcuts({
+			commands: [{ id: "bold" }],
+			editorRoot,
+			eventTarget: document,
+			platform: "win",
+			shortcuts,
+			source,
+		}).prepareBinding(execute);
+		binding.activate();
+
+		const dialogEvent = new KeyboardEvent("keydown", {
+			bubbles: true,
+			cancelable: true,
+			code: "KeyB",
+			ctrlKey: true,
+			key: "b",
+		});
+		cssEditor.dispatchEvent(dialogEvent);
+		expect(execute).not.toHaveBeenCalled();
+		expect(dialogEvent.defaultPrevented).toBe(false);
+
+		const sourceEvent = new KeyboardEvent("keydown", {
+			bubbles: true,
+			cancelable: true,
+			code: "KeyB",
+			ctrlKey: true,
+			key: "b",
+		});
+		source.dispatchEvent(sourceEvent);
+		expect(execute).toHaveBeenCalledWith("bold");
+		expect(sourceEvent.defaultPrevented).toBe(true);
+		binding.dispose();
+	});
 });

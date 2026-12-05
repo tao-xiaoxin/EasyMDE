@@ -20,11 +20,15 @@ export type CustomCssSaveResult =
   }>;
 
 export type CustomCssDeleteResult =
-  | Readonly<{ status: 'deleted'; customCss: ReadonlyArray<CustomCssItem> }>
   | Readonly<{
-    status: 'failed';
-    code: 'not-found' | 'custom-css-delete-failed';
-  }>;
+      status: 'deleted';
+      customCss: ReadonlyArray<CustomCssItem>;
+      fallbackApplied?: boolean;
+    }>
+  | Readonly<{
+      status: 'failed';
+      code: 'not-found' | 'custom-css-delete-failed';
+    }>;
 
 export type CustomCssPreviewErrorCode = 'blocked' | 'too-large' | 'invalid';
 

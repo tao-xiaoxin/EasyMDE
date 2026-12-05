@@ -1014,4 +1014,115 @@ describe('createWordPressAppearancePort', () => {
       port.previewCustomCss('p { color: red; }', new AbortController().signal)
     ).rejects.toEqual({ code: 'toString' });
   });
+
+  it('preserves active snapshot fallback item when saving another custom theme', async () => {
+    const options = fixture();
+    options.bootstrap = {
+      ...options.bootstrap,
+      customCss: [
+        {
+          id: 'snapshot-css',
+          articleThemeName: 'Snapshot Article',
+          codeThemeName: 'Snapshot Code',
+          css: '.snapshot { color: teal; }',
+          scopedCss: '.easymde-rendered-content .snapshot { color: teal; }',
+          isSnapshotFallback: true
+        }
+      ],
+      state: {
+        codeTheme: 'atom-one-dark',
+        customCssId: 'snapshot-css',
+        markdownTheme: 'custom'
+      }
+    };
+    const newItem = {
+      id: 'new-css',
+      articleThemeName: 'New Article',
+      codeThemeName: 'New Code',
+      css: '.new { color: blue; }',
+      scopedCss: '.easymde-rendered-content .new { color: blue; }'
+    };
+    options.apiFetch.mockResolvedValue({
+      customCss: [newItem],
+      item: newItem
+    });
+    const port = createWordPressAppearancePort(options);
+
+    const saved = await port.saveCustomCss({
+      articleThemeName: 'New Article',
+      codeThemeName: 'New Code',
+      css: '.new { color: blue; }',
+      id: ''
+    });
+    expect(saved.status).toBe('saved');
+    if ('saved' === saved.status) {
+      expect(saved.snapshot.customCss).toEqual([
+        newItem,
+        expect.objectContaining({
+          id: 'snapshot-css',
+          isSnapshotFallback: true
+        })
+      ]);
+    }
+    port.dispose();
+  });
+
+  it('serializes overlapping DELETE mutations in order inside the port', async () => {
+    const options = fixture();
+    options.bootstrap = {
+      ...options.bootstrap,
+      customCss: [
+        {
+          id: 'a-css',
+          articleThemeName: 'A Article',
+          codeThemeName: 'A Code',
+          css: '.a { color: red; }',
+          scopedCss: '.easymde-rendered-content .a { color: red; }'
+        },
+        {
+          id: 'b-css',
+          articleThemeName: 'B Article',
+          codeThemeName: 'B Code',
+          css: '.b { color: blue; }',
+          scopedCss: '.easymde-rendered-content .b { color: blue; }'
+        }
+      ]
+    };
+    const callOrder: string[] = [];
+    let resolveFirst: ((value: unknown) => void) | undefined;
+    options.apiFetch
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            callOrder.push('delete-b-start');
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(async () => {
+        callOrder.push('delete-a-start');
+        return { customCss: [] };
+      });
+
+    const port = createWordPressAppearancePort(options);
+    const firstDelete = port.deleteCustomCss('b-css');
+    const secondDelete = port.deleteCustomCss('a-css');
+
+    await vi.waitFor(() => {
+      expect(callOrder).toEqual(['delete-b-start']);
+    });
+    resolveFirst?.({
+      customCss: [options.bootstrap.customCss[0]]
+    });
+
+    await expect(firstDelete).resolves.toEqual({
+      status: 'deleted',
+      customCss: [expect.objectContaining({ id: 'a-css' })]
+    });
+    await expect(secondDelete).resolves.toEqual({
+      status: 'deleted',
+      customCss: []
+    });
+    expect(callOrder).toEqual(['delete-b-start', 'delete-a-start']);
+    port.dispose();
+  });
 });

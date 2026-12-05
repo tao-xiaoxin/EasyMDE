@@ -101,6 +101,7 @@ export const customCssDialogStrings = {
   resetChanges: 'Reset changes',
   restoreDefaults: 'Restore defaults',
   saveChanges: 'Save changes',
+  saveAsNew: 'Save as new',
   saveTarget: 'CSS target',
   shrinkCode: 'Shrink code editor',
   starterPresetLabel: 'Starter preset',

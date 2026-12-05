@@ -40,21 +40,10 @@ function appendCustomCss(generatedCss: string, customCss: string): string {
     : generatedCss;
 }
 
-export function buildImmersiveCustomCss(
-  variables: ThemeVariables,
-  articleCustomCss: string,
-  codeCustomCss: string,
-  useVariableLayer = true,
-  preservedOrder?: PreservedCustomCssOrder
-): string {
-  if (!useVariableLayer) {
-    return resolveOrderedCustomCss(
-      articleCustomCss,
-      codeCustomCss,
-      preservedOrder
-    );
-  }
-
+function buildCanonicalSections(variables: ThemeVariables): Readonly<{
+  articleCss: string;
+  codeCss: string;
+}> {
   const articleCss = `:root {
 ${themeVariableDeclarations(variables)}
   color: ${variables.textColor};
@@ -106,6 +95,26 @@ pre, pre > code.hljs {
 }
 .hljs-comment, .hljs-quote { color: ${variables.codeCommentColor}; }`;
 
+  return { articleCss, codeCss };
+}
+
+export function buildImmersiveCustomCss(
+  variables: ThemeVariables,
+  articleCustomCss: string,
+  codeCustomCss: string,
+  useVariableLayer = true,
+  preservedOrder?: PreservedCustomCssOrder
+): string {
+  if (!useVariableLayer) {
+    return resolveOrderedCustomCss(
+      articleCustomCss,
+      codeCustomCss,
+      preservedOrder
+    );
+  }
+
+  const { articleCss, codeCss } = buildCanonicalSections(variables);
+
   if (hasCustomPlacementOrder(preservedOrder)) {
     const aligned = alignCustomSegments(
       articleCustomCss,
@@ -152,9 +161,17 @@ function isCodeCssBlock(block: CssTopLevelBlock): boolean {
   return inner.length > 0 && inner.every((child) => isCodeCssBlock(child));
 }
 
+type RulePair = readonly [string, string];
+
 type CanonicalRuleSignatures = Readonly<{
-  allSignatures: Set<string>;
-  rulePairs: ReadonlyArray<readonly [string, string]>;
+  articlePairs: ReadonlyArray<RulePair>;
+  codePairs: ReadonlyArray<RulePair>;
+}>;
+
+type MatchedCanonicalSequences = Readonly<{
+  articleEnd: number;
+  codeStart: number;
+  codeEnd: number;
 }>;
 
 function collectRuleSignatures(css: string): string[] {
@@ -169,24 +186,34 @@ function collectRuleSignatures(css: string): string[] {
   return signatures;
 }
 
+function zipRulePairs(
+  hexSignatures: ReadonlyArray<string>,
+  varSignatures: ReadonlyArray<string>
+): ReadonlyArray<RulePair> {
+  return hexSignatures.map(
+    (hexSig, index) => [hexSig, varSignatures[index] ?? hexSig] as const
+  );
+}
+
 function buildCanonicalRuleSignatures(
   variables: ThemeVariables
 ): CanonicalRuleSignatures {
-  const hexSignatures = collectRuleSignatures(
-    buildImmersiveCustomCss(variables, '', '', true)
-  );
+  const hexSections = buildCanonicalSections(variables);
   const varVariables = CUSTOM_CSS_VARIABLE_IDS.reduce<ThemeVariables>((acc, key) => {
     acc[key] = `var(${toCssVariableName(key)})`;
     return acc;
   }, {} as ThemeVariables);
-  const varSignatures = collectRuleSignatures(
-    buildImmersiveCustomCss(varVariables, '', '', true)
-  );
-  const allSignatures = new Set<string>([...hexSignatures, ...varSignatures]);
-  const rulePairs = hexSignatures.map(
-    (hexSig, index) => [hexSig, varSignatures[index] ?? hexSig] as const
-  );
-  return { allSignatures, rulePairs };
+  const varSections = buildCanonicalSections(varVariables);
+  return {
+    articlePairs: zipRulePairs(
+      collectRuleSignatures(hexSections.articleCss),
+      collectRuleSignatures(varSections.articleCss)
+    ),
+    codePairs: zipRulePairs(
+      collectRuleSignatures(hexSections.codeCss),
+      collectRuleSignatures(varSections.codeCss)
+    )
+  };
 }
 
 function matchCanonicalRootBaseProperty(
@@ -209,37 +236,47 @@ function matchCanonicalRootBaseProperty(
     : null;
 }
 
-function hasCompleteCanonicalRuleset(
+function matchesRulePairSequence(
   blocks: ReadonlyArray<CssTopLevelBlock>,
-  variables: ThemeVariables,
-  rulePairs: ReadonlyArray<readonly [string, string]>
+  startIndex: number,
+  pairs: ReadonlyArray<RulePair>
 ): boolean {
-  let rootHasBaseColor = false;
-  let rootHasBaseBackground = false;
-  const blockSignatures = new Set<string>();
-
-  for (const block of blocks) {
-    if ('rule' !== block.kind) continue;
-    const decls = parseCssDeclarations(block.body);
-    if (':root' === normalizeSelectorForCompare(block.selector)) {
-      for (const decl of decls) {
-        const matched = matchCanonicalRootBaseProperty(decl, variables);
-        if ('color' === matched) rootHasBaseColor = true;
-        if ('background' === matched) rootHasBaseBackground = true;
-      }
-      continue;
-    }
-    blockSignatures.add(canonicalRuleSignature(block.selector, decls));
+  if (startIndex + pairs.length > blocks.length) return false;
+  for (let i = 0; i < pairs.length; i += 1) {
+    const block = blocks[startIndex + i];
+    const pair = pairs[i];
+    if (!block || !pair || 'rule' !== block.kind) return false;
+    const sig = canonicalRuleSignature(
+      block.selector,
+      parseCssDeclarations(block.body)
+    );
+    if (sig !== pair[0] && sig !== pair[1]) return false;
   }
+  return true;
+}
 
-  return (
-    rootHasBaseColor
-    && rootHasBaseBackground
-    && rulePairs.every(
-      ([hexSig, varSig]) =>
-        blockSignatures.has(hexSig) || blockSignatures.has(varSig)
-    )
-  );
+function matchCanonicalSequences(
+  blocks: ReadonlyArray<CssTopLevelBlock>,
+  articlePairs: ReadonlyArray<RulePair>,
+  codePairs: ReadonlyArray<RulePair>
+): MatchedCanonicalSequences | null {
+  const articleStart = 1;
+  const articleEnd = articleStart + articlePairs.length;
+  if (blocks.length < articleEnd + codePairs.length) return null;
+  if (!matchesRulePairSequence(blocks, articleStart, articlePairs)) {
+    return null;
+  }
+  const maxCodeStart = blocks.length - codePairs.length;
+  for (let codeStart = articleEnd; codeStart <= maxCodeStart; codeStart += 1) {
+    if (matchesRulePairSequence(blocks, codeStart, codePairs)) {
+      return {
+        articleEnd,
+        codeStart,
+        codeEnd: codeStart + codePairs.length
+      };
+    }
+  }
+  return null;
 }
 
 export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
@@ -255,14 +292,20 @@ export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
 
   const blocks = splitTopLevelCssBlocks(trimmed);
   const variables: ThemeVariables = { ...DEFAULT_THEME_VARIABLES };
-  const seenHexVariables = new Set<CustomCssVariableId>();
-  let hasUnmappedEasyMdeVar = false;
+  const firstBlock = blocks[0];
+  let matched: MatchedCanonicalSequences | null = null;
+  let rootDecls: ReadonlyArray<CssDeclaration> = [];
 
-  for (const block of blocks) {
-    if ('rule' !== block.kind || ':root' !== normalizeSelectorForCompare(block.selector)) {
-      continue;
-    }
-    for (const decl of parseCssDeclarations(block.body)) {
+  if (
+    firstBlock
+    && 'rule' === firstBlock.kind
+    && ':root' === normalizeSelectorForCompare(firstBlock.selector)
+  ) {
+    const seenHexVariables = new Set<CustomCssVariableId>();
+    let hasUnmappedEasyMdeVar = false;
+    rootDecls = parseCssDeclarations(firstBlock.body);
+
+    for (const decl of rootDecls) {
       const variableKey = VARIABLE_NAME_TO_KEY[decl.property];
       if (!variableKey) continue;
       const normalizedColor = normalizeHexColor(decl.value);
@@ -273,41 +316,49 @@ export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
         hasUnmappedEasyMdeVar = true;
       }
     }
+
+    if (
+      !hasUnmappedEasyMdeVar
+      && seenHexVariables.size === CUSTOM_CSS_VARIABLE_IDS.length
+    ) {
+      let rootHasBaseColor = false;
+      let rootHasBaseBackground = false;
+      let hasPrecedingBaseOverride = false;
+      for (const decl of rootDecls) {
+        const matchedBase = matchCanonicalRootBaseProperty(decl, variables);
+        if ('color' === matchedBase) {
+          rootHasBaseColor = true;
+        } else if ('color' === decl.property && !rootHasBaseColor) {
+          hasPrecedingBaseOverride = true;
+        }
+        if ('background' === matchedBase) {
+          rootHasBaseBackground = true;
+        } else if ('background' === decl.property && !rootHasBaseBackground) {
+          hasPrecedingBaseOverride = true;
+        }
+      }
+      if (rootHasBaseColor && rootHasBaseBackground && !hasPrecedingBaseOverride) {
+        const canonical = buildCanonicalRuleSignatures(variables);
+        matched = matchCanonicalSequences(
+          blocks,
+          canonical.articlePairs,
+          canonical.codePairs
+        );
+      }
+    }
   }
 
-  const hasAllHexVariables =
-    !hasUnmappedEasyMdeVar &&
-    seenHexVariables.size === CUSTOM_CSS_VARIABLE_IDS.length;
-  const canonical = hasAllHexVariables
-    ? buildCanonicalRuleSignatures(variables)
-    : null;
-  const hasVariableSystem =
-    hasAllHexVariables
-    && null !== canonical
-    && hasCompleteCanonicalRuleset(blocks, variables, canonical.rulePairs);
-  const canonicalSignatures = hasVariableSystem && canonical
-    ? canonical.allSignatures
-    : new Set<string>();
-  const consumedCanonical = new Set<string>();
+  const hasVariableSystem = null !== matched;
   const articleBlocks: string[] = [];
   const codeBlocks: string[] = [];
   const orderedCustomBlocks: Array<PreservedCustomCssBlock> = [];
-  let seenCanonicalCodeRule = false;
   let consumedRootColor = false;
   let consumedRootBackground = false;
 
-  for (const block of blocks) {
-    if (
-      hasVariableSystem
-      && 'rule' === block.kind
-      && ':root' === normalizeSelectorForCompare(block.selector)
-    ) {
-      const decls = parseCssDeclarations(block.body);
-      const isCanonicalVarRoot = decls.some(
-        (decl) => decl.property in VARIABLE_NAME_TO_KEY
-      );
-      if (isCanonicalVarRoot) {
-        const remainingDecls = decls.filter((decl) => {
+  blocks.forEach((block, index) => {
+    if (matched) {
+      if (0 === index) {
+        const remainingDecls = rootDecls.filter((decl) => {
           if (decl.property in VARIABLE_NAME_TO_KEY) {
             return false;
           }
@@ -326,31 +377,23 @@ export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
           const formatted = formatBlock(':root', remainingDecls);
           articleBlocks.push(formatted);
           orderedCustomBlocks.push({
-            section: seenCanonicalCodeRule ? 'after-code' : 'before-code',
+            section: 'before-code',
             target: 'article',
             raw: formatted
           });
         }
-        continue;
+        return;
       }
-    }
-
-    if (hasVariableSystem && 'rule' === block.kind) {
-      const sig = canonicalRuleSignature(
-        block.selector,
-        parseCssDeclarations(block.body)
-      );
-      if (canonicalSignatures.has(sig) && !consumedCanonical.has(sig)) {
-        consumedCanonical.add(sig);
-        if (isCodeCssBlock(block)) {
-          seenCanonicalCodeRule = true;
-        }
-        continue;
+      if (
+        (index >= 1 && index < matched.articleEnd)
+        || (index >= matched.codeStart && index < matched.codeEnd)
+      ) {
+        return;
       }
     }
 
     const section: 'before-code' | 'after-code' =
-      hasVariableSystem && !seenCanonicalCodeRule
+      matched && index < matched.codeStart
         ? 'before-code'
         : 'after-code';
     if (isCodeCssBlock(block)) {
@@ -360,7 +403,7 @@ export function parseImmersiveCustomCss(css: string): ParsedImmersiveCustomCss {
       articleBlocks.push(block.raw);
       orderedCustomBlocks.push({ section, target: 'article', raw: block.raw });
     }
-  }
+  });
 
   const articleCustomCss = articleBlocks.join('\n\n');
   const codeCustomCss = codeBlocks.join('\n\n');

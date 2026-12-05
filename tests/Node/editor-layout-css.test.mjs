@@ -267,15 +267,29 @@ test('immersive Custom CSS duplicate error renders below header without squeezin
     css,
     '.easymde-immersive-custom-css-dialog .easymde-editor-message-alert-host.is-dialog-compact'
   );
+  assertDeclaration(host, 'position', 'static');
+  assertDeclaration(host, 'inset', 'auto');
+  assertDeclaration(host, 'z-index', 'auto');
   assertDeclaration(host, 'width', '100%');
   assertDeclaration(host, 'max-width', 'none');
   assertDeclaration(host, 'justify-content', 'flex-start');
+  assertDeclaration(host, 'transform', 'none');
   const alert = cssRule(
     css,
     '.easymde-immersive-custom-css-dialog .easymde-editor-message-alert.is-error.is-compact'
   );
   assertDeclaration(alert, 'width', '100%');
   assertDeclaration(alert, 'min-width', '0');
+  assertDeclaration(alert, 'max-width', 'none');
+  assert.doesNotMatch(css, /header\s*>\s*\.easymde-editor-message-alert-host/);
+  assert.doesNotMatch(
+    css,
+    /\.easymde-immersive-custom-css-dialog\s+\.easymde-editor-message-alert\.is-error\.is-compact\s*\{[^}]*width:\s*344px/s
+  );
+  assert.equal(
+    (css.match(/@media\s*\(max-height:\s*760px\)\s*\{\s*\.easymde-immersive-custom-css-dialog\b/g) ?? []).length,
+    1
+  );
 });
 
 test('ordinary React editor CSS owns the historical fixed 50/50 workspace', () => {

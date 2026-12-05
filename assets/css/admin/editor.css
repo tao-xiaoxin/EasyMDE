@@ -436,7 +436,8 @@ body:has(.easymde-editor.is-immersive) .wrap {
    5. Immersive Appearance & Font Popovers
    -------------------------------------------------------------------------- */
 .easymde-toolbar-popover.is-immersive-panel { position: fixed; right: auto; z-index: 100200; border-color: #e4e9f0; background: #fff; color: #0f172a; font-size: 15px; box-shadow: 0 18px 44px rgba(37, 49, 72, .17), 0 2px 8px rgba(37, 49, 72, .06); }
-.easymde-toolbar-popover-appearance-panel.is-immersive-panel { box-sizing: border-box; width: min(316px, calc(100vw - 24px)); padding: 0; overflow: visible; border-radius: 18px; }
+.easymde-toolbar-popover-appearance-panel.is-immersive-panel { box-sizing: border-box; width: min(316px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; overflow: hidden; border-radius: 18px; }
+.easymde-toolbar-popover-appearance-panel.is-immersive-panel:not([hidden]) { display: flex; flex-direction: column; }
 .easymde-toolbar-popover-font-panel.is-immersive-panel { width: min(360px, calc(100vw - 24px)); padding: 20px; border-color: #e5e7eb; border-radius: 16px; box-shadow: 0 24px 48px rgba(15, 23, 42, .2); }
 .easymde-toolbar-popover.is-immersive-panel .easymde-toolbar-control { color: #202b40; font-size: 13px; }
 .easymde-toolbar-popover.is-immersive-panel .easymde-toolbar-control-label { font-weight: 600; }
@@ -445,10 +446,10 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-toolbar-popover-font-panel.is-immersive-panel .easymde-toolbar-control { grid-template-columns: 80px minmax(0, 1fr); gap: 12px; margin-bottom: 12px; font-size: 13px; }
 .easymde-toolbar-popover-font-panel.is-immersive-panel .easymde-toolbar-control select { min-height: 32px; color: #56637a; font-size: 13px; font-weight: 400; }
 .easymde-toolbar-popover-font-panel.is-immersive-panel .easymde-toolbar-help { margin-top: 11.25px; color: #94a3b8; font-size: 11.5px; line-height: 1.625; }
-.easymde-immersive-theme-panel-header { display: flex; align-items: center; padding: 14px 20px; border-bottom: 1px solid #e6ebf1; }
+.easymde-immersive-theme-panel-header { display: flex; flex: 0 0 auto; align-items: center; padding: 14px 20px; border-bottom: 1px solid #e6ebf1; }
 .easymde-immersive-theme-panel-header > span { display: flex; align-items: center; gap: 10px; }
 .easymde-immersive-theme-panel-header strong { color: #172236; font-size: 14px; font-weight: 600; line-height: 20px; }
-.easymde-immersive-theme-panel-body { padding: 16px 18px 16px; }
+.easymde-immersive-theme-panel-body { flex: 1 1 auto; min-height: 0; padding: 16px 18px 16px; overflow-y: auto; }
 .easymde-immersive-theme-field + .easymde-immersive-theme-field { margin-top: 14px; }
 .easymde-immersive-theme-field-label { display: block; margin-bottom: 6px; color: #202b40; font-size: 12.5px; font-weight: 600; line-height: 18px; }
 .easymde-immersive-theme-select { position: relative; display: flex; width: 100%; height: 38px; align-items: center; }
@@ -474,12 +475,12 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-immersive-theme-swatch { display: inline-block; width: 11px; height: 11px; flex: 0 0 auto; overflow: hidden; border: 1px solid rgba(0, 0, 0, .12); border-radius: 50%; box-shadow: 0 1px 2px rgba(15, 23, 42, .12); }
 .easymde-immersive-theme-swatch.is-split { display: inline-flex; }
 .easymde-immersive-theme-swatch.is-split > span { height: 100%; flex: 1; }
-.easymde-immersive-theme-options { position: absolute; z-index: 70; top: 100%; inset-inline: 0; max-height: 224px; margin-top: 5px; padding: 4px 0; overflow-y: auto; border: 1px solid #dce2eb; border-radius: 8px; background: #fff; box-shadow: 0 12px 26px rgba(32, 48, 76, .16); }
-.easymde-immersive-theme-group-label { padding: 6px 11px 4px; margin-top: 4px; border-top: 1px solid #eef2f7; color: #7c899e; font-size: 11px; font-weight: 600; line-height: 15px; }
-.easymde-immersive-secondary-actions .easymde-immersive-theme-options > button { display: flex; width: 100%; height: auto; min-height: 32px; align-items: center; gap: 9px; padding: 7px 11px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: #526078; font-size: 13px; line-height: 16px; text-align: start; }
-.easymde-immersive-secondary-actions .easymde-immersive-theme-options > button:hover,
-.easymde-immersive-secondary-actions .easymde-immersive-theme-options > button:focus { background: #f4f7fb; }
-.easymde-immersive-secondary-actions .easymde-immersive-theme-options > button.is-active { background: #f7f9fc; color: #2f72ed; font-weight: 600; }
+.easymde-immersive-theme-options { position: fixed; z-index: 100210; max-height: 224px; padding: 4px 0; overflow-y: auto; border: 1px solid #dce2eb; border-radius: 8px; background: #fff; box-shadow: 0 12px 26px rgba(32, 48, 76, .16); }
+.easymde-immersive-theme-group-label { padding: 6px 11px 4px; margin-top: 4px; border-top: 1px solid #eef2f7; color: #526078; font-size: 11px; font-weight: 600; line-height: 15px; }
+.easymde-immersive-secondary-actions .easymde-immersive-theme-options button[role="option"] { display: flex; width: 100%; height: auto; min-height: 32px; align-items: center; gap: 9px; padding: 7px 11px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: #526078; font-size: 13px; line-height: 16px; text-align: start; }
+.easymde-immersive-secondary-actions .easymde-immersive-theme-options button[role="option"]:hover,
+.easymde-immersive-secondary-actions .easymde-immersive-theme-options button[role="option"]:focus { background: #f4f7fb; }
+.easymde-immersive-secondary-actions .easymde-immersive-theme-options button[role="option"].is-active { background: #f7f9fc; color: #2f72ed; font-weight: 600; }
 .easymde-immersive-theme-option-check { display: flex; width: 10px; flex: 0 0 auto; justify-content: center; color: #7d8aa4; }
 .easymde-immersive-custom-themes-section { margin-top: 16px; padding-top: 14px; border-top: 1px solid #edf1f6; }
 .easymde-immersive-custom-themes-header { margin-bottom: 8px; color: #64748b; font-size: 11.5px; font-weight: 600; line-height: 16px; }
@@ -592,13 +593,18 @@ body:has(.easymde-editor.is-immersive) .wrap {
     padding: 0 30px 6px;
 }
 .easymde-immersive-custom-css-dialog .easymde-editor-message-alert-host.is-dialog-compact {
+    position: static;
+    inset: auto;
+    z-index: auto;
     width: 100%;
     max-width: none;
     justify-content: flex-start;
+    transform: none;
 }
 .easymde-immersive-custom-css-dialog .easymde-editor-message-alert.is-error.is-compact {
     width: 100%;
     min-width: 0;
+    max-width: none;
 }
 .easymde-immersive-custom-css-names {
     display: flex;
@@ -2325,65 +2331,8 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-publish-button-sparkles svg + svg { top: auto; inset-inline: auto -1px; bottom: -3px; width: 7px; height: 7px; fill: #a9c2ff; }
 .easymde-publish-dialog button:disabled, .easymde-publish-dialog input:disabled, .easymde-publish-dialog textarea:disabled { cursor: not-allowed; opacity: .65; }
 
-@media (max-height: 760px) {
-    .easymde-immersive-custom-css-dialog { height: calc(100vh - 20px); }
-    .easymde-immersive-custom-css-dialog > header { min-height: 54px; padding: 12px 64px 6px 26px; }
-    .easymde-immersive-custom-css-names { padding: 2px 26px 6px; }
-    .easymde-immersive-custom-css-main { padding: 6px 26px 8px; }
-    .easymde-immersive-custom-css-dialog > footer { min-height: 52px; padding: 6px 26px; }
-}
 @media (max-width: 900px) {
     .easymde-publish-dialog-body { grid-template-columns: 1fr; }
-}
-
-/* --------------------------------------------------------------------------
-   14. Custom CSS Dialog Compact Alert Overrides
-   -------------------------------------------------------------------------- */
-.easymde-immersive-custom-css-dialog > header > .easymde-editor-message-alert-host.is-dialog-compact {
-    position: static;
-    z-index: auto;
-    display: flex;
-    box-sizing: border-box;
-    grid-column: 2;
-    grid-row: 1 / 3;
-    width: 344px;
-    max-width: 344px;
-    align-self: start;
-    justify-content: center;
-    justify-self: center;
-    margin: -2px 0 0;
-    padding: 0;
-    transform: none;
-}
-
-@media (max-width: 1080px) {
-    .easymde-immersive-custom-css-dialog > header.has-message-alert {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto auto auto;
-    }
-
-    .easymde-immersive-custom-css-dialog > header > .easymde-editor-message-alert-host.is-dialog-compact {
-        grid-column: 1;
-        grid-row: 3;
-        width: 100%;
-        max-width: none;
-        margin-top: 12px;
-    }
-}
-
-.easymde-immersive-custom-css-dialog .easymde-editor-message-alert.is-error.is-compact {
-    width: 344px;
-}
-
-@media (max-width: 600px) {
-    .easymde-immersive-custom-css-dialog > header > .easymde-editor-message-alert-host.is-dialog-compact {
-        width: 100%;
-        padding-inline: 12px;
-    }
-
-    .easymde-immersive-custom-css-dialog .easymde-editor-message-alert.is-error.is-compact {
-        width: 100%;
-    }
 }
 
 /* --------------------------------------------------------------------------

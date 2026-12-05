@@ -138,6 +138,8 @@ export function useEditorAppearanceBridge({
   const codeThemeExplicitRef = useRef(appearance.codeThemeExplicit);
   const committedCodeThemeRef = useRef(appearance.state.codeTheme);
   const pendingApplyTargetRef = useRef<AppearanceState | null>(null);
+  const pendingCodeThemeExplicitRef = useRef<boolean>(appearance.codeThemeExplicit);
+  const customCssMutationQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const committedCustomCssSignatureRef = useRef(
     activeCustomCssSignature(appearance.customCss, appearance.state)
   );
@@ -202,6 +204,14 @@ export function useEditorAppearanceBridge({
   );
 
   const appearancePort = useMemo<AppearancePort>(() => {
+    const enqueueCustomCssMutation = <T,>(
+      task: () => Promise<T>
+    ): Promise<T> => {
+      const run = customCssMutationQueueRef.current.then(task, task);
+      customCssMutationQueueRef.current = run.catch(() => undefined);
+      return run;
+    };
+
     const isCustomCssAvailable = (state: AppearanceState): boolean =>
       'custom' !== state.markdownTheme
       || !state.customCssId
@@ -210,9 +220,9 @@ export function useEditorAppearanceBridge({
       );
 
     const defaultFallbackState = (
-      currentState = appearanceSnapshotRef.current.state
+      currentState = appearanceSnapshotRef.current.state,
+      explicit = codeThemeExplicitRef.current
     ): AppearanceState => {
-      const explicit = codeThemeExplicitRef.current;
       const defaultCodeTheme =
         appearance.articleThemes.find(
           ({ id: themeId }) => 'default' === themeId
@@ -282,12 +292,13 @@ export function useEditorAppearanceBridge({
         const controller = new AbortController();
         const generation = ++codeThemePreparationGenerationRef.current;
         pendingApplyTargetRef.current = state;
+        pendingCodeThemeExplicitRef.current = nextCodeThemeExplicit;
         const clearPendingApplyTarget = () => {
           if (codeThemePreparationRef.current?.generation === generation) {
             pendingApplyTargetRef.current = null;
           }
         };
-        const fallbackIfActiveDeleted = () => {
+        const fallbackIfActiveDeleted = async (): Promise<void> => {
           if (
             !allowDeletedFallback
             || !rootActiveRef.current
@@ -296,11 +307,22 @@ export function useEditorAppearanceBridge({
           ) {
             return;
           }
-          void applyState(
+          const applied = await applyState(
             defaultFallbackState(),
             codeThemeExplicitRef.current,
             false
           );
+          if (
+            !applied
+            && rootActiveRef.current
+            && null === pendingApplyTargetRef.current
+          ) {
+            setAppearanceNotification({
+              id: 'appearance-custom-css',
+              message: appearance.strings.themeApplyFailed,
+              type: 'error'
+            });
+          }
         };
         const preparation: CodeThemePreparation = {
           controller,
@@ -331,7 +353,7 @@ export function useEditorAppearanceBridge({
             if (stillCurrent) {
               reportFailure(previewEnhancementFailureCode(error));
             }
-            fallbackIfActiveDeleted();
+            await fallbackIfActiveDeleted();
             return false;
           }
           if (!isCurrentGeneration()) {
@@ -414,7 +436,7 @@ export function useEditorAppearanceBridge({
             if (stillCurrent) {
               reportFailure(previewEnhancementFailureCode(codeThemeCommitError));
             }
-            fallbackIfActiveDeleted();
+            await fallbackIfActiveDeleted();
             return false;
           }
           if (beforePublishStale) {
@@ -423,7 +445,7 @@ export function useEditorAppearanceBridge({
               codeThemePreparationRef.current = null;
             }
             clearAppearanceTransition();
-            fallbackIfActiveDeleted();
+            await fallbackIfActiveDeleted();
             return false;
           }
           await rollbackCommittedCodeTheme();
@@ -436,7 +458,7 @@ export function useEditorAppearanceBridge({
           if (stillCurrent) {
             reportFailure('react-editor-appearance-failed');
           }
-          fallbackIfActiveDeleted();
+          await fallbackIfActiveDeleted();
           return false;
         }
         if (!applied || !isCurrentGeneration()) {
@@ -450,7 +472,7 @@ export function useEditorAppearanceBridge({
             codeThemePreparationRef.current = null;
           }
           clearAppearanceTransition();
-          fallbackIfActiveDeleted();
+          await fallbackIfActiveDeleted();
           return false;
         }
         if (!codeThemeCommitted && preparation.prepared) {
@@ -495,7 +517,7 @@ export function useEditorAppearanceBridge({
             if (stillCurrent) {
               reportFailure(previewEnhancementFailureCode(error));
             }
-            fallbackIfActiveDeleted();
+            await fallbackIfActiveDeleted();
             return false;
           }
         }
@@ -571,99 +593,96 @@ export function useEditorAppearanceBridge({
         ordinarySettingsSessionRef.current?.close();
         rawAppearancePort.closeOtherPopovers();
       },
-      deleteCustomCss: async (id) => {
-        const sessionError = protectedOperationError('authenticated');
-        if (sessionError) throw sessionError;
-        const result = await rawAppearancePort.deleteCustomCss(id);
-        if ('deleted' === result.status && rootActiveRef.current) {
-          const idStillPresent = result.customCss.some(
-            (item) => item.id === id
-          );
-          const deletingActive =
-            !idStillPresent
-            && 'custom' === appearanceSnapshotRef.current.state.markdownTheme
-            && id === appearanceSnapshotRef.current.state.customCssId;
-          const pendingTarget = pendingApplyTargetRef.current;
-          const deletingPending =
-            !idStillPresent
-            && null !== pendingTarget
-            && 'custom' === pendingTarget.markdownTheme
-            && id === pendingTarget.customCssId;
-          const validOtherPending =
-            null !== pendingTarget
-            && !deletingPending
-            && ('custom' !== pendingTarget.markdownTheme
-              || !pendingTarget.customCssId
-              || result.customCss.some(
-                (item) => item.id === pendingTarget.customCssId
-              ));
-          const nextSnapshot = {
-            ...appearanceSnapshotRef.current,
-            customCss: result.customCss
-          };
-          appearanceSnapshotRef.current = nextSnapshot;
-          setAppearanceSnapshot(nextSnapshot);
-          appearanceSessionRef.current?.replaceSnapshot(
-            nextSnapshot,
-            codeThemeExplicitRef.current
-          );
-          if (deletingPending) {
-            pendingApplyTargetRef.current = null;
-            codeThemePreparationRef.current?.controller.abort();
-            codeThemePreparationRef.current?.prepared?.cancel();
-            codeThemePreparationRef.current = null;
-            rawAppearancePort.cancelPendingApply();
-          }
-          if ((deletingActive && !validOtherPending) || deletingPending) {
-            const explicit = codeThemeExplicitRef.current;
-            const targetState =
-              deletingActive || !isCustomCssAvailable(nextSnapshot.state)
-                ? defaultFallbackState(nextSnapshot.state)
-                : nextSnapshot.state;
-            const applied = await applyState(targetState, explicit, false);
-            if (
-              !applied
-              && rootActiveRef.current
-              && null === pendingApplyTargetRef.current
-            ) {
-              setAppearanceNotification({
-                id: 'appearance-custom-css',
-                message: appearance.strings.themeApplyFailed,
-                type: 'error'
-              });
+      deleteCustomCss: (id) =>
+        enqueueCustomCssMutation(async () => {
+          const sessionError = protectedOperationError('authenticated');
+          if (sessionError) throw sessionError;
+          const result = await rawAppearancePort.deleteCustomCss(id);
+          if ('deleted' === result.status) {
+            let fallbackApplied = true;
+            if (rootActiveRef.current) {
+              const pendingTarget = pendingApplyTargetRef.current;
+              const pendingExplicit = pendingCodeThemeExplicitRef.current;
+              const nextSnapshot = {
+                ...appearanceSnapshotRef.current,
+                customCss: result.customCss
+              };
+              appearanceSnapshotRef.current = nextSnapshot;
+              setAppearanceSnapshot(nextSnapshot);
+              const activeUnavailable = !isCustomCssAvailable(nextSnapshot.state);
+              const pendingUnavailable =
+                null !== pendingTarget && !isCustomCssAvailable(pendingTarget);
+              const validOtherPending =
+                null !== pendingTarget && !pendingUnavailable;
+              appearanceSessionRef.current?.replaceSnapshot(
+                nextSnapshot,
+                codeThemeExplicitRef.current
+              );
+              if (pendingUnavailable) {
+                pendingApplyTargetRef.current = null;
+                codeThemePreparationRef.current?.controller.abort();
+                codeThemePreparationRef.current?.prepared?.cancel();
+                codeThemePreparationRef.current = null;
+                rawAppearancePort.cancelPendingApply();
+              }
+              if ((activeUnavailable && !validOtherPending) || pendingUnavailable) {
+                const explicit = pendingUnavailable
+                  ? pendingExplicit || codeThemeExplicitRef.current
+                  : codeThemeExplicitRef.current;
+                const codeChoiceState =
+                  pendingUnavailable && pendingExplicit && pendingTarget
+                    ? { ...nextSnapshot.state, codeTheme: pendingTarget.codeTheme }
+                    : nextSnapshot.state;
+                const targetState = activeUnavailable
+                  ? defaultFallbackState(codeChoiceState, explicit)
+                  : codeChoiceState;
+                fallbackApplied = await applyState(targetState, explicit, false);
+                if (
+                  !fallbackApplied
+                  && rootActiveRef.current
+                  && null === pendingApplyTargetRef.current
+                ) {
+                  setAppearanceNotification({
+                    id: 'appearance-custom-css',
+                    message: appearance.strings.themeApplyFailed,
+                    type: 'error'
+                  });
+                }
+              }
             }
+            return { ...result, fallbackApplied };
           }
-        }
-        return result;
-      },
+          return result;
+        }),
       dispose: () => undefined,
       previewCustomCss: (css, signal) =>
         rawAppearancePort.previewCustomCss(css, signal),
-      saveCustomCss: async (input) => {
-        const sessionError = protectedOperationError('authenticated');
-        if (sessionError) throw sessionError;
-        const result = await rawAppearancePort.saveCustomCss(input);
-        if ('saved' === result.status) {
-          // The server mutation and local theme activation are separate
-          // operations. Publish the authoritative saved library immediately;
-          // AppearanceControls applies the selected theme through applyState,
-          // which compares committedCustomCssSignatureRef and commits preview
-          // and submission state only after the stylesheet has loaded.
-          if (rootActiveRef.current) {
-            const nextSnapshot = {
-              ...appearanceSnapshotRef.current,
-              customCss: result.snapshot.customCss
-            };
-            appearanceSnapshotRef.current = nextSnapshot;
-            setAppearanceSnapshot(nextSnapshot);
-            appearanceSessionRef.current?.replaceSnapshot(
-              nextSnapshot,
-              codeThemeExplicitRef.current
-            );
+      saveCustomCss: (input) =>
+        enqueueCustomCssMutation(async () => {
+          const sessionError = protectedOperationError('authenticated');
+          if (sessionError) throw sessionError;
+          const result = await rawAppearancePort.saveCustomCss(input);
+          if ('saved' === result.status) {
+            // The server mutation and local theme activation are separate
+            // operations. Publish the authoritative saved library immediately;
+            // AppearanceControls applies the selected theme through applyState,
+            // which compares committedCustomCssSignatureRef and commits preview
+            // and submission state only after the stylesheet has loaded.
+            if (rootActiveRef.current) {
+              const nextSnapshot = {
+                ...appearanceSnapshotRef.current,
+                customCss: result.snapshot.customCss
+              };
+              appearanceSnapshotRef.current = nextSnapshot;
+              setAppearanceSnapshot(nextSnapshot);
+              appearanceSessionRef.current?.replaceSnapshot(
+                nextSnapshot,
+                codeThemeExplicitRef.current
+              );
+            }
           }
-        }
-        return result;
-      }
+          return result;
+        })
     };
   }, [
       appearance,

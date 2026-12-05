@@ -133,6 +133,7 @@ const CUSTOM_CSS_DIALOG_STRING_KEYS = [
   'restoreDefaults',
   'applyCustomTheme',
   'saveChanges',
+  'saveAsNew',
   'defaultArticleName',
   'defaultCodeName',
   'colorPickerLabel',

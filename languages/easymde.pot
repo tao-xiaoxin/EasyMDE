@@ -1533,13 +1533,13 @@ msgstr ""
 msgid "The image is larger than the allowed upload size."
 msgstr ""
 
-#: src/Admin/EditorSaveHandler.php:393
+#: src/Admin/EditorSaveHandler.php:428
 msgid ""
 "EasyMDE cannot save this post because Markdown rendering is unavailable. "
 "Install Composer dependencies and try again."
 msgstr ""
 
-#: src/Admin/EditorSaveHandler.php:394
+#: src/Admin/EditorSaveHandler.php:429
 msgid "EasyMDE renderer unavailable"
 msgstr ""
 
@@ -3158,7 +3158,7 @@ msgid "Show a copy button on code blocks in published articles."
 msgstr ""
 
 #: src/Admin/SettingsPage.php:35 src/Admin/SettingsPage.php:45
-#: src/Admin/SettingsPage.php:128
+#: src/Admin/SettingsPage.php:133
 #: templates/admin/settings-center-document.php:18
 msgid "EasyMDE Settings Center"
 msgstr ""
@@ -3171,7 +3171,7 @@ msgstr ""
 msgid "Updates"
 msgstr ""
 
-#: src/Admin/SettingsPage.php:127
+#: src/Admin/SettingsPage.php:132
 msgid "The EasyMDE settings route is not supported."
 msgstr ""
 

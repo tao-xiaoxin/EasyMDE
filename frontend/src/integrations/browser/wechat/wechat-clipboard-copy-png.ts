@@ -99,6 +99,12 @@ export function createPngCopyTransaction(
 	const conversionState: WechatPngConversionState = {
 		uploadsMayRemain: false,
 	};
+	let emptyPreview = false;
+	void readyPreview.promise.catch((error: unknown) => {
+		if (error instanceof Error && "wechat-preview-empty" === error.message) {
+			emptyPreview = true;
+		}
+	});
 	const conversionController = new AbortController();
 	const propagateConversionAbort = () => conversionController.abort();
 	if (options.signal) {
@@ -219,10 +225,14 @@ export function createPngCopyTransaction(
 					? error.code
 					: copyWasCancelled()
 						? "wechat-png-rasterization-cancelled"
-						: error instanceof Error &&
-								"wechat-png-transaction-timeout" === error.message
-							? "wechat-png-transaction-timeout"
-							: "wechat-png-clipboard-failed",
+						: emptyPreview ||
+								(error instanceof Error &&
+									"wechat-preview-empty" === error.message)
+							? "wechat-preview-empty"
+							: error instanceof Error &&
+									"wechat-png-transaction-timeout" === error.message
+								? "wechat-png-transaction-timeout"
+								: "wechat-png-clipboard-failed",
 			sideEffects: conversionState.uploadsMayRemain
 				? "uploads-may-remain"
 				: "none",

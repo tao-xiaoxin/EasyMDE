@@ -8,7 +8,7 @@ import {
 	type ClipboardItemConstructor,
 	withTimeout,
 } from "./wechat-clipboard-runtime";
-import { previewReady } from "./wechat-copy-preconditions";
+import { previewEmpty, previewReady } from "./wechat-copy-preconditions";
 import type { WechatMathVectorAtlasLoader } from "./wechat-math-vector-portable";
 import type { SerializedClipboardPayload } from "./wechat-portable-serialization";
 import type { PreparedClipboardPayloadCache } from "./wechat-prepared-payload-state";
@@ -154,7 +154,13 @@ export function resolveReadyPreview(
 				if (settled || resolveController.signal.aborted) {
 					throw new Error("wechat-copy-cancelled");
 				}
-				if (!resolved || !previewReady(resolved)) {
+				if (!resolved) {
+					throw new Error("wechat-preview-unavailable");
+				}
+				if (previewEmpty(resolved)) {
+					throw new Error("wechat-preview-empty");
+				}
+				if (!previewReady(resolved)) {
 					throw new Error("wechat-preview-unavailable");
 				}
 				finishResolve(resolved);

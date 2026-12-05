@@ -75,6 +75,12 @@ export function createPortableCopyTransaction(
 		typeof createWechatTableNativeGridGuard
 	> | null = null;
 	let portableTransactionOpen = true;
+	let emptyPreview = false;
+	void readyPreview.promise.catch((error: unknown) => {
+		if (error instanceof Error && "wechat-preview-empty" === error.message) {
+			emptyPreview = true;
+		}
+	});
 
 	const adoptPortableContentBoxes = (
 		boxes: MermaidContentBoxLease | null | undefined,
@@ -322,8 +328,12 @@ export function createPortableCopyTransaction(
 		defaultTimeoutMs: WECHAT_CLIPBOARD_TRANSACTION_TIMEOUT_MS,
 		finalize: finalizeTransaction,
 		finishTotal: () => undefined,
-		onFailure: () => ({
-			code: "wechat-copy-failed",
+		onFailure: (error) => ({
+			code:
+				emptyPreview ||
+				(error instanceof Error && "wechat-preview-empty" === error.message)
+					? "wechat-preview-empty"
+					: "wechat-copy-failed",
 			status: "failed",
 		}),
 		onSynchronousModernFailure: () =>

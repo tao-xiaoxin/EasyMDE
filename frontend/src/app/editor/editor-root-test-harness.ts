@@ -1139,6 +1139,7 @@ export function fixture(): EditorRootProps &
       wechatMathAtlasUrl:
         'https://example.test/wp-content/plugins/easymde/assets/math/easymde-katex-glyph-atlas.json?contentversion=0123456789abcdef',
       strings: {
+        empty: 'There is no content to copy yet.',
         failed: 'Copy failed',
         failedWithUploads: 'Copy failed after uploading images',
         success: 'Copied',

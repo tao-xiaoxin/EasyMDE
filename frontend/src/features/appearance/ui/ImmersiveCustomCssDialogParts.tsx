@@ -1,8 +1,5 @@
 import { createElement, useEffect, useRef } from '@wordpress/element';
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent
-} from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import type {
   CustomCssDialogStrings,
@@ -78,11 +75,9 @@ export function ThemeSparkIcon() {
 }
 
 export function PreviewContent({
-  strings,
-  style
+  strings
 }: Readonly<{
   strings: CustomCssDialogStrings;
-  style: CSSProperties;
 }>) {
   const previewRef = useRef<HTMLDivElement>(null);
 
@@ -109,7 +104,6 @@ export function PreviewContent({
     <div
       ref={previewRef}
       className="easymde-custom-theme-preview easymde-immersive-workspace__custom-css-preview-content"
-      style={style}
     >
       <h1>{strings.previewHeadingOne}</h1>
       <h2>{strings.previewHeadingTwo}</h2>

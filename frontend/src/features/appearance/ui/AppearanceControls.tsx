@@ -176,6 +176,7 @@ export function AppearanceControls({
   const snapshotRef = useRef(snapshot);
   const desiredStateRef = useRef(snapshot.state);
   const applyRequestRef = useRef(0);
+  const applyCallRef = useRef(0);
   const applyPendingRef = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -320,9 +321,11 @@ export function AppearanceControls({
     nextState: AppearanceState,
     nextCodeThemeExplicit = desiredCodeThemeExplicitRef.current,
     forceRefresh = false
-  ): Promise<boolean> => {
+  ): Promise<'applied' | 'applied-inactive' | 'failed' | 'superseded'> => {
     const request = applyRequestRef.current + 1;
     applyRequestRef.current = request;
+    const callId = applyCallRef.current + 1;
+    applyCallRef.current = callId;
     desiredStateRef.current = nextState;
     desiredCodeThemeExplicitRef.current = nextCodeThemeExplicit;
     setDesiredState(nextState);
@@ -336,27 +339,30 @@ export function AppearanceControls({
       && currentState.customCssId === nextState.customCssId
       && codeThemeExplicitRef.current === nextCodeThemeExplicit
     ) {
-      return true;
+      return 'applied';
     }
     applyPendingRef.current = true;
     try {
       if (!await port.applyState(nextState, nextCodeThemeExplicit)) {
         resetFailedApplyState(request, false);
-        return false;
+        return callId !== applyCallRef.current ? 'superseded' : 'failed';
       }
     } catch {
       resetFailedApplyState(request, true);
-      return false;
+      return callId !== applyCallRef.current ? 'superseded' : 'failed';
     }
 
-    if (!activeRef.current || request !== applyRequestRef.current) return false;
+    if (callId !== applyCallRef.current) return 'superseded';
+    if (!activeRef.current || request !== applyRequestRef.current) {
+      return 'applied-inactive';
+    }
 
     applyPendingRef.current = false;
     codeThemeExplicitRef.current = nextCodeThemeExplicit;
     const nextSnapshot = { ...snapshotRef.current, state: nextState };
     snapshotRef.current = nextSnapshot;
     setSnapshot(nextSnapshot);
-    return true;
+    return 'applied';
   };
 
   const openCustomDialog = (draft: CustomDialogDraft) => {
@@ -477,19 +483,24 @@ export function AppearanceControls({
         state: snapshotRef.current.state
       };
       replaceSnapshot(savedLibrarySnapshot);
-      if (!await applyState(nextSnapshot.state, codeThemeExplicitRef.current, true)) {
-        if (onNotification) {
-          onNotification({
-            id: 'appearance-custom-css',
-            message: bootstrap.strings.themeApplyFailed,
-            type: 'error'
-          });
-        }
+      const applyOutcome = await applyState(
+        nextSnapshot.state,
+        codeThemeExplicitRef.current,
+        true
+      );
+      if ('failed' === applyOutcome) {
+        onNotification?.({
+          id: 'appearance-custom-css',
+          message: bootstrap.strings.themeApplyFailed,
+          type: 'error'
+        });
         return { status: 'saved' };
       }
-      replaceSnapshot(nextSnapshot);
-      if (onNotification) {
-        onNotification({
+      if ('applied' === applyOutcome) {
+        replaceSnapshot(nextSnapshot);
+      }
+      if ('superseded' !== applyOutcome || activeRef.current) {
+        onNotification?.({
           id: 'appearance-custom-css',
           message: bootstrap.strings.cssSaved,
           type: 'success'
@@ -572,7 +583,12 @@ export function AppearanceControls({
               : associatedCodeTheme(bootstrap, 'default'),
             customCssId: ''
           };
-          fallbackApplied = await applyState(fallbackState, nextExplicit, true);
+          const fallbackOutcome = await applyState(
+            fallbackState,
+            nextExplicit,
+            true
+          );
+          fallbackApplied = 'failed' !== fallbackOutcome;
         }
         onNotification?.({
           id: 'appearance-custom-css',

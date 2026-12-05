@@ -174,6 +174,9 @@ export function ImmersiveThemeSelect({
   );
   const flatOptions = [...builtInOptions, ...customOptions, ...snapshotOptions];
   const selected = flatOptions.find((option) => option.id === value);
+  const effectiveActiveId = flatOptions.some((option) => option.id === activeId)
+    ? activeId
+    : selected?.id ?? flatOptions[0]?.id ?? '';
 
   const updateMenuPosition = () => {
     const trigger = triggerRef.current;
@@ -194,10 +197,10 @@ export function ImmersiveThemeSelect({
       windowRef.innerWidth - width - viewportPadding
     );
     const fallbackHeight = flatOptions.length * 32 + 12;
-    const desiredHeight = Math.min(
-      maxMenuHeight,
-      menu.scrollHeight || fallbackHeight
-    );
+    const measuredHeight = menu.scrollHeight
+      ? menu.scrollHeight + Math.max(0, menu.offsetHeight - menu.clientHeight)
+      : fallbackHeight;
+    const desiredHeight = Math.min(maxMenuHeight, measuredHeight);
     const belowTop = rect.bottom + menuGap;
     const availableBelow = Math.max(
       0,
@@ -245,10 +248,16 @@ export function ImmersiveThemeSelect({
   const isMenuPositioned = null !== menuPosition;
 
   useEffect(() => {
-    if (open && isMenuPositioned) {
-      optionRefs.current[activeId]?.focus();
+    if (open && effectiveActiveId !== activeId) {
+      setActiveId(effectiveActiveId);
     }
-  }, [activeId, isMenuPositioned, open]);
+  }, [activeId, effectiveActiveId, open]);
+
+  useEffect(() => {
+    if (open && isMenuPositioned && '' !== effectiveActiveId) {
+      optionRefs.current[effectiveActiveId]?.focus();
+    }
+  }, [effectiveActiveId, isMenuPositioned, open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -313,7 +322,7 @@ export function ImmersiveThemeSelect({
   const moveActive = (delta: number) => {
     const index = Math.max(
       0,
-      flatOptions.findIndex((option) => option.id === activeId)
+      flatOptions.findIndex((option) => option.id === effectiveActiveId)
     );
     const next = Math.min(flatOptions.length - 1, Math.max(0, index + delta));
     setActiveId(flatOptions[next]?.id ?? value);
@@ -330,7 +339,7 @@ export function ImmersiveThemeSelect({
         ref={(element) => {
           optionRefs.current[option.id] = element;
         }}
-        tabIndex={activeId === option.id ? 0 : -1}
+        tabIndex={effectiveActiveId === option.id ? 0 : -1}
         aria-selected={active}
         className={active ? 'is-active' : ''}
         onKeyDown={(event) => {

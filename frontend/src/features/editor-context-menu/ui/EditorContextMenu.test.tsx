@@ -451,6 +451,48 @@ describe('EditorContextMenu', () => {
     }
   });
 
+  it('ignores stationary pointer enter on a submenu trigger after keyboard activation until the pointer moves', () => {
+    let frame: FrameRequestCallback | null = null;
+    const requestAnimationFrame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback: FrameRequestCallback) => {
+        frame = callback;
+        return 1;
+      });
+
+    try {
+      render(
+        <EditorContextMenu
+          anchor={{ x: 12, y: 18 }}
+          direction="ltr"
+          model={model}
+          onAction={vi.fn()}
+          onDismiss={vi.fn()}
+          open
+          restingPointer={{ x: 442.5, y: 683.25 }}
+        />
+      );
+
+      const copy = screen.getByRole('menuitem', { name: 'Copy' });
+      const insert = screen.getByRole('menuitem', { name: 'Insert' });
+
+      // Synthetic mouseenter dispatched when the menu mounts over a stationary cursor
+      // (including subpixel rounding between PointerEvent and MouseEvent coordinates).
+      fireEvent.mouseEnter(insert, { clientX: 442, clientY: 683 });
+      fireEvent.mouseMove(insert, { clientX: 442, clientY: 683 });
+      expect(screen.queryByRole('menu', { name: 'Insert' })).toBeNull();
+
+      act(() => frame?.(0));
+      expect(document.activeElement).toBe(copy);
+
+      // Once the user actually moves the pointer, hovering opens the submenu.
+      fireEvent.mouseMove(insert, { clientX: 452, clientY: 683 });
+      expect(screen.getByRole('menu', { name: 'Insert' })).toBeTruthy();
+    } finally {
+      requestAnimationFrame.mockRestore();
+    }
+  });
+
   it('restores the captured editor selection for portal pointer interactions', () => {
     const onMenuPointerDown = vi.fn();
     render(

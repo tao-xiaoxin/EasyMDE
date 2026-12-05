@@ -1,4 +1,4 @@
-import { useEffect } from "@wordpress/element";
+import { useEffect, useRef } from "@wordpress/element";
 
 import type {
 	EditorContextMenuSurface
@@ -98,6 +98,9 @@ export function useEditorContextMenuActivation(input: Readonly<{
 }>): void {
 	const { cancelPending, openSurface, readOpen, readPending, source, visual } =
 		input;
+	const lastPointerPositionRef = useRef<Readonly<{ x: number; y: number }> | null>(
+		null
+	);
 
 	useEffect(() => {
 		const surfaces = [source, visual].filter(
@@ -174,7 +177,8 @@ export function useEditorContextMenuActivation(input: Readonly<{
 					surface,
 					{ x: event.clientX, y: event.clientY },
 					event.target instanceof Element ? event.target : null,
-					pointerGesture ? "pointer" : "keyboard"
+					pointerGesture ? "pointer" : "keyboard",
+					pointerGesture ? undefined : (lastPointerPositionRef.current ?? undefined)
 				);
 			};
 			const handleKeyDown = (event: KeyboardEvent): void => {
@@ -195,7 +199,8 @@ export function useEditorContextMenuActivation(input: Readonly<{
 					surface,
 					keyboardAnchor(surface.element),
 					surface.element,
-					"keyboard"
+					"keyboard",
+					lastPointerPositionRef.current ?? undefined
 				);
 			};
 			surface.element.ownerDocument.addEventListener(
@@ -260,6 +265,12 @@ export function useEditorContextMenuActivation(input: Readonly<{
 		const windowRef = ownerDocument?.defaultView;
 		if (!ownerDocument || !windowRef) return undefined;
 		let preservedContextSelection: CapturedContextSelection | null = null;
+		const recordPointerPosition = (event: MouseEvent): void => {
+			lastPointerPositionRef.current = { x: event.clientX, y: event.clientY };
+		};
+		const clearPointerPosition = (): void => {
+			lastPointerPositionRef.current = null;
+		};
 		const cancelOutside = (target: EventTarget | null): void => {
 			const pending = readPending();
 			if (!pending || !(target instanceof Node)) return;
@@ -334,6 +345,21 @@ export function useEditorContextMenuActivation(input: Readonly<{
 				)
 			) cancelPending();
 		};
+		ownerDocument.addEventListener("pointerdown", recordPointerPosition, true);
+		ownerDocument.addEventListener("mousedown", recordPointerPosition, true);
+		ownerDocument.addEventListener("pointermove", recordPointerPosition, {
+			capture: true,
+			passive: true
+		});
+		ownerDocument.addEventListener("mousemove", recordPointerPosition, {
+			capture: true,
+			passive: true
+		});
+		ownerDocument.documentElement?.addEventListener(
+			"mouseleave",
+			clearPointerPosition
+		);
+		windowRef.addEventListener("blur", clearPointerPosition);
 		ownerDocument.addEventListener("pointerdown", handlePointer, true);
 		ownerDocument.addEventListener("pointerdown", handlePointerDown, true);
 		ownerDocument.addEventListener("mousedown", handlePointerDown, true);
@@ -341,6 +367,15 @@ export function useEditorContextMenuActivation(input: Readonly<{
 		ownerDocument.addEventListener("keydown", handleKeyDown, true);
 		windowRef.addEventListener("scroll", handleScroll, true);
 		return () => {
+			ownerDocument.removeEventListener("pointerdown", recordPointerPosition, true);
+			ownerDocument.removeEventListener("mousedown", recordPointerPosition, true);
+			ownerDocument.removeEventListener("pointermove", recordPointerPosition, true);
+			ownerDocument.removeEventListener("mousemove", recordPointerPosition, true);
+			ownerDocument.documentElement?.removeEventListener(
+				"mouseleave",
+				clearPointerPosition
+			);
+			windowRef.removeEventListener("blur", clearPointerPosition);
 			ownerDocument.removeEventListener("pointerdown", handlePointer, true);
 			ownerDocument.removeEventListener("pointerdown", handlePointerDown, true);
 			ownerDocument.removeEventListener("mousedown", handlePointerDown, true);

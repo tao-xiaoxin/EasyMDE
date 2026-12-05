@@ -42,7 +42,8 @@ export type EditorContextMenuDemandController = Readonly<{
 		surface: EditorContextMenuSurface,
 		position: Readonly<{ x: number; y: number }>,
 		target: Element | null,
-		activation: "keyboard" | "pointer"
+		activation: "keyboard" | "pointer",
+		restingPointer?: Readonly<{ x: number; y: number }>
 	) => void;
 	readOpen: () => OpenState | null;
 	readPending: () => PendingOpenDemand | null;
@@ -213,7 +214,10 @@ export function useEditorContextMenuDemand(input: Readonly<{
 					current.activation,
 					preparedSelection
 				),
-				generation: current.generation
+				generation: current.generation,
+				...(current.restingPointer
+					? { restingPointer: current.restingPointer }
+					: {})
 			};
 		} catch (error) {
 			// A visible menu whose block no longer exists in the owner's accepted
@@ -385,6 +389,9 @@ export function useEditorContextMenuDemand(input: Readonly<{
 						pending.state.activation
 					),
 					generation: pending.state.generation,
+					...(pending.state.restingPointer
+						? { restingPointer: pending.state.restingPointer }
+						: {}),
 					...(pending.state.scrollBaseline
 						? { scrollBaseline: pending.state.scrollBaseline }
 						: {})
@@ -467,7 +474,8 @@ export function useEditorContextMenuDemand(input: Readonly<{
 		surface: EditorContextMenuSurface,
 		position: Readonly<{ x: number; y: number }>,
 		target: Element | null,
-		activation: "keyboard" | "pointer"
+		activation: "keyboard" | "pointer",
+		restingPointer?: Readonly<{ x: number; y: number }>
 	): void => {
 		const previousAction = actionPromiseRef.current;
 		if (previousAction?.cancel) {
@@ -568,6 +576,7 @@ export function useEditorContextMenuDemand(input: Readonly<{
 					activation
 				),
 				generation,
+				...(restingPointer ? { restingPointer } : {}),
 				...(pendingScrollBaseline ? { scrollBaseline: pendingScrollBaseline } : {})
 			};
 		} catch (error) {

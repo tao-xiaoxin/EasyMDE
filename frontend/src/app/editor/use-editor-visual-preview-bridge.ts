@@ -467,6 +467,15 @@ export function useEditorVisualPreviewBridge({
       if ('empty' === status || 'error' === status) {
         acceptedPreviewMarkdownRef.current = null;
         formalPreviewFreshnessRef.current = null;
+        if ('empty' === status) {
+          const surface = previewRuntimeRef.current?.surface ?? null;
+          for (const waiter of Array.from(formalPreviewWaitersRef.current)) {
+            if ('' === waiter.markdown.trim()) {
+              formalPreviewWaitersRef.current.delete(waiter);
+              waiter.resolve(surface);
+            }
+          }
+        }
         settleFormalPreviewWaiters(null, null);
       }
       if ('empty' === status) setVisualPreviewSnapshot(null);

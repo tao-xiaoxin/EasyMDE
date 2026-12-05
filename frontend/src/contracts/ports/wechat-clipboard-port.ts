@@ -5,6 +5,7 @@ export type WechatClipboardFailureCode =
   | 'wechat-clipboard-unsupported'
   | 'wechat-copy-failed'
   | 'wechat-copy-unexpected-error'
+  | 'wechat-preview-empty'
   | 'wechat-preview-unavailable'
   | 'wechat-png-clipboard-failed'
   | 'wechat-png-limit-exceeded'

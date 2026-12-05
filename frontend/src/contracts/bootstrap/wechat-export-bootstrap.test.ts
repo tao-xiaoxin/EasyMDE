@@ -10,7 +10,7 @@ function validBootstrap() {
   return {
     enabled: true,
     pngConversionEnabled: false,
-    strings: { failed: 'x', failedWithUploads: 'x', success: 'x', unsupported: 'x' },
+    strings: { empty: 'x', failed: 'x', failedWithUploads: 'x', success: 'x', unsupported: 'x' },
     wechatMathAtlasContentVersion: atlasContentVersion,
     wechatMathAtlasUrl: atlasUrl
   };
@@ -24,6 +24,7 @@ describe('parseWechatExportBootstrap', () => {
       wechatMathAtlasContentVersion: atlasContentVersion,
       wechatMathAtlasUrl: atlasUrl,
       strings: {
+        empty: 'No content to copy.',
         failed: 'Copy failed.',
         failedWithUploads: 'Copy failed after uploading images.',
         success: 'Copied.',
@@ -35,6 +36,7 @@ describe('parseWechatExportBootstrap', () => {
       wechatMathAtlasContentVersion: atlasContentVersion,
       wechatMathAtlasUrl: atlasUrl,
       strings: {
+        empty: 'No content to copy.',
         failed: 'Copy failed.',
         failedWithUploads: 'Copy failed after uploading images.',
         success: 'Copied.',
@@ -112,7 +114,11 @@ describe('parseWechatExportBootstrap', () => {
       .toThrow('wechat-export-string-invalid');
     expect(() => parseWechatExportBootstrap({
       ...validBootstrap(),
-      strings: { failed: 'x', success: 'x', unsupported: 'x' }
+      strings: { empty: 'x', failed: 'x', success: 'x', unsupported: 'x' }
+    }, assetBaseUrl)).toThrow('wechat-export-string-invalid');
+    expect(() => parseWechatExportBootstrap({
+      ...validBootstrap(),
+      strings: { failed: 'x', failedWithUploads: 'x', success: 'x', unsupported: 'x' }
     }, assetBaseUrl)).toThrow('wechat-export-string-invalid');
     expect(() => parseWechatExportBootstrap({
       ...validBootstrap(),

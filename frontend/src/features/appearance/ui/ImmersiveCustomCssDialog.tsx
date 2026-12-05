@@ -329,6 +329,11 @@ export function ImmersiveCustomCssDialog({
       });
       return () => lease.dispose();
     } catch {
+      styleElement.disabled = true;
+      styleElement.sheet.disabled = true;
+      setScopedPreviewCss('');
+      setPreviewStatus('unavailable');
+      setPreviewErrorCode(undefined);
       return undefined;
     }
   }, [scopedPreviewCss]);

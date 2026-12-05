@@ -24,7 +24,8 @@ import {
 } from './immersive-custom-css-presets';
 import {
   formatBlock,
-  parseCssDeclarations
+  parseCssDeclarations,
+  splitTopLevelCssBlocks
 } from './immersive-custom-css-scanner';
 
 describe('immersive-custom-css-helpers', () => {
@@ -613,5 +614,22 @@ describe('immersive-custom-css-helpers', () => {
       parsed.preservedOrder
     );
     expect(aligned.beforeCode).toBe(oversizedArticle);
+  });
+
+  it('trims long internal CSS whitespace runs in linear time without regex backtracking', () => {
+    const paddedRule = `  p { color:${' '.repeat(28_000)}red; }  `;
+    const start = performance.now();
+    const blocks = splitTopLevelCssBlocks(paddedRule);
+    const elapsedMs = performance.now() - start;
+
+    expect(blocks).toEqual([
+      {
+        kind: 'rule',
+        selector: 'p',
+        body: `color:${' '.repeat(28_000)}red;`,
+        raw: `p { color:${' '.repeat(28_000)}red; }`
+      }
+    ]);
+    expect(elapsedMs).toBeLessThan(100);
   });
 });

@@ -16,8 +16,26 @@ type CssScannerVisitor = Readonly<{
   onChar?: (ch: string, index: number, state: CssScanState) => void;
 }>;
 
+function isCssWhitespace(ch: string): boolean {
+  return (
+    ' ' === ch
+    || '\t' === ch
+    || '\r' === ch
+    || '\n' === ch
+    || '\f' === ch
+  );
+}
+
 function trimCssWhitespace(value: string): string {
-  return value.replace(/^[ \t\r\n\f]+|[ \t\r\n\f]+$/g, '');
+  let start = 0;
+  let end = value.length;
+  while (start < end && isCssWhitespace(value[start] ?? '')) {
+    start += 1;
+  }
+  while (end > start && isCssWhitespace(value[end - 1] ?? '')) {
+    end -= 1;
+  }
+  return 0 === start && value.length === end ? value : value.slice(start, end);
 }
 
 function collapseCssWhitespace(value: string): string {

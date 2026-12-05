@@ -302,6 +302,7 @@ export function useEditorAppearanceBridge({
           if (
             !allowDeletedFallback
             || !rootActiveRef.current
+            || codeThemePreparationGenerationRef.current !== generation
             || isCustomCssAvailable(appearanceSnapshotRef.current.state)
             || null !== pendingApplyTargetRef.current
           ) {

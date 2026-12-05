@@ -640,6 +640,47 @@ final class RestPermissionsTest extends WP_UnitTestCase
         }
     }
 
+    public function test_custom_css_save_succeeds_when_concurrent_write_already_stored_identical_library()
+    {
+        $user_id = self::factory()->user->create(array('role' => 'administrator'));
+        wp_set_current_user($user_id);
+
+        $concurrent_commit_fired = false;
+        $simulate_concurrent_identical_commit = null;
+        $simulate_concurrent_identical_commit = static function (
+            $check,
+            $object_id,
+            $meta_key,
+            $meta_value
+        ) use ($user_id, &$concurrent_commit_fired, &$simulate_concurrent_identical_commit) {
+            if ((int) $object_id === (int) $user_id && 'easymde_custom_css_library' === $meta_key) {
+                $concurrent_commit_fired = true;
+                remove_filter('update_user_metadata', $simulate_concurrent_identical_commit, 10);
+                update_user_meta($user_id, 'easymde_custom_css_library', $meta_value);
+            }
+
+            return $check;
+        };
+
+        add_filter('update_user_metadata', $simulate_concurrent_identical_commit, 10, 4);
+        try {
+            $request = new WP_REST_Request('POST', '/easymde/v1/custom-css');
+            $request->set_body_params(
+                array(
+                    'articleThemeName' => 'Concurrent Save',
+                    'codeThemeName'    => 'Concurrent Code',
+                    'css'              => 'p { color: navy; }',
+                )
+            );
+            $response = rest_do_request($request);
+            $this->assertTrue($concurrent_commit_fired);
+            $this->assertSame(200, $response->get_status());
+            $this->assertCount(1, $response->get_data()['customCss']);
+        } finally {
+            remove_filter('update_user_metadata', $simulate_concurrent_identical_commit, 10);
+        }
+    }
+
     public function test_revision_history_requires_access_to_the_specific_post()
     {
         $owner_id = self::factory()->user->create(array('role' => 'editor'));

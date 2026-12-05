@@ -102,7 +102,15 @@ test('immersive Custom CSS expanded editor expands cleanly inside the dialog gri
   );
   assert.match(
     css,
-    /\.easymde-immersive-custom-css-dialog > header\[hidden\][\s\S]*\.easymde-immersive-custom-css-dialog > \.easymde-immersive-custom-css-names\[hidden\][\s\S]*\.easymde-immersive-custom-css-dialog > footer\[hidden\][\s\S]*display:\s*none;/s
+    /\.easymde-immersive-custom-css-dialog > header\[hidden\],\s*\.easymde-immersive-custom-css-dialog > \.easymde-immersive-custom-css-names\[hidden\],\s*\.easymde-immersive-custom-css-dialog > footer\[hidden\],\s*\.easymde-immersive-custom-css-dialog \.easymde-immersive-custom-css-preview\[hidden\],\s*\.easymde-immersive-custom-css-dialog \.easymde-immersive-custom-css-actions\[hidden\]\s*\{[^}]*display:\s*none;/s
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-theme-options\s*\{[^}]*box-sizing:\s*border-box;/s
+  );
+  assert.match(
+    css,
+    /@media \(max-width:\s*640px\)\s*\{[\s\S]*?\.easymde-immersive-custom-css-actions\s*\{[^}]*flex-wrap:\s*wrap;[^}]*\}[\s\S]*?\.easymde-immersive-custom-css-actions button,\s*\.easymde-immersive-custom-css-actions button\.is-primary\s*\{[^}]*min-width:\s*0;[^}]*padding-inline:\s*8px;/s
   );
 });
 

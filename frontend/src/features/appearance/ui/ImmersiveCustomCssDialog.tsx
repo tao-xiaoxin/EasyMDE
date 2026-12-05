@@ -779,11 +779,11 @@ export function ImmersiveCustomCssDialog({
                   <span>{strings.previewHelp}</span>
                 </small>
               </div>
-              <div>
+              <div style={previewStyle}>
                 <style key={scopedPreviewCss} ref={previewStyleRef}>
                   {scopedPreviewCss}
                 </style>
-                <PreviewContent strings={strings} style={previewStyle} />
+                <PreviewContent strings={strings} />
               </div>
             </section>
 

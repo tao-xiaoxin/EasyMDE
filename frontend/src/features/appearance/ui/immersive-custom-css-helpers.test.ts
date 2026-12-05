@@ -594,7 +594,9 @@ describe('immersive-custom-css-helpers', () => {
       parsed400.codeCustomCss,
       parsed400.preservedOrder
     );
-    expect(reordered400.startsWith('pre { color: blue; }\n\n.r0{color:green}')).toBe(true);
+    expect(reordered400).toBe(
+      `pre { color: blue; }\n\n${editedRules.replace(/\n/g, '\n\n')}`
+    );
 
     const parsed = parseImmersiveCustomCss('pre { color: red; }\n\np { color: blue; }');
     if (!parsed.preservedOrder) throw new Error('preserved-order-missing');

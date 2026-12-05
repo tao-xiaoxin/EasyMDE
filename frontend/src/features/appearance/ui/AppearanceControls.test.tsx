@@ -22,6 +22,7 @@ import {
   AppearanceControls,
   type AppearanceControlsSession
 } from './AppearanceControls';
+import { ImmersiveThemeSelect } from './ImmersiveThemeSelect';
 
 const bootstrap: AppearanceBootstrap = {
   articleThemes: [
@@ -3205,7 +3206,10 @@ describe('AppearanceControls', () => {
       expect(saveCustomCss).toHaveBeenCalledTimes(1);
     });
     const savedCss = saveCustomCss.mock.calls[0]?.[0]?.css as string;
-    expect(savedCss).toContain('--easymde-primary-color: #ABCDEF;');
+    const manualIndex = savedCss.lastIndexOf('--easymde-primary-color: #ABCDEF;');
+    const visualIndex = savedCss.lastIndexOf('--easymde-primary-color: #654321;');
+    expect(manualIndex).toBeGreaterThan(-1);
+    expect(manualIndex).toBeGreaterThan(visualIndex);
   });
 
   it('rejects combined split-pane drafts exceeding 30,000 bytes even when each pane is under 30,000 bytes', async () => {
@@ -3242,6 +3246,12 @@ describe('AppearanceControls', () => {
       chunk20k
     );
     await user.click(within(dialog).getByRole('tab', { name: 'Code CSS' }));
+    for (const [css] of previewCustomCss.mock.calls) {
+      expect(new TextEncoder().encode(String(css)).length).toBeLessThanOrEqual(
+        30_000
+      );
+    }
+    previewCustomCss.mockClear();
     updateCodeMirrorValue(
       within(dialog).getByRole('textbox', { name: 'Custom CSS code' }),
       chunk20k.replace(/\.a/g, 'pre')
@@ -3259,5 +3269,220 @@ describe('AppearanceControls', () => {
     ).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(previewCustomCss).not.toHaveBeenCalled();
+  });
+
+  it('sets fallback preview variables on the preview wrapper instead of inline on .easymde-custom-theme-preview', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort()}
+        onFailure={vi.fn()}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    const preview = dialog.querySelector<HTMLElement>(
+      '.easymde-custom-theme-preview'
+    );
+    expect(preview).not.toBeNull();
+    expect(preview?.style.getPropertyValue('--easymde-primary-color')).toBe('');
+    expect(
+      preview?.parentElement?.style.getPropertyValue('--easymde-primary-color')
+    ).toBe('#3B82F6');
+  });
+
+  it('keeps listbox focusable when the currently focused custom option is removed while open', async () => {
+    const user = userEvent.setup();
+    const initialOptions = [
+      { id: 'default', label: 'Default', swatch: '#1d2327' },
+      {
+        group: 'custom' as const,
+        id: 'custom:alpha',
+        label: 'Alpha',
+        swatch: '#123456'
+      },
+      {
+        group: 'custom' as const,
+        id: 'custom:beta',
+        label: 'Beta',
+        swatch: '#654321'
+      }
+    ];
+    const { rerender } = render(
+      <ImmersiveThemeSelect
+        customGroupLabel="Custom themes"
+        label="Article theme"
+        onChange={vi.fn()}
+        options={initialOptions}
+        value="default"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Article theme' }));
+    const alphaOption = screen.getByRole('option', { name: 'Alpha' });
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(alphaOption);
+
+    rerender(
+      <ImmersiveThemeSelect
+        customGroupLabel="Custom themes"
+        label="Article theme"
+        onChange={vi.fn()}
+        options={initialOptions.filter((option) => option.id !== 'custom:alpha')}
+        value="default"
+      />
+    );
+
+    const defaultOption = screen.getByRole('option', { name: 'Default' });
+    await waitFor(() => {
+      expect(defaultOption.getAttribute('tabindex')).toBe('0');
+      expect(document.activeElement).toBe(defaultOption);
+    });
+  });
+
+  it('includes vertical border thickness in border-box listbox maxHeight so short menus do not clip', async () => {
+    const user = userEvent.setup();
+    render(
+      <ImmersiveThemeSelect
+        label="Article theme"
+        onChange={vi.fn()}
+        options={[
+          { id: 'default', label: 'Default', swatch: '#1d2327' },
+          { id: 'newsprint', label: 'Newsprint', swatch: '#3c70c6' }
+        ]}
+        value="default"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Article theme' }));
+    const listbox = screen.getByRole('listbox', { name: 'Article theme' });
+    Object.defineProperty(listbox, 'scrollHeight', {
+      configurable: true,
+      value: 104
+    });
+    Object.defineProperty(listbox, 'clientHeight', {
+      configurable: true,
+      value: 104
+    });
+    Object.defineProperty(listbox, 'offsetHeight', {
+      configurable: true,
+      value: 106
+    });
+    fireEvent(window, new Event('resize'));
+
+    await waitFor(() => {
+      expect(listbox.style.maxHeight).toBe('106px');
+    });
+  });
+
+  it('does not emit themeApplyFailed when AppearanceControls unmounts while a successful save apply is pending, but still reports real post-unmount apply failures', async () => {
+    const user = userEvent.setup();
+    let resolveApplySuccess: ((applied: boolean) => void) | undefined;
+    const onNotificationSuccess = vi.fn();
+    const savedItem = {
+      articleThemeName: 'Remount Theme',
+      codeThemeName: 'Remount Code',
+      css: '.remount { color: teal; }',
+      id: 'remount-theme',
+      scopedCss: '.easymde-rendered-content .remount { color: teal; }'
+    };
+    const saveCustomCss = vi.fn().mockResolvedValue({
+      item: savedItem,
+      snapshot: {
+        customCss: [savedItem],
+        state: {
+          codeTheme: 'atom-one-dark',
+          customCssId: 'remount-theme',
+          markdownTheme: 'custom'
+        }
+      },
+      status: 'saved' as const
+    });
+    const applyStateSuccess = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveApplySuccess = resolve;
+        })
+    );
+
+    const first = render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ applyState: applyStateSuccess, saveCustomCss })}
+        onFailure={vi.fn()}
+        onNotification={onNotificationSuccess}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog1 = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    await user.click(within(dialog1).getByRole('button', { name: 'Apply theme' }));
+    await waitFor(() => {
+      expect(applyStateSuccess).toHaveBeenCalledTimes(1);
+    });
+    first.unmount();
+    await act(async () => {
+      resolveApplySuccess?.(true);
+    });
+    await waitFor(() => {
+      expect(onNotificationSuccess).toHaveBeenCalledWith({
+        id: 'appearance-custom-css',
+        message: bootstrap.strings.cssSaved,
+        type: 'success'
+      });
+    });
+
+    let resolveApplyFailure: ((applied: boolean) => void) | undefined;
+    const onNotificationFailure = vi.fn();
+    const applyStateFailure = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveApplyFailure = resolve;
+        })
+    );
+    const second = render(
+      <AppearanceControls
+        bootstrap={bootstrap}
+        port={createPort({ applyState: applyStateFailure, saveCustomCss })}
+        onFailure={vi.fn()}
+        onNotification={onNotificationFailure}
+        onReady={vi.fn()}
+        messageAlertTimer={messageAlertTimer}
+        variant="immersive"
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Create custom theme' }));
+    const dialog2 = await screen.findByRole('dialog', {
+      name: 'Create custom CSS theme'
+    });
+    await user.click(within(dialog2).getByRole('button', { name: 'Apply theme' }));
+    await waitFor(() => {
+      expect(applyStateFailure).toHaveBeenCalledTimes(1);
+    });
+    second.unmount();
+    await act(async () => {
+      resolveApplyFailure?.(false);
+    });
+    await waitFor(() => {
+      expect(onNotificationFailure).toHaveBeenCalledWith({
+        id: 'appearance-custom-css',
+        message: bootstrap.strings.themeApplyFailed,
+        type: 'error'
+      });
+    });
   });
 });

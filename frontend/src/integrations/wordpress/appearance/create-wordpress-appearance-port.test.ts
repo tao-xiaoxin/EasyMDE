@@ -1108,23 +1108,27 @@ describe('createWordPressAppearancePort', () => {
     let resolveFirst: ((value: unknown) => void) | undefined;
     options.apiFetch
       .mockImplementationOnce(
-        () =>
+        (request: { method?: string; url?: string }) =>
           new Promise((resolve) => {
-            callOrder.push('delete-b-start');
+            callOrder.push(`${request.method ?? ''} ${request.url ?? ''}`);
             resolveFirst = resolve;
           })
       )
-      .mockImplementationOnce(async () => {
-        callOrder.push('delete-a-start');
-        return { customCss: [] };
-      });
+      .mockImplementationOnce(
+        async (request: { method?: string; url?: string }) => {
+          callOrder.push(`${request.method ?? ''} ${request.url ?? ''}`);
+          return { customCss: [] };
+        }
+      );
 
     const port = createWordPressAppearancePort(options);
     const firstDelete = port.deleteCustomCss('b-css');
     const secondDelete = port.deleteCustomCss('a-css');
 
     await vi.waitFor(() => {
-      expect(callOrder).toEqual(['delete-b-start']);
+      expect(callOrder).toEqual([
+        'DELETE https://example.test/wp-json/easymde/v1/custom-css/b-css'
+      ]);
     });
     resolveFirst?.({
       customCss: [options.bootstrap.customCss[0]]
@@ -1138,7 +1142,10 @@ describe('createWordPressAppearancePort', () => {
       status: 'deleted',
       customCss: []
     });
-    expect(callOrder).toEqual(['delete-b-start', 'delete-a-start']);
+    expect(callOrder).toEqual([
+      'DELETE https://example.test/wp-json/easymde/v1/custom-css/b-css',
+      'DELETE https://example.test/wp-json/easymde/v1/custom-css/a-css'
+    ]);
     port.dispose();
   });
 

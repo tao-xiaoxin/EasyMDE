@@ -265,7 +265,11 @@ final class ThemeStateRepository {
 			return true;
 		}
 
-		return false !== update_user_meta( $uid, $this->custom_css_user_meta_key, $next_value );
+		if ( false !== update_user_meta( $uid, $this->custom_css_user_meta_key, $next_value ) ) {
+			return true;
+		}
+
+		return get_user_meta( $uid, $this->custom_css_user_meta_key, true ) === $next_value;
 	}
 
 	public function get_custom_css_item( $id ) {

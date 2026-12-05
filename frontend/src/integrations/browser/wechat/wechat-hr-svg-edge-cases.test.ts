@@ -1002,13 +1002,25 @@ describe("wechat-hr-svg edge cases and regressions", () => {
 		});
 	});
 
-	describe("existing 46 article themes HR SVG parity", () => {
+	describe("registered article themes HR SVG parity", () => {
 		it("preserves byte-exact animal-island HR SVG projection and confirms no other article theme uses an HR SVG data URL", async () => {
+			const registrySource = readFileSync(
+				join(process.cwd(), "src/Theme/ArticleThemeRegistry.php"),
+				"utf8",
+			);
+			const registeredThemeFiles = Array.from(
+				registrySource.matchAll(
+					/=>\s*\$this->theme\(\s*'[^']+'[\s\S]*?'assets\/themes\/article\/([^']+\.css)'/g,
+				),
+				([, file]) => file,
+			).sort();
+			expect(registeredThemeFiles.length).toBeGreaterThan(0);
+
 			const themeDir = join(process.cwd(), "assets/themes/article");
 			const themeFiles = readdirSync(themeDir)
 				.filter((file) => file.endsWith(".css"))
 				.sort();
-			expect(themeFiles).toHaveLength(46);
+			expect(themeFiles).toEqual(registeredThemeFiles);
 
 			const hrSvgThemes: string[] = [];
 			let animalIslandHrBlock = "";

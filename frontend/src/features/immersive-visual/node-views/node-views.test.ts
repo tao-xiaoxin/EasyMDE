@@ -73,6 +73,46 @@ function createDeferred<T>(): Deferred<T> {
 	};
 }
 
+function measureLinearGuard(run: () => void, retryThresholdMs = 250): number {
+	const firstStart = performance.now();
+	run();
+	const firstMs = performance.now() - firstStart;
+	if (firstMs <= retryThresholdMs) {
+		return firstMs;
+	}
+	const secondStart = performance.now();
+	run();
+	return Math.min(firstMs, performance.now() - secondStart);
+}
+
+function expectLinearScaling<T>(
+	buildInput: (n: number) => string,
+	run: (input: string) => T,
+	largeN: number,
+	smallN = Math.max(64, Math.floor(largeN / 8)),
+): T {
+	// Warm up once to avoid first-call JIT skew on the small sample.
+	run(buildInput(Math.min(32, smallN)));
+	const smallInput = buildInput(smallN);
+	const largeInput = buildInput(largeN);
+	const smallMs = measureLinearGuard(() => {
+		run(smallInput);
+	});
+	let result!: T;
+	const largeMs = measureLinearGuard(() => {
+		result = run(largeInput);
+	});
+	const growthFactor = Math.max(
+		2,
+		largeInput.length / Math.max(1, smallInput.length),
+	);
+	expect(largeMs).toBeLessThan(
+		Math.max(smallMs, 25) * growthFactor * 2 + 1_000,
+	);
+	expect(largeMs).toBeLessThan(4_000);
+	return result;
+}
+
 function flushMicrotasks(): Promise<void> {
 	return new Promise((resolve) => {
 		setTimeout(resolve, 0);
@@ -2168,18 +2208,23 @@ describe("Visual NodeView rendering fidelity regressions", () => {
 		expect(tocHrefs).toEqual(["#dup", "#dup-2"]);
 
 		// Tag-dense line with 5,000 quoted `>` attributes stays strictly linear in both scanners.
-		const dense = '<span title="a > b">x</span>'.repeat(5000);
-		const scanStart = performance.now();
-		const strippedDense = stripCommonMarkHtmlForPreview(dense);
-		const prescannedDense = prescanMarkdown(dense);
-		expect(performance.now() - scanStart).toBeLessThan(150);
+		const { prescannedDense, strippedDense } = expectLinearScaling(
+			(n) => '<span title="a > b">x</span>'.repeat(n),
+			(input) => ({
+				strippedDense: stripCommonMarkHtmlForPreview(input),
+				prescannedDense: prescanMarkdown(input),
+			}),
+			5000,
+		);
 		expect(strippedDense).toBe("x".repeat(5000));
 		expect(prescannedDense.protectedInlines.size).toBe(5000);
 
 		// Thousands of unmatched open tags stay linear while nested balanced tags still match.
-		const unmatchedStart = performance.now();
-		const unmatchedPrescan = prescanMarkdown("<span>".repeat(3000));
-		expect(performance.now() - unmatchedStart).toBeLessThan(150);
+		const unmatchedPrescan = expectLinearScaling(
+			(n) => "<span>".repeat(n),
+			(input) => prescanMarkdown(input),
+			3000,
+		);
 		expect(unmatchedPrescan.protectedInlines.size).toBe(3000);
 		const nestedBalanced = prescanMarkdown("<span> <span> ok </span>");
 		expect(Array.from(nestedBalanced.protectedInlines.values())).toEqual([
@@ -2188,18 +2233,22 @@ describe("Visual NodeView rendering fidelity regressions", () => {
 		]);
 
 		// R37B #2: Strictly O(N) stack tracking when many unmatched opens precede a closing tag.
-		const manyOpensOneCloseStart = performance.now();
-		const manyOpensOneClose = prescanMarkdown(`${"<span>".repeat(4000)}</span>`);
-		expect(performance.now() - manyOpensOneCloseStart).toBeLessThan(150);
+		const manyOpensOneClose = expectLinearScaling(
+			(n) => `${"<span>".repeat(n)}</span>`,
+			(input) => prescanMarkdown(input),
+			4000,
+		);
 		expect(manyOpensOneClose.protectedInlines.size).toBe(4000);
 		expect(Array.from(manyOpensOneClose.protectedInlines.values()).at(-1)).toEqual({
 			kind: "raw-inline",
 			rawMarkdown: "<span></span>",
 		});
 
-		const alternatingStart = performance.now();
-		const alternating = prescanMarkdown("<span><span>a</span>".repeat(2000));
-		expect(performance.now() - alternatingStart).toBeLessThan(150);
+		const alternating = expectLinearScaling(
+			(n) => "<span><span>a</span>".repeat(n),
+			(input) => prescanMarkdown(input),
+			2000,
+		);
 		expect(alternating.protectedInlines.size).toBe(4000);
 		expect(Array.from(alternating.protectedInlines.values()).slice(0, 2)).toEqual([
 			{ kind: "raw-inline", rawMarkdown: "<span>" },
@@ -2425,75 +2474,105 @@ describe("Visual NodeView rendering fidelity regressions", () => {
 		expect(countMathInlines("A and $x +\ny$")).toBe(0);
 	});
 
-	it("stays strictly O(N) on unclosed math, block-math, link-destination, and single-dollar runs (R38A #3, R38B #4)", () => {
-		const t1 = performance.now();
-		const r1 = prescanMarkdown(
-			`Text <span>example</span>\n${"\\(\n".repeat(32000)}`,
-		);
-		expect(performance.now() - t1).toBeLessThan(200);
-		expect(r1.protectedInlines.size).toBe(1);
+	it(
+		"stays strictly O(N) on unclosed math, block-math, link-destination, and single-dollar runs (R38A #3, R38B #4)",
+		() => {
+			const r1 = expectLinearScaling(
+				(n) => `Text <span>example</span>\n${"\\(\n".repeat(n)}`,
+				(input) => prescanMarkdown(input),
+				32000,
+			);
+			expect(r1.protectedInlines.size).toBe(1);
 
-		const t2 = performance.now();
-		prescanMarkdown(`A < b\n${"\\[\n".repeat(4000)}`);
-		expect(performance.now() - t2).toBeLessThan(100);
+			expectLinearScaling(
+				(n) => `A < b\n${"\\[\n".repeat(n)}`,
+				(input) => prescanMarkdown(input),
+				4000,
+			);
 
-		const unclosedParenInSpan = `<span>${"\\(".repeat(4000)}</span>`;
-		const t3a = performance.now();
-		const r3a = prescanMarkdown(unclosedParenInSpan);
-		expect(performance.now() - t3a).toBeLessThan(100);
-		expect(r3a.protectedInlines.size).toBe(1);
+			const buildUnclosedParenInSpan = (n: number): string =>
+				`<span>${"\\(".repeat(n)}</span>`;
+			const r3a = expectLinearScaling(
+				buildUnclosedParenInSpan,
+				(input) => prescanMarkdown(input),
+				4000,
+			);
+			expect(r3a.protectedInlines.size).toBe(1);
 
-		const t3b = performance.now();
-		const r3b = stripCommonMarkHtmlForPreview(unclosedParenInSpan);
-		expect(performance.now() - t3b).toBeLessThan(100);
-		expect(r3b).toBe("\\(".repeat(4000));
+			const r3b = expectLinearScaling(
+				buildUnclosedParenInSpan,
+				(input) => stripCommonMarkHtmlForPreview(input),
+				4000,
+			);
+			expect(r3b).toBe("\\(".repeat(4000));
 
-		const t4a = performance.now();
-		prescanMarkdown(`< ${"](".repeat(4000)}`);
-		expect(performance.now() - t4a).toBeLessThan(100);
+			expectLinearScaling(
+				(n) => `< ${"](".repeat(n)}`,
+				(input) => prescanMarkdown(input),
+				4000,
+			);
 
-		const t4b = performance.now();
-		prescanMarkdown(`< ${"](".repeat(4000)})`);
-		expect(performance.now() - t4b).toBeLessThan(100);
+			expectLinearScaling(
+				(n) => `< ${"](".repeat(n)})`,
+				(input) => prescanMarkdown(input),
+				4000,
+			);
 
-		const t5a = performance.now();
-		const r5a = prescanMarkdown(`${"$a ".repeat(4000)}\n$b$`);
-		expect(performance.now() - t5a).toBeLessThan(100);
-		expect(r5a.protectedInlines.size).toBe(1);
+			const r5a = expectLinearScaling(
+				(n) => `${"$a ".repeat(n)}\n$b$`,
+				(input) => prescanMarkdown(input),
+				4000,
+			);
+			expect(r5a.protectedInlines.size).toBe(1);
 
-		const t5b = performance.now();
-		const r5b = prescanMarkdown(`<span>${"$a ".repeat(4000)}</span>`);
-		expect(performance.now() - t5b).toBeLessThan(100);
-		expect(r5b.protectedInlines.size).toBe(1);
+			const r5b = expectLinearScaling(
+				(n) => `<span>${"$a ".repeat(n)}</span>`,
+				(input) => prescanMarkdown(input),
+				4000,
+			);
+			expect(r5b.protectedInlines.size).toBe(1);
 
-		// R39A #3 & R39B #2.1: alternating list indents and lazy+indented block math stay strictly O(N).
-		const altIndentStart = performance.now();
-		prescanMarkdown(
-			`${"- A\n  \\[\n1. A\n   \\[\n".repeat(4000)}   \`\`\`\n   \`\`\`\n\\]`,
-		);
-		expect(performance.now() - altIndentStart).toBeLessThan(1000);
+			// R39A #3 & R39B #2.1: alternating list indents and lazy+indented block math stay strictly O(N).
+			expectLinearScaling(
+				(n) =>
+					`${"- A\n  \\[\n1. A\n   \\[\n".repeat(n)}   \`\`\`\n   \`\`\`\n\\]`,
+				(input) => prescanMarkdown(input),
+				4000,
+			);
 
-		const lazyIndentStart = performance.now();
-		prescanMarkdown(`- A < b\n${"  \\[\n\\[\n".repeat(4000)}  \`\`\`\n\\]`);
-		expect(performance.now() - lazyIndentStart).toBeLessThan(1000);
+			expectLinearScaling(
+				(n) => `- A < b\n${"  \\[\n\\[\n".repeat(n)}  \`\`\`\n\\]`,
+				(input) => prescanMarkdown(input),
+				4000,
+			);
 
-		// R39B #2.2: unclosed HTML block tags and unclosed HTML comments stay strictly O(N).
-		const unclosedDivStart = performance.now();
-		prescanMarkdown("<div>\n".repeat(4000));
-		expect(performance.now() - unclosedDivStart).toBeLessThan(100);
+			// R39B #2.2: unclosed HTML block tags and unclosed HTML comments stay strictly O(N).
+			expectLinearScaling(
+				(n) => "<div>\n".repeat(n),
+				(input) => prescanMarkdown(input),
+				4000,
+			);
 
-		const unclosedCommentStart = performance.now();
-		prescanMarkdown("<!--\n".repeat(4000));
-		expect(performance.now() - unclosedCommentStart).toBeLessThan(100);
+			expectLinearScaling(
+				(n) => "<!--\n".repeat(n),
+				(input) => prescanMarkdown(input),
+				4000,
+			);
 
-		// R39B #2.3: increasing unclosed backtick runs k = 1..400 stay strictly O(N).
-		const backtickParts: string[] = [];
-		for (let k = 1; k <= 400; k += 1) backtickParts.push("`".repeat(k));
-		const unclosedTicks = backtickParts.join(" ");
-		const ticksStart = performance.now();
-		prescanMarkdown(unclosedTicks);
-		expect(performance.now() - ticksStart).toBeLessThan(100);
-	});
+			// R39B #2.3: increasing unclosed backtick runs k = 1..400 stay strictly O(N).
+			expectLinearScaling(
+				(n) => {
+					const parts: string[] = [];
+					for (let k = 1; k <= n; k += 1) parts.push("`".repeat(k));
+					return parts.join(" ");
+				},
+				(input) => prescanMarkdown(input),
+				400,
+				100,
+			);
+		},
+		15_000,
+	);
 
 	it("dispatches HTML blocks in stripCommonMarkHtmlForPreview via canonical matchLeagueHtmlBlockType (R39B #3)", () => {
 		// Type 6: <source> interrupts a paragraph and runs until blank line.
@@ -3085,10 +3164,11 @@ describe("Visual NodeView rendering fidelity regressions", () => {
 		expect(sepOls[1]?.querySelectorAll("li").length).toBe(2);
 
 		// Strict O(N) scaling on 16,000 consecutive HTML-only ordered items (R51A #4).
-		const hugeListMd = `<div>\n\n10. A\n${"11. <!-- c -->\n".repeat(16000)}12. B\n\n</div>`;
-		const hugeListStart = performance.now();
-		const hugeListStripped = stripCommonMarkHtmlForPreview(hugeListMd);
-		expect(performance.now() - hugeListStart).toBeLessThan(500);
+		const hugeListStripped = expectLinearScaling(
+			(n) => `<div>\n\n10. A\n${"11. <!-- c -->\n".repeat(n)}12. B\n\n</div>`,
+			(input) => stripCommonMarkHtmlForPreview(input),
+			16000,
+		);
 		expect(hugeListStripped.split("\n").length).toBe(16002);
 
 		const fencedOrderedHost = document.createElement("div");

@@ -16,7 +16,14 @@ import { fileURLToPath } from 'node:url';
 import test, { before } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-import { validateFrontendBuild } from '../../scripts/verify-frontend-build.mjs';
+import {
+  validateCodeCopyProductionBuild,
+  validateFrontendBootstrapProductionBuild,
+  validateFrontendBuild,
+  validateFrontendEnhancementsProductionBuild,
+  validateFrontendMermaidProductionBuild,
+  validateFrontendProductionBuild
+} from '../../scripts/verify-frontend-build.mjs';
 
 const repoRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const outputRoot = join(repoRoot, '.cache/easymde-frontend-contract');
@@ -100,6 +107,100 @@ test('frontend TypeScript configuration enforces the approved strict baseline', 
   assert.equal(options.jsxFactory, 'createElement');
   assert.equal(options.skipLibCheck, true);
   assert.deepEqual(options.types, ['node', 'vite/client']);
+});
+
+test('every frontend Vite config file is covered by tsconfig, lint, and build scripts', () => {
+  const packageJson = readJson(join(repoRoot, 'package.json'));
+  const tsconfig = readJson(join(repoRoot, 'frontend/tsconfig.json'));
+  const tsconfigIncludes = new Set(tsconfig.include ?? []);
+  const lintScript = packageJson.scripts['lint:frontend'] ?? '';
+  const buildContractScript = packageJson.scripts['build:frontend-contract'] ?? '';
+  const buildFrontendScript = packageJson.scripts['build:frontend'] ?? '';
+  const checkProductionScript = packageJson.scripts['check:frontend-production'] ?? '';
+
+  const viteConfigs = readdirSync(join(repoRoot, 'frontend'))
+    .filter((name) => /^vite(?:\..+)?\.config\.ts$/.test(name))
+    .sort();
+
+  assert.ok(viteConfigs.length >= 10, 'expected contract and production Vite config files');
+
+  const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const scriptReferencesConfig = (script, configName) => new RegExp(
+    `(?:^|\\s)frontend/${escapeRegExp(configName)}(?:\\s|$)`
+  ).test(script);
+
+  const missingTsconfig = [];
+  const missingLint = [];
+  const missingBuild = [];
+  const missingProductionCheck = [];
+
+  for (const configName of viteConfigs) {
+    if (!tsconfigIncludes.has(configName)) {
+      missingTsconfig.push(configName);
+    }
+    if (!scriptReferencesConfig(lintScript, configName)) {
+      missingLint.push(configName);
+    }
+    if (configName === 'vite.config.ts') {
+      if (!scriptReferencesConfig(buildContractScript, configName)) {
+        missingBuild.push(configName);
+      }
+      continue;
+    }
+    if (!scriptReferencesConfig(buildFrontendScript, configName)) {
+      missingBuild.push(configName);
+    }
+    if (!scriptReferencesConfig(checkProductionScript, configName)) {
+      missingProductionCheck.push(configName);
+    }
+  }
+
+  assert.deepEqual(missingTsconfig, [], `Vite configs missing from frontend/tsconfig.json include: ${missingTsconfig.join(', ')}`);
+  assert.deepEqual(missingLint, [], `Vite configs missing from package.json lint:frontend: ${missingLint.join(', ')}`);
+  assert.deepEqual(missingBuild, [], `Vite configs missing from package.json build scripts: ${missingBuild.join(', ')}`);
+  assert.deepEqual(
+    missingProductionCheck,
+    [],
+    `Production Vite configs missing from package.json check:frontend-production: ${missingProductionCheck.join(', ')}`
+  );
+});
+
+test('root package excludes unauthorized frontend frameworks, bundlers, and SPA routers', () => {
+  const packageJson = readJson(join(repoRoot, 'package.json'));
+  const allPackages = [
+    ...Object.keys(packageJson.dependencies ?? {}),
+    ...Object.keys(packageJson.devDependencies ?? {}),
+    ...Object.keys(packageJson.optionalDependencies ?? {}),
+    ...Object.keys(packageJson.peerDependencies ?? {})
+  ];
+
+  const forbiddenPackages = new Set([
+    'webpack',
+    'next',
+    'vue',
+    'svelte',
+    'solid-js',
+    'parcel',
+    'esbuild-loader',
+    'react-router',
+    'react-router-dom',
+    '@tanstack/react-router',
+    '@wordpress/block-editor',
+    'jquery',
+    'easymde'
+  ]);
+  const forbiddenPrefixes = ['@angular/'];
+
+  const violations = allPackages.filter(
+    (name) => forbiddenPackages.has(name)
+      || forbiddenPrefixes.some((prefix) => name.startsWith(prefix))
+  );
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Unauthorized frontend frameworks, bundlers, or routers in package.json: ${violations.join(', ')}`
+  );
 });
 
 test('frontend contract build uses WordPress React and emits validated metadata', () => {
@@ -407,5 +508,88 @@ test('frontend validator rejects non-normalized manifest paths', () => {
     assert.throws(() => validateFrontendBuild(root), /normalized plugin-relative path/);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('public bundle validators reject wp.element, @wordpress/element, and React markers', () => {
+  const publicSpecs = [
+    {
+      dir: 'assets/build/code-copy',
+      entry: 'frontend/src/entrypoints/frontend-code-copy.ts',
+      marker: '\nwindow.wp.element.createElement("div");\n',
+      pattern: /WordPress element runtime in public bundle/,
+      validate: validateCodeCopyProductionBuild
+    },
+    {
+      dir: 'assets/build/frontend-enhancements',
+      entry: 'frontend/src/entrypoints/frontend-enhancements.ts',
+      marker: '\nconst pkg = "@wordpress/element";\n',
+      pattern: /WordPress element package marker in public bundle/,
+      validate: validateFrontendEnhancementsProductionBuild
+    },
+    {
+      dir: 'assets/build/frontend-bootstrap',
+      entry: 'frontend/src/entrypoints/frontend-bootstrap.ts',
+      marker: '\nconst runtime = "react-dom";\n',
+      pattern: /React runtime marker in public bundle/,
+      validate: validateFrontendBootstrapProductionBuild
+    },
+    {
+      dir: 'assets/build/frontend-mermaid',
+      entry: 'frontend/src/entrypoints/frontend-mermaid-runtime.ts',
+      marker: '\nconst runtime = "react";\n',
+      pattern: /React runtime marker in public bundle/,
+      validate: validateFrontendMermaidProductionBuild
+    }
+  ];
+
+  for (const spec of publicSpecs) {
+    const root = mkdtempSync(join(tmpdir(), 'easymde-public-bundle-'));
+    cpSync(join(repoRoot, spec.dir), root, { recursive: true });
+
+    try {
+      const manifest = readJson(join(root, 'manifest.json'));
+      const script = manifest[spec.entry].file;
+      appendFileSync(join(root, script), spec.marker);
+
+      assert.throws(() => spec.validate(root), spec.pattern, spec.dir);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('admin-editor validator rejects eagerly inlined ProseMirror or markdown-it runtime in initial entry', () => {
+  const committedBuildRoot = join(repoRoot, 'assets/build');
+  const ignoredDirs = new Set([
+    'admin-editor-loader',
+    'code-copy',
+    'editor-block-index-worker',
+    'frontend-bootstrap',
+    'frontend-enhancements',
+    'frontend-mermaid',
+    'media-picker',
+    'settings-center'
+  ]);
+
+  for (const [marker, expectedError] of [
+    ['\nconst viewDesc = node.pmViewDesc;\n', /eagerly inlined ProseMirror runtime/],
+    ['\nconst parser = "markdown-it";\n', /eagerly inlined markdown-it runtime/]
+  ]) {
+    const root = mkdtempSync(join(tmpdir(), 'easymde-admin-entry-'));
+    for (const entry of readdirSync(committedBuildRoot, { withFileTypes: true })) {
+      if (entry.isDirectory() && ignoredDirs.has(entry.name)) continue;
+      cpSync(join(committedBuildRoot, entry.name), join(root, entry.name), { recursive: true });
+    }
+
+    try {
+      const manifest = readJson(join(root, 'manifest.json'));
+      const entryScript = manifest['frontend/src/entrypoints/admin-editor.tsx'].file;
+      appendFileSync(join(root, entryScript), marker);
+
+      assert.throws(() => validateFrontendProductionBuild(root), expectedError);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 });

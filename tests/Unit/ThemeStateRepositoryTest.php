@@ -504,6 +504,87 @@ final class ThemeStateRepositoryTest extends WP_UnitTestCase
         $this->assertSame('"PingFangSC-regular", "PingFang SC"', $apple_fonts['pingfang-sc-regular']['fontFamily']);
     }
 
+    public function test_exposed_font_options_have_unique_normalized_font_stacks_and_exclude_legacy_aliases()
+    {
+        $repository = $this->theme_state_repository();
+        $options = $repository->get_theme_options_for_script(0)['fontOptions'];
+        $empty_sentinel_ids = array(
+            'customFonts' => array('none'),
+            'windowsFonts' => array('no-windows-font'),
+            'appleFonts' => array('no-apple-font'),
+            'serifOptions' => array('theme-default'),
+        );
+
+        $this->assertSame(array_keys($empty_sentinel_ids), array_keys($options));
+
+        foreach ($empty_sentinel_ids as $group => $allowed_empty_ids) {
+            $seen_ids = array();
+            $seen_stacks = array();
+
+            foreach ($options[$group] as $option) {
+                $id = (string) $option['id'];
+                $this->assertNotSame('', $id, $group);
+                $this->assertArrayNotHasKey($id, $seen_ids, sprintf('Duplicate font option id "%s" in %s.', $id, $group));
+                $seen_ids[$id] = true;
+
+                $normalized_stack = $this->normalize_font_family_stack($option['fontFamily']);
+                if ('' === $normalized_stack) {
+                    $this->assertContains(
+                        $id,
+                        $allowed_empty_ids,
+                        sprintf('Unexpected empty fontFamily sentinel "%s" in %s.', $id, $group)
+                    );
+                    continue;
+                }
+
+                $this->assertNotContains(
+                    $id,
+                    $allowed_empty_ids,
+                    sprintf('Expected sentinel "%s" in %s to keep an empty fontFamily.', $id, $group)
+                );
+                $this->assertArrayNotHasKey(
+                    $normalized_stack,
+                    $seen_stacks,
+                    sprintf(
+                        'Duplicate normalized fontFamily "%s" in %s ("%s" duplicates "%s").',
+                        $normalized_stack,
+                        $group,
+                        $id,
+                        isset($seen_stacks[$normalized_stack]) ? $seen_stacks[$normalized_stack] : ''
+                    )
+                );
+                $seen_stacks[$normalized_stack] = $id;
+            }
+        }
+
+        $aliases_method = new ReflectionMethod(ThemeStateRepository::class, 'get_legacy_font_option_aliases');
+        if (PHP_VERSION_ID < 80100) {
+            $aliases_method->setAccessible(true);
+        }
+        $legacy_aliases = $aliases_method->invoke($repository);
+
+        $this->assertIsArray($legacy_aliases);
+        $this->assertNotEmpty($legacy_aliases);
+
+        foreach ($legacy_aliases as $group => $group_aliases) {
+            $this->assertArrayHasKey($group, $options);
+            $exposed_ids = array_column($options[$group], 'id');
+
+            foreach ($group_aliases as $legacy_id => $canonical_id) {
+                $this->assertNotContains(
+                    $legacy_id,
+                    $exposed_ids,
+                    sprintf('Legacy font alias "%s" must not appear in exposed %s options.', $legacy_id, $group)
+                );
+                $this->assertContains(
+                    $canonical_id,
+                    $exposed_ids,
+                    sprintf('Legacy font alias "%s" must resolve to an exposed canonical option in %s.', $legacy_id, $group)
+                );
+            }
+        }
+    }
+
     public function test_filtered_theme_legacy_font_defaults_are_canonicalized_for_script()
     {
         $callback = static function ($themes) {
@@ -1037,6 +1118,22 @@ final class ThemeStateRepositoryTest extends WP_UnitTestCase
         $this->assertSame('microsoft-yahei', $state['windowsFont']);
         $this->assertSame('pingfang-sc-regular', $state['appleFont']);
         $this->assertSame('sans-serif-only', $state['serifFont']);
+    }
+
+    private function normalize_font_family_stack($font_family)
+    {
+        $families = array();
+        foreach (explode(',', (string) $font_family) as $part) {
+            $normalized = trim($part);
+            $normalized = trim($normalized, "\"'");
+            $normalized = preg_replace('/\s+/', ' ', $normalized);
+            $normalized = strtolower(trim((string) $normalized));
+            if ('' !== $normalized) {
+                $families[] = $normalized;
+            }
+        }
+
+        return implode(', ', $families);
     }
 
     private function theme_state_repository()

@@ -5,10 +5,15 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import {
+  ALLOWED_RUNTIME_SPDX_LICENSES,
+  assertAllowedRuntimeLicense,
+  assertProductionDependenciesCovered,
   bundledFrontendRows,
   bundledFrontendPackages,
+  checkNotice,
   composerRows,
   frontendRows,
+  isAllowedRuntimeLicense,
   renderNotices
 } from '../../scripts/third-party-notices.mjs';
 
@@ -125,4 +130,96 @@ test('compiled frontend notices describe all production browser bundles', () => 
     notices,
     /These packages are compiled into the production WordPress Editor entry\./
   );
+});
+
+test('every production package.json dependency is mapped to frontendRuntimeAssets or bundledFrontendPackages', () => {
+  assert.doesNotThrow(() => assertProductionDependenciesCovered(repoRoot));
+  assert.doesNotThrow(() => checkNotice(repoRoot));
+
+  const root = makeTempRoot();
+  try {
+    writeJson(root, 'package.json', {
+      dependencies: {
+        mermaid: '10.9.6',
+        'untracked-runtime-pkg': '1.0.0'
+      }
+    });
+
+    assert.throws(
+      () => assertProductionDependenciesCovered(root),
+      /Production package\.json dependencies must be accounted for[\s\S]*untracked-runtime-pkg/
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Composer and npm runtime licenses enforce the explicit SPDX allowlist', () => {
+  assert.deepEqual(
+    [...ALLOWED_RUNTIME_SPDX_LICENSES],
+    ['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'OFL-1.1']
+  );
+
+  assert.equal(isAllowedRuntimeLicense('MIT'), true);
+  assert.equal(isAllowedRuntimeLicense('ISC'), true);
+  assert.equal(isAllowedRuntimeLicense('BSD-2-Clause'), true);
+  assert.equal(isAllowedRuntimeLicense('BSD-3-Clause'), true);
+  assert.equal(isAllowedRuntimeLicense('Apache-2.0'), true);
+  assert.equal(isAllowedRuntimeLicense('OFL-1.1'), true);
+  assert.equal(isAllowedRuntimeLicense(['BSD-3-Clause', 'GPL-2.0-only', 'GPL-3.0-only']), true);
+  assert.equal(isAllowedRuntimeLicense('(MIT OR Apache-2.0)'), true);
+  assert.equal(isAllowedRuntimeLicense('Font data: SIL OFL-1.1; generator: MIT'), true);
+
+  assert.equal(isAllowedRuntimeLicense('GPL-3.0-only'), false);
+  assert.equal(isAllowedRuntimeLicense('AGPL-3.0-only'), false);
+  assert.equal(isAllowedRuntimeLicense('UNLICENSED'), false);
+  assert.equal(isAllowedRuntimeLicense(['GPL-3.0-only']), false);
+  assert.equal(isAllowedRuntimeLicense('MIT AND GPL-3.0-only'), false);
+  assert.equal(isAllowedRuntimeLicense('Font data: SIL OFL-1.1; generator: GPL-3.0-only'), false);
+  assert.equal(isAllowedRuntimeLicense(''), false);
+  assert.equal(isAllowedRuntimeLicense(undefined), false);
+
+  assert.throws(
+    () => assertAllowedRuntimeLicense('example/gpl-pkg', 'GPL-3.0-only'),
+    /Disallowed runtime license for example\/gpl-pkg/
+  );
+
+  // Composer lock entry with disallowed license fails.
+  const composerRoot = makeTempRoot();
+  try {
+    writeJson(composerRoot, 'composer.lock', {
+      packages: [
+        {
+          name: 'league/commonmark',
+          version: '2.8.2',
+          license: ['GPL-3.0-only']
+        }
+      ]
+    });
+
+    assert.throws(
+      () => composerRows(composerRoot),
+      /Disallowed runtime license for league\/commonmark/
+    );
+  } finally {
+    rmSync(composerRoot, { recursive: true, force: true });
+  }
+
+  // Bundled npm lock entry with disallowed license fails.
+  const npmRoot = makeTempRoot();
+  try {
+    const lock = JSON.parse(readFileSync(join(repoRoot, 'package-lock.json'), 'utf8'));
+    lock.packages['node_modules/mermaid'] = {
+      ...lock.packages['node_modules/mermaid'],
+      license: 'GPL-3.0-only'
+    };
+    writeJson(npmRoot, 'package-lock.json', lock);
+
+    assert.throws(
+      () => bundledFrontendRows(npmRoot),
+      /Disallowed runtime license for mermaid/
+    );
+  } finally {
+    rmSync(npmRoot, { recursive: true, force: true });
+  }
 });

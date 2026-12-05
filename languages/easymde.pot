@@ -32,11 +32,11 @@ msgstr ""
 msgid "Pasted image upload is disabled. Use Insert Image to upload a file."
 msgstr ""
 
-#: src/Admin/AdminAssets.php:522 src/Admin/AdminEditorStrings.php:328
+#: src/Admin/AdminAssets.php:522 src/Admin/AdminEditorStrings.php:329
 msgid "Preview"
 msgstr ""
 
-#: src/Admin/AdminAssets.php:523 src/Admin/AdminEditorStrings.php:324
+#: src/Admin/AdminAssets.php:523 src/Admin/AdminEditorStrings.php:325
 #: src/Admin/SettingsCenterStrings.php:378
 msgid "Markdown"
 msgstr ""
@@ -301,7 +301,7 @@ msgstr ""
 msgid "Close custom CSS theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:191 src/Admin/AdminEditorStrings.php:303
+#: src/Admin/AdminEditorStrings.php:191 src/Admin/AdminEditorStrings.php:304
 #: src/Admin/SettingsCenterStrings.php:303
 #: src/Admin/SettingsCenterStrings.php:387
 msgid "Close"
@@ -415,7 +415,7 @@ msgstr ""
 msgid "Starter preset"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:219 src/Admin/AdminEditorStrings.php:249
+#: src/Admin/AdminEditorStrings.php:219 src/Admin/AdminEditorStrings.php:250
 msgid "EasyMDE Blue"
 msgstr ""
 
@@ -503,8 +503,8 @@ msgstr ""
 msgid "Back to theme variables"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:243 src/Admin/AdminEditorStrings.php:302
-#: src/Admin/AdminEditorStrings.php:446 src/Admin/SettingsCenterStrings.php:23
+#: src/Admin/AdminEditorStrings.php:243 src/Admin/AdminEditorStrings.php:303
+#: src/Admin/AdminEditorStrings.php:447 src/Admin/SettingsCenterStrings.php:23
 msgid "Cancel"
 msgstr ""
 
@@ -528,1133 +528,1137 @@ msgstr ""
 msgid "Save changes"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:250
+#: src/Admin/AdminEditorStrings.php:249
+msgid "Save as new"
+msgstr ""
+
+#: src/Admin/AdminEditorStrings.php:251
 msgid "EasyMDE Blue Code"
 msgstr ""
 
 #. translators: %s: Custom CSS color variable label.
-#: src/Admin/AdminEditorStrings.php:252
+#: src/Admin/AdminEditorStrings.php:253
 #, php-format
 msgid "%s color picker"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:253
+#: src/Admin/AdminEditorStrings.php:254
 msgid "Current theme variables"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:254
+#: src/Admin/AdminEditorStrings.php:255
 msgid "Add custom rules below"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:255
+#: src/Admin/AdminEditorStrings.php:256
 msgid "Heading 1 preview sample"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:256
+#: src/Admin/AdminEditorStrings.php:257
 msgid "Heading 2 preview sample"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:257
+#: src/Admin/AdminEditorStrings.php:258
 msgid ""
 "This body text demonstrates the current theme typography, spacing, and "
 "layout."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:258
+#: src/Admin/AdminEditorStrings.php:259
 msgid "Theme preview with"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:259
+#: src/Admin/AdminEditorStrings.php:260
 msgid "bold text"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:260
+#: src/Admin/AdminEditorStrings.php:261
 msgid "italic text"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:261
+#: src/Admin/AdminEditorStrings.php:262
 msgid "deleted text"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:262
+#: src/Admin/AdminEditorStrings.php:263
 msgid "highlight"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:263
+#: src/Admin/AdminEditorStrings.php:264
 msgid "inline code"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:264
+#: src/Admin/AdminEditorStrings.php:265
 msgid "Theme preview"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:265
+#: src/Admin/AdminEditorStrings.php:266
 msgid "Blockquote and callout styling preview."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:266
+#: src/Admin/AdminEditorStrings.php:267
 msgid "Unordered list item"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:267
+#: src/Admin/AdminEditorStrings.php:268
 msgid "Completed task"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:268
+#: src/Admin/AdminEditorStrings.php:269
 msgid "Ordered list item"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:269
+#: src/Admin/AdminEditorStrings.php:270
 msgid "Second step"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:270
+#: src/Admin/AdminEditorStrings.php:271
 msgid "Header"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:271
+#: src/Admin/AdminEditorStrings.php:272
 msgid "Content"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:272
+#: src/Admin/AdminEditorStrings.php:273
 msgid "Link color preview"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:273
+#: src/Admin/AdminEditorStrings.php:274
 msgid "NOTE"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:274
+#: src/Admin/AdminEditorStrings.php:275
 msgid "TIP"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:275
+#: src/Admin/AdminEditorStrings.php:276
 msgid "WARNING"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:276
+#: src/Admin/AdminEditorStrings.php:277
 msgid "CAUTION"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:277
+#: src/Admin/AdminEditorStrings.php:278
 msgid "Information"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:278
+#: src/Admin/AdminEditorStrings.php:279
 msgid "Success"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:279
+#: src/Admin/AdminEditorStrings.php:280
 msgid "Warning"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:280
+#: src/Admin/AdminEditorStrings.php:281
 msgid "Danger"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:281
+#: src/Admin/AdminEditorStrings.php:282
 msgid "Additional details"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:282
+#: src/Admin/AdminEditorStrings.php:283
 msgid "Longer supporting content can be previewed here."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:283
+#: src/Admin/AdminEditorStrings.php:284
 msgid "Definition list"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:284
+#: src/Admin/AdminEditorStrings.php:285
 msgid "Used to explain terms or add structured details."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:285
+#: src/Admin/AdminEditorStrings.php:286
 msgid "Tertiary heading and supporting content"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:286
+#: src/Admin/AdminEditorStrings.php:287
 msgid ""
 "Images, mathematical formulas, and footnotes use the body text system. "
 "Example footnote"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:287
+#: src/Admin/AdminEditorStrings.php:288
 msgid "[1] Footnote and supporting text color sample."
 msgstr ""
 
 #. translators: Separator between inline Custom CSS preview examples.
-#: src/Admin/AdminEditorStrings.php:289
+#: src/Admin/AdminEditorStrings.php:290
 msgctxt "inline Custom CSS preview separator"
 msgid ", "
 msgstr ""
 
 #. translators: Conjunction before the keyboard shortcut in the inline Custom CSS preview.
-#: src/Admin/AdminEditorStrings.php:291
+#: src/Admin/AdminEditorStrings.php:292
 msgctxt "inline Custom CSS preview conjunction"
 msgid "and "
 msgstr ""
 
 #. translators: Sentence-ending punctuation in the inline Custom CSS preview.
-#: src/Admin/AdminEditorStrings.php:293
+#: src/Admin/AdminEditorStrings.php:294
 msgctxt "inline Custom CSS preview sentence end"
 msgid "."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:299
+#: src/Admin/AdminEditorStrings.php:300
 msgid "Auto save"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:300
+#: src/Admin/AdminEditorStrings.php:301
 msgid "Auto save is enabled"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:301
+#: src/Admin/AdminEditorStrings.php:302
 msgid "Article outline"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:304
+#: src/Admin/AdminEditorStrings.php:305
 msgid "Column"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:305 src/Admin/AdminEditorStrings.php:524
+#: src/Admin/AdminEditorStrings.php:306 src/Admin/AdminEditorStrings.php:525
 msgid "Edit"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:306
+#: src/Admin/AdminEditorStrings.php:307
 msgid "Edit mode"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:307
+#: src/Admin/AdminEditorStrings.php:308
 msgid "Editor settings"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:308
+#: src/Admin/AdminEditorStrings.php:309
 msgid "Enter immersive writing"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:309
+#: src/Admin/AdminEditorStrings.php:310
 msgid "Expand"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:310
+#: src/Admin/AdminEditorStrings.php:311
 msgid "Exit immersive writing"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:311
+#: src/Admin/AdminEditorStrings.php:312
 msgid "Close outline"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:312
+#: src/Admin/AdminEditorStrings.php:313
 msgid "History"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:313
+#: src/Admin/AdminEditorStrings.php:314
 msgid "No revisions are available."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:314
+#: src/Admin/AdminEditorStrings.php:315
 msgid "Revisions could not be loaded."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:315
+#: src/Admin/AdminEditorStrings.php:316
 msgid "Loading revisions..."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:316
+#: src/Admin/AdminEditorStrings.php:317
 msgid "All"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:317
+#: src/Admin/AdminEditorStrings.php:318
 msgid "Revision history"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:318
+#: src/Admin/AdminEditorStrings.php:319
 msgid "Immersive writing"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:319 src/Admin/AdminEditorStrings.php:530
+#: src/Admin/AdminEditorStrings.php:320 src/Admin/AdminEditorStrings.php:531
 msgid "Insert"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:320
+#: src/Admin/AdminEditorStrings.php:321
 msgid "Insert table"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:321
+#: src/Admin/AdminEditorStrings.php:322
 msgid "Line"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:322
+#: src/Admin/AdminEditorStrings.php:323
 msgid "Manual save"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:323
+#: src/Admin/AdminEditorStrings.php:324
 msgid "More actions"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:325
+#: src/Admin/AdminEditorStrings.php:326
 msgid "No headings"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:326
+#: src/Admin/AdminEditorStrings.php:327
 msgid "Outline"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:327
+#: src/Admin/AdminEditorStrings.php:328
 msgid "Show heading navigation on the left"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:329
+#: src/Admin/AdminEditorStrings.php:330
 msgid "Changes recorded"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:330
+#: src/Admin/AdminEditorStrings.php:331
 msgid "Content loaded"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:331
+#: src/Admin/AdminEditorStrings.php:332
 msgid "Editable"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:332
+#: src/Admin/AdminEditorStrings.php:333
 msgid "Visual article editor"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:333
+#: src/Admin/AdminEditorStrings.php:334
 msgid "Lock as read only"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:334
+#: src/Admin/AdminEditorStrings.php:335
 msgid "Read only"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:335
+#: src/Admin/AdminEditorStrings.php:336
 msgid "Unlock and edit"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:336
+#: src/Admin/AdminEditorStrings.php:337
 msgid "Preview mode"
 msgstr ""
 
 #. translators: %s: Protected block type label, such as Math or Mermaid.
-#: src/Admin/AdminEditorStrings.php:338
+#: src/Admin/AdminEditorStrings.php:339
 #, php-format
 msgctxt "protected block card"
 msgid "Edit %s"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:339
+#: src/Admin/AdminEditorStrings.php:340
 msgctxt "protected block card"
 msgid "Footnotes"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:340
+#: src/Admin/AdminEditorStrings.php:341
 msgctxt "protected block card"
 msgid "Math"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:341
+#: src/Admin/AdminEditorStrings.php:342
 msgctxt "protected block card"
 msgid "Mermaid"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:342
+#: src/Admin/AdminEditorStrings.php:343
 msgctxt "protected block card"
 msgid "Raw"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:343
+#: src/Admin/AdminEditorStrings.php:344
 msgctxt "protected block card"
 msgid "Save"
 msgstr ""
 
 #. translators: %s: Protected block type label, such as Math or Mermaid.
-#: src/Admin/AdminEditorStrings.php:345
+#: src/Admin/AdminEditorStrings.php:346
 #, php-format
 msgctxt "protected block card"
 msgid "%s source"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:346
+#: src/Admin/AdminEditorStrings.php:347
 msgctxt "protected block card"
 msgid "TOC"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:347
+#: src/Admin/AdminEditorStrings.php:348
 msgid "Publish article"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:348
+#: src/Admin/AdminEditorStrings.php:349
 msgid "Restore revision"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:349
+#: src/Admin/AdminEditorStrings.php:350
 msgid ""
 "Unsaved changes will be lost when WordPress restores this revision. Continue?"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:350
+#: src/Admin/AdminEditorStrings.php:351
 msgid "Restore this revision"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:351
+#: src/Admin/AdminEditorStrings.php:352
 msgid "Resize article outline"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:352
+#: src/Admin/AdminEditorStrings.php:353
 msgid "Resize editor and Preview"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:353
+#: src/Admin/AdminEditorStrings.php:354
 msgid "Saved"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:354
+#: src/Admin/AdminEditorStrings.php:355
 msgid "Settings"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:355
+#: src/Admin/AdminEditorStrings.php:356
 msgid "Open outline"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:356
+#: src/Admin/AdminEditorStrings.php:357
 msgid "Split"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:357
+#: src/Admin/AdminEditorStrings.php:358
 msgid "Split mode"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:358
+#: src/Admin/AdminEditorStrings.php:359
 msgid "Split preview"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:359
+#: src/Admin/AdminEditorStrings.php:360
 msgid "Live preview editing area (what you see is what you get)"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:360 src/Admin/AdminEditorStrings.php:552
+#: src/Admin/AdminEditorStrings.php:361 src/Admin/AdminEditorStrings.php:553
 msgid "Table"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:361
+#: src/Admin/AdminEditorStrings.php:362
 msgid "Columns"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:362
+#: src/Admin/AdminEditorStrings.php:363
 msgid "Rows"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:363
+#: src/Admin/AdminEditorStrings.php:364
 msgid "Theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:364
+#: src/Admin/AdminEditorStrings.php:365
 msgid "Theme settings"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:365
+#: src/Admin/AdminEditorStrings.php:366
 msgid "Add tags"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:366
+#: src/Admin/AdminEditorStrings.php:367
 msgid "Categories"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:367
+#: src/Admin/AdminEditorStrings.php:368
 msgid "Choose the sections this article belongs to."
 msgstr ""
 
 #. translators: %s: Number of selected categories.
-#: src/Admin/AdminEditorStrings.php:369
+#: src/Admin/AdminEditorStrings.php:370
 #, php-format
 msgid "Selected: %s"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:370
+#: src/Admin/AdminEditorStrings.php:371
 msgid "Close publish dialog"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:371
+#: src/Admin/AdminEditorStrings.php:372
 msgid "Collapse"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:372
+#: src/Admin/AdminEditorStrings.php:373
 msgid "Continue adding..."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:373
+#: src/Admin/AdminEditorStrings.php:374
 msgid "Excerpt"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:374
+#: src/Admin/AdminEditorStrings.php:375
 msgid ""
 "Write a short excerpt for search results, article lists, and sharing "
 "previews..."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:375
+#: src/Admin/AdminEditorStrings.php:376
 msgid "Featured image"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:376
+#: src/Admin/AdminEditorStrings.php:377
 msgid "Landscape images are recommended"
 msgstr ""
 
 #. translators: %s: Effective maximum image upload size, for example "5 MB".
-#: src/Admin/AdminEditorStrings.php:379
+#: src/Admin/AdminEditorStrings.php:380
 #, php-format
 msgid "Supports WebP, PNG, JPG, JPEG, JFIF, and GIF, max %s"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:382
+#: src/Admin/AdminEditorStrings.php:383
 msgid "Nothing is written to WordPress before submission."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:383
+#: src/Admin/AdminEditorStrings.php:384
 msgid "Open the article page after publishing"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:384
+#: src/Admin/AdminEditorStrings.php:385
 msgid ""
 "After submission, open the article page with the same article styling as the "
 "current Preview."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:385
+#: src/Admin/AdminEditorStrings.php:386
 msgid "Open the article page after updating"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:386
+#: src/Admin/AdminEditorStrings.php:387
 msgid "Password"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:387
+#: src/Admin/AdminEditorStrings.php:388
 msgid "Enter access password"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:388
+#: src/Admin/AdminEditorStrings.php:389
 msgid "Enter an access password before submitting."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:389
+#: src/Admin/AdminEditorStrings.php:390
 msgid "Ready to publish"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:390 src/Admin/SettingsCenterStrings.php:77
+#: src/Admin/AdminEditorStrings.php:391 src/Admin/SettingsCenterStrings.php:77
 msgid "Private"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:391
+#: src/Admin/AdminEditorStrings.php:392
 msgid "Only site administrators and editors can view this article."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:392 src/Admin/SettingsCenterStrings.php:76
+#: src/Admin/AdminEditorStrings.php:393 src/Admin/SettingsCenterStrings.php:76
 msgid "Public"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:393
+#: src/Admin/AdminEditorStrings.php:394
 msgid ""
 "Confirm the article details to publish it to the current WordPress site."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:394
+#: src/Admin/AdminEditorStrings.php:395
 msgid ""
 "WordPress did not accept the publish request. Check the page state and try "
 "again."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:395 src/Admin/AdminEditorStrings.php:422
+#: src/Admin/AdminEditorStrings.php:396 src/Admin/AdminEditorStrings.php:423
 msgid "Loading preview..."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:396
+#: src/Admin/AdminEditorStrings.php:397
 msgid "Publish options"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:397
+#: src/Admin/AdminEditorStrings.php:398
 msgid "Remove"
 msgstr ""
 
 #. translators: %s: Tag name.
-#: src/Admin/AdminEditorStrings.php:399
+#: src/Admin/AdminEditorStrings.php:400
 #, php-format
 msgid "Remove tag: %s"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:400
+#: src/Admin/AdminEditorStrings.php:401
 msgid "Replace"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:401
+#: src/Admin/AdminEditorStrings.php:402
 msgid "Select featured image"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:402
+#: src/Admin/AdminEditorStrings.php:403
 msgid "Stick to the top of the blog"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:403
+#: src/Admin/AdminEditorStrings.php:404
 msgid "Tags"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:404
+#: src/Admin/AdminEditorStrings.php:405
 msgid "Press Enter or comma to add a tag."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:405
+#: src/Admin/AdminEditorStrings.php:406
 msgid "Update article"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:406
+#: src/Admin/AdminEditorStrings.php:407
 msgid "Confirm these changes to update the current WordPress article."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:407
+#: src/Admin/AdminEditorStrings.php:408
 msgid "Update existing article"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:408
+#: src/Admin/AdminEditorStrings.php:409
 msgid "Visibility"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:409
+#: src/Admin/AdminEditorStrings.php:410
 msgid "Article title"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:410
+#: src/Admin/AdminEditorStrings.php:411
 msgid "Unsaved"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:411
+#: src/Admin/AdminEditorStrings.php:412
 msgid "View modes"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:412 src/Support/ToolbarRegistry.php:402
+#: src/Admin/AdminEditorStrings.php:413 src/Support/ToolbarRegistry.php:402
 msgid "Copy to WeChat"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:413 src/Frontend/FrontendAssets.php:112
+#: src/Admin/AdminEditorStrings.php:414 src/Frontend/FrontendAssets.php:112
 msgid "Copied"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:419
+#: src/Admin/AdminEditorStrings.php:420
 msgid "Markdown source"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:420
+#: src/Admin/AdminEditorStrings.php:421
 msgid "Start writing Markdown to preview the article."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:421 src/Rest/PreviewController.php:101
+#: src/Admin/AdminEditorStrings.php:422 src/Rest/PreviewController.php:101
 msgid "Preview failed. Please keep writing; saving is not affected."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:423
+#: src/Admin/AdminEditorStrings.php:424
 #: templates/admin/media-picker-page.php:12
 msgid "Insert Media"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:424
+#: src/Admin/AdminEditorStrings.php:425
 msgid "Markdown toolbar"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:425
+#: src/Admin/AdminEditorStrings.php:426
 msgid "Undo"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:426
+#: src/Admin/AdminEditorStrings.php:427
 msgid "Appearance"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:427
+#: src/Admin/AdminEditorStrings.php:428
 msgid "Font"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:428
+#: src/Admin/AdminEditorStrings.php:429
 msgid "Headings"
 msgstr ""
 
 #. translators: %s: Heading level from 1 through 6.
-#: src/Admin/AdminEditorStrings.php:430
+#: src/Admin/AdminEditorStrings.php:431
 #, php-format
 msgid "Heading %s"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:431
+#: src/Admin/AdminEditorStrings.php:432
 msgid "Heading level"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:432
+#: src/Admin/AdminEditorStrings.php:433
 msgid "Article theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:433
+#: src/Admin/AdminEditorStrings.php:434
 msgid "Code theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:434
+#: src/Admin/AdminEditorStrings.php:435
 msgid "Custom CSS"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:435
+#: src/Admin/AdminEditorStrings.php:436
 msgid "Custom CSS theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:436
+#: src/Admin/AdminEditorStrings.php:437
 msgid "Create custom theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:437
+#: src/Admin/AdminEditorStrings.php:438
 msgid "Custom themes"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:438
+#: src/Admin/AdminEditorStrings.php:439
 msgid "My custom themes"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:439
+#: src/Admin/AdminEditorStrings.php:440
 msgid "Built-in themes"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:440
+#: src/Admin/AdminEditorStrings.php:441
 msgid "Edit theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:441
+#: src/Admin/AdminEditorStrings.php:442
 msgid "Edit current theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:442
+#: src/Admin/AdminEditorStrings.php:443
 msgid "Duplicate theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:443
+#: src/Admin/AdminEditorStrings.php:444
 msgid "Delete theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:444
+#: src/Admin/AdminEditorStrings.php:445
 msgid "Delete this theme?"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:445 src/Admin/AdminEditorStrings.php:518
+#: src/Admin/AdminEditorStrings.php:446 src/Admin/AdminEditorStrings.php:519
 msgid "Delete"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:447
+#: src/Admin/AdminEditorStrings.php:448
 msgid "Theme could not be deleted."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:448
+#: src/Admin/AdminEditorStrings.php:449
 msgid "Custom theme deleted."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:449
+#: src/Admin/AdminEditorStrings.php:450
 msgid "Save as my theme"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:450
+#: src/Admin/AdminEditorStrings.php:451
 msgid "Read-only snapshot"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:451
+#: src/Admin/AdminEditorStrings.php:452
 msgid "This custom theme no longer exists. Save it as a new theme instead."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:452
+#: src/Admin/AdminEditorStrings.php:453
 msgid "Active"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:453
+#: src/Admin/AdminEditorStrings.php:454
 msgid "Named custom CSS"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:454
+#: src/Admin/AdminEditorStrings.php:455
 msgid "CSS name"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:455
+#: src/Admin/AdminEditorStrings.php:456
 msgid "Save CSS"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:456
+#: src/Admin/AdminEditorStrings.php:457
 msgid "Saved CSS."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:457
+#: src/Admin/AdminEditorStrings.php:458
 msgid "CSS save failed."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:458
+#: src/Admin/AdminEditorStrings.php:459
 msgid "Theme could not be applied. The saved theme is still available."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:459
+#: src/Admin/AdminEditorStrings.php:460
 msgid "Custom font"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:460
+#: src/Admin/AdminEditorStrings.php:461
 msgid "Windows font"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:461
+#: src/Admin/AdminEditorStrings.php:462
 msgid "Apple font"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:462
+#: src/Admin/AdminEditorStrings.php:463
 msgid "Serif font"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:463
+#: src/Admin/AdminEditorStrings.php:464
 msgid ""
 "Fonts are applied in custom, Windows, Apple, and serif fallback order when "
 "supported by the current system."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:464
+#: src/Admin/AdminEditorStrings.php:465
 msgid "Local draft saved"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:465
+#: src/Admin/AdminEditorStrings.php:466
 msgid "A newer local draft is available."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:466
+#: src/Admin/AdminEditorStrings.php:467
 msgid "Restore draft"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:467
+#: src/Admin/AdminEditorStrings.php:468
 msgid "Discard draft"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:468
+#: src/Admin/AdminEditorStrings.php:469
 msgid "Draft restored."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:469
+#: src/Admin/AdminEditorStrings.php:470
 msgid "Draft discarded."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:470
+#: src/Admin/AdminEditorStrings.php:471
 msgid "Local draft could not be read."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:471
+#: src/Admin/AdminEditorStrings.php:472
 msgid "Local draft could not be saved."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:472
+#: src/Admin/AdminEditorStrings.php:473
 msgid "Local draft could not be discarded."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:473
+#: src/Admin/AdminEditorStrings.php:474
 msgid "A different local draft was saved in another tab."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:474 src/Frontend/FrontendAssets.php:110
+#: src/Admin/AdminEditorStrings.php:475 src/Frontend/FrontendAssets.php:110
 msgid "Rendering failed."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:475
+#: src/Admin/AdminEditorStrings.php:476
 msgid "Copied preview for WeChat."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:476
+#: src/Admin/AdminEditorStrings.php:477
 msgid "Copy for WeChat failed. Please try again in this browser."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:477
+#: src/Admin/AdminEditorStrings.php:478
 msgid ""
 "Copy for WeChat failed. Some generated images may remain in the selected "
 "image storage; review them before retrying."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:478
+#: src/Admin/AdminEditorStrings.php:479
 msgid "Clipboard access is not available in this browser."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:479
+#: src/Admin/AdminEditorStrings.php:480
 msgid "Uploading pasted image..."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:480
+#: src/Admin/AdminEditorStrings.php:481
 msgid "Pasted image uploaded."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:481
+#: src/Admin/AdminEditorStrings.php:482
 msgid ""
 "Pasted image upload failed after the configured attempts were exhausted. "
 "Please try uploading the image again."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:482
+#: src/Admin/AdminEditorStrings.php:483
 msgid "Pasted image is too large for this site."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:483
+#: src/Admin/AdminEditorStrings.php:484
 msgid "Uploading dropped image..."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:484
+#: src/Admin/AdminEditorStrings.php:485
 msgid "Dropped image uploaded."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:485
+#: src/Admin/AdminEditorStrings.php:486
 msgid ""
 "Dropped image upload failed after the configured attempts were exhausted. "
 "Please try uploading the image again."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:486
+#: src/Admin/AdminEditorStrings.php:487
 msgid "Dropped image is too large for this site."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:487
+#: src/Admin/AdminEditorStrings.php:488
 msgid "alt text"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:488
+#: src/Admin/AdminEditorStrings.php:489
 msgid "image"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:489
+#: src/Admin/AdminEditorStrings.php:490
 msgid "The WordPress media library could not be opened."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:490
+#: src/Admin/AdminEditorStrings.php:491
 msgid "link text"
 msgstr ""
 
 #. translators: %s: Locale-formatted Markdown character count.
-#: src/Admin/AdminEditorStrings.php:492
+#: src/Admin/AdminEditorStrings.php:493
 #, php-format
 msgid "Character count: %s"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:493 src/Rest/CustomCssController.php:167
+#: src/Admin/AdminEditorStrings.php:494 src/Rest/CustomCssController.php:167
 msgid ""
 "A theme with this name already exists. Please choose another name and try "
 "again."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:494
+#: src/Admin/AdminEditorStrings.php:495
 msgid "Align center"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:495
+#: src/Admin/AdminEditorStrings.php:496
 msgid "Align left"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:496
+#: src/Admin/AdminEditorStrings.php:497
 msgid "Align right"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:497
+#: src/Admin/AdminEditorStrings.php:498
 msgid "Alignment"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:498
+#: src/Admin/AdminEditorStrings.php:499
 msgid "Editor context menu"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:499 src/Admin/SettingsCenterStrings.php:90
+#: src/Admin/AdminEditorStrings.php:500 src/Admin/SettingsCenterStrings.php:90
 #: src/Support/ToolbarRegistry.php:209
 msgid "Bold"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:500 src/Admin/SettingsCenterStrings.php:106
+#: src/Admin/AdminEditorStrings.php:501 src/Admin/SettingsCenterStrings.php:106
 msgid "Code block"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:501
+#: src/Admin/AdminEditorStrings.php:502
 msgid "Copy"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:502
+#: src/Admin/AdminEditorStrings.php:503
 msgid "Copy as HTML code"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:503
+#: src/Admin/AdminEditorStrings.php:504
 msgid "Copy as Markdown"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:504
+#: src/Admin/AdminEditorStrings.php:505
 msgid "Copy code block"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:505
+#: src/Admin/AdminEditorStrings.php:506
 msgid "Copy Code Block Content"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:506 src/Frontend/FrontendAssets.php:111
+#: src/Admin/AdminEditorStrings.php:507 src/Frontend/FrontendAssets.php:111
 msgid "Copy code"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:507
+#: src/Admin/AdminEditorStrings.php:508
 msgid "Copy as image"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:508
+#: src/Admin/AdminEditorStrings.php:509
 msgid "Copy MathML"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:509
+#: src/Admin/AdminEditorStrings.php:510
 msgid "Copy image"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:510
+#: src/Admin/AdminEditorStrings.php:511
 msgid "Copy link address"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:511
+#: src/Admin/AdminEditorStrings.php:512
 msgid "Copy / Paste as"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:512
+#: src/Admin/AdminEditorStrings.php:513
 msgid "Copy TeX"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:513
+#: src/Admin/AdminEditorStrings.php:514
 msgid "Copy with simplified formatting"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:514
+#: src/Admin/AdminEditorStrings.php:515
 msgid "Copy table"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:515
+#: src/Admin/AdminEditorStrings.php:516
 msgid "Cut"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:516
+#: src/Admin/AdminEditorStrings.php:517
 msgid "Delete code block"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:517
+#: src/Admin/AdminEditorStrings.php:518
 msgid "Delete column"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:519
+#: src/Admin/AdminEditorStrings.php:520
 msgid "Delete image"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:520
+#: src/Admin/AdminEditorStrings.php:521
 msgid "Delete row"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:521
+#: src/Admin/AdminEditorStrings.php:522
 msgid "Delete table"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:522
+#: src/Admin/AdminEditorStrings.php:523
 msgid "Delete horizontal rule"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:523
+#: src/Admin/AdminEditorStrings.php:524
 msgid "Diagram"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:525
+#: src/Admin/AdminEditorStrings.php:526
 msgid "Format Table Source"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:526 src/Support/ToolbarRegistry.php:389
+#: src/Admin/AdminEditorStrings.php:527 src/Support/ToolbarRegistry.php:389
 msgid "Image"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:527
+#: src/Admin/AdminEditorStrings.php:528
 msgid "Image scale"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:528
+#: src/Admin/AdminEditorStrings.php:529
 msgid "Adjust Code Block Indentation"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:529
+#: src/Admin/AdminEditorStrings.php:530
 msgid "Adjust Selected Code Indentation"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:531 src/Admin/AdminEditorStrings.php:539
+#: src/Admin/AdminEditorStrings.php:532 src/Admin/AdminEditorStrings.php:540
 msgid "Insert paragraph above"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:532 src/Admin/AdminEditorStrings.php:541
+#: src/Admin/AdminEditorStrings.php:533 src/Admin/AdminEditorStrings.php:542
 msgid "Insert paragraph below"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:533
+#: src/Admin/AdminEditorStrings.php:534
 msgid "Insert paragraph above code block"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:534
+#: src/Admin/AdminEditorStrings.php:535
 msgid "Insert paragraph below code block"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:535
+#: src/Admin/AdminEditorStrings.php:536
 msgid "Insert image above"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:536
+#: src/Admin/AdminEditorStrings.php:537
 msgid "Insert image below"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:537
+#: src/Admin/AdminEditorStrings.php:538
 msgid "Insert column left"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:538
+#: src/Admin/AdminEditorStrings.php:539
 msgid "Insert column right"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:540
+#: src/Admin/AdminEditorStrings.php:541
 msgid "Insert paragraph above table"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:542
+#: src/Admin/AdminEditorStrings.php:543
 msgid "Insert paragraph below table"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:543
+#: src/Admin/AdminEditorStrings.php:544
 msgid "Insert row above"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:544
+#: src/Admin/AdminEditorStrings.php:545
 msgid "Insert row below"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:545
+#: src/Admin/AdminEditorStrings.php:546
 msgid "Insert table above"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:546
+#: src/Admin/AdminEditorStrings.php:547
 msgid "Insert table below"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:547
+#: src/Admin/AdminEditorStrings.php:548
 msgid "Formula"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:548
+#: src/Admin/AdminEditorStrings.php:549
 msgid "Paste"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:549
+#: src/Admin/AdminEditorStrings.php:550
 msgid "Paste as plain text"
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:550
+#: src/Admin/AdminEditorStrings.php:551
 msgid "The editor action could not be completed."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:551
+#: src/Admin/AdminEditorStrings.php:552
 msgid "Clipboard text is unavailable in this browser."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:553
+#: src/Admin/AdminEditorStrings.php:554
 msgid "Unsupported for this selection."
 msgstr ""
 
-#: src/Admin/AdminEditorStrings.php:554
+#: src/Admin/AdminEditorStrings.php:555
 msgid "Upload image"
 msgstr ""
 

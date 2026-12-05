@@ -14,12 +14,15 @@ function ruleBody(selector) {
   return match[1];
 }
 
-test('toolbar icons use one stable local SVG box and chevron contract', () => {
+test('toolbar icons use one stable local SVG box and compact ghost-button contract', () => {
+  const toolbar = ruleBody('.easymde-toolbar');
+  assert.doesNotMatch(toolbar, /radial-gradient|linear-gradient/);
+
   const menuButton = ruleBody(
     '.easymde-editor:not(.is-immersive) .easymde-toolbar-button-menu.easymde-toolbar-button-compact'
   );
-  assert.match(menuButton, /width:\s*54px;/);
-  assert.match(menuButton, /min-width:\s*54px;/);
+  assert.match(menuButton, /width:\s*44px;/);
+  assert.match(menuButton, /min-width:\s*44px;/);
 
   const icon = ruleBody(
     '.easymde-editor:not(.is-immersive) .easymde-toolbar-icon'
@@ -37,11 +40,11 @@ test('toolbar icons use one stable local SVG box and chevron contract', () => {
   const compact = ruleBody(
     '.easymde-editor:not(.is-immersive) .easymde-toolbar-button-compact'
   );
-  assert.match(compact, /width:\s*38px;/);
-  assert.match(compact, /min-width:\s*38px;/);
+  assert.match(compact, /width:\s*32px;/);
+  assert.match(compact, /min-width:\s*32px;/);
 });
 
-test('ordinary heading glyph matches the compact inset reference', () => {
+test('ordinary heading glyph stays borderless and free of nested boxes', () => {
   const glyph = ruleBody(
     '.easymde-editor:not(.is-immersive) .easymde-toolbar-text-icon'
   );
@@ -51,13 +54,11 @@ test('ordinary heading glyph matches the compact inset reference', () => {
   const headingGlyph = ruleBody(
     '.easymde-editor:not(.is-immersive) .easymde-toolbar-glyph-heading'
   );
-  assert.match(headingGlyph, /flex:\s*0 0 24px;/);
-  assert.match(headingGlyph, /width:\s*24px;/);
-  assert.match(headingGlyph, /height:\s*24px;/);
-  assert.match(headingGlyph, /border-radius:\s*7px;/);
-  assert.match(headingGlyph, /background:\s*#f1f4f7;/);
-  assert.match(headingGlyph, /font-size:\s*16px;/);
-  assert.match(headingGlyph, /font-weight:\s*750;/);
+  assert.match(headingGlyph, /width:\s*16px;/);
+  assert.match(headingGlyph, /height:\s*16px;/);
+  assert.match(headingGlyph, /background:\s*transparent;/);
+  assert.match(headingGlyph, /font-size:\s*14px;/);
+  assert.match(headingGlyph, /font-weight:\s*600;/);
 
   const interactive = ruleBody(
     '.easymde-editor:not(.is-immersive) .easymde-toolbar-button:hover,\n.easymde-editor:not(.is-immersive) .easymde-toolbar-button:focus'
@@ -72,16 +73,28 @@ test('ordinary heading dropdown leaves no segmented heading-button CSS owner', (
   );
 });
 
-test('immersive toolbar keeps the inherited pre-parity icon and interaction rules', () => {
+test('shared toolbar buttons use calm ghost transitions, focus-visible rings, and reduced-motion guard', () => {
   const button = ruleBody('.easymde-toolbar-button');
-  assert.match(button, /transform 120ms ease/);
+  assert.match(button, /border:\s*1px solid transparent;/);
+  assert.match(button, /background:\s*transparent;/);
+  assert.doesNotMatch(button, /transform/);
 
-  const interactive = ruleBody(
-    '.easymde-toolbar-button:hover,\n.easymde-toolbar-button:focus'
-  );
-  assert.match(interactive, /transform:\s*translateY\(-1px\);/);
+  const focusVisible = ruleBody('.easymde-toolbar-button:focus-visible');
+  assert.match(focusVisible, /outline:\s*2px solid var\(--easymde-chrome-accent, #2271b1\);/);
 
   const menuButton = ruleBody('.easymde-toolbar-button-menu');
   assert.match(menuButton, /width:\s*auto;/);
-  assert.match(menuButton, /min-width:\s*46px;/);
+  assert.match(menuButton, /min-width:\s*44px;/);
+
+  // Keep base hover/active at (0, 2, 0) specificity so semantic .is-active and WeChat copy hover rules win.
+  assert.match(
+    css,
+    /\.easymde-toolbar-button:hover:where\(:not\(:disabled\):not\(\[aria-disabled="true"\]\)\)/
+  );
+  assert.match(
+    css,
+    /\.easymde-toolbar-button:active:where\(:not\(:disabled\):not\(\[aria-disabled="true"\]\)\)/
+  );
+
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)/);
 });

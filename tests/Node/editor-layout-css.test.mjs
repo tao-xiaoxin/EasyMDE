@@ -174,44 +174,93 @@ test('immersive Custom CSS typography preserves the reference tracking', () => {
   );
 });
 
-test('shared editor message alerts use one compact semantic treatment', () => {
+test('shared editor message alerts use an opaque, non-overlapping semantic treatment', () => {
   assert.match(
     messageAlertCss,
-    /\.easymde-editor-message-alert-host\s*\{[^}]*display:\s*flex;[^}]*width:\s*min\(560px, calc\(100vw - 32px\)\);[^}]*justify-content:\s*center;/s
+    /\.easymde-editor-message-alert-host\s*\{[^}]*top:\s*auto;[^}]*bottom:\s*max\(28px, calc\(env\(safe-area-inset-bottom\) \+ 24px\)\);[^}]*display:\s*flex;[^}]*width:\s*min\(560px, calc\(100vw - 32px\)\);[^}]*justify-content:\s*center;[^}]*pointer-events:\s*none;/s
   );
   assert.match(
     messageAlertCss,
-    /\.easymde-editor-message-alert\s*\{[^}]*width:\s*fit-content;[^}]*min-width:\s*min\(344px, 100%\);[^}]*max-width:\s*100%;[^}]*min-height:\s*44px;[^}]*padding-block:\s*5px;[^}]*padding-inline:\s*26px 6px;[^}]*border-color:\s*rgba\(var\(--easymde-message-rgb\), \.18\);[^}]*border-radius:\s*10px;[^}]*background:\s*rgba\(var\(--easymde-message-rgb\), \.055\);[^}]*box-shadow:\s*0 6px 18px rgba\(var\(--easymde-message-rgb\), \.08\);[^}]*font-size:\s*14px;[^}]*letter-spacing:\s*\.5px;[^}]*line-height:\s*21px;/s
+    /\.easymde-editor\.is-immersive > \.easymde-editor-message-alert-host\s*\{[^}]*bottom:\s*max\(48px, calc\(env\(safe-area-inset-bottom\) \+ 44px\)\);/s
   );
-  for (const [type, rgb] of [
-    ['success', '0, 200, 2'],
-    ['info', '11, 125, 255'],
-    ['warning', '255, 172, 0'],
-    ['error', '255, 51, 78']
+  assert.match(
+    messageAlertCss,
+    /\.easymde-editor-message-alert\s*\{[^}]*width:\s*fit-content;[^}]*min-width:\s*min\(260px, 100%\);[^}]*max-width:\s*100%;[^}]*min-height:\s*44px;[^}]*gap:\s*10px;[^}]*padding-block:\s*8px;[^}]*padding-inline:\s*14px 8px;[^}]*border:\s*1px solid var\(--easymde-message-border,[^;]+\);[^}]*border-radius:\s*var\(--easymde-chrome-radius-md, 8px\);[^}]*background:\s*var\(--easymde-message-bg, #fff\);[^}]*font-size:\s*13px;[^}]*font-weight:\s*500;[^}]*letter-spacing:\s*0;[^}]*line-height:\s*20px;[^}]*pointer-events:\s*auto;/s
+  );
+  for (const [type, rgb, bg, border] of [
+    ['success', '16, 134, 72', '#f3fbf6', '#bfe3cd'],
+    ['info', '34, 113, 177', '#f2f7fc', '#bdd6ed'],
+    ['warning', '180, 83, 9', '#fffaf0', '#edd099'],
+    ['error', '207, 46, 46', '#fef4f4', '#f1c0c0']
   ]) {
     assert.match(
       messageAlertCss,
       new RegExp(
-        `\\.easymde-editor-message-alert\\.is-${type}\\s*\\{[^}]*--easymde-message-rgb:\\s*${rgb};`,
+        `\\.easymde-editor-message-alert\\.is-${type}\\s*\\{[^}]*--easymde-message-rgb:\\s*${rgb};[^}]*--easymde-message-bg:\\s*${bg};[^}]*--easymde-message-border:\\s*${border};`,
         's'
       )
     );
   }
-  assert.match(
+  assert.doesNotMatch(messageAlertCss, /--tw-gradient-/);
+  assert.doesNotMatch(
     messageAlertCss,
-    /\.easymde-editor-message-alert__icon\s*\{[^}]*width:\s*15px;[^}]*height:\s*15px;[^}]*flex:\s*0 0 15px;[^}]*background:\s*rgb\(var\(--easymde-message-rgb\)\);[^}]*font-size:\s*10px;[^}]*line-height:\s*15px;/s
+    /\.easymde-editor-message-alert\s*\{[^}]*background:\s*rgba\(/s
   );
   assert.match(
     messageAlertCss,
-    /\.easymde-editor-message-alert__message\s*\{[^}]*min-width:\s*0;[^}]*margin-inline-start:\s*11px;[^}]*flex:\s*0 1 auto;[^}]*overflow-wrap:\s*anywhere;[^}]*white-space:\s*normal;/s
+    /\.easymde-editor-message-alert__icon\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;[^}]*flex:\s*0 0 18px;[^}]*background:\s*rgb\(var\(--easymde-message-rgb\)\);[^}]*font-size:\s*11px;[^}]*line-height:\s*1;/s
   );
   assert.match(
     messageAlertCss,
-    /\.easymde-editor-message-alert__close\s*\{[^}]*width:\s*30px;[^}]*height:\s*30px;[^}]*margin-inline-start:\s*auto;[^}]*margin-inline-end:\s*-2px;[^}]*flex:\s*0 0 30px;/s
+    /\.easymde-editor-message-alert__message\s*\{[^}]*min-width:\s*0;[^}]*flex:\s*1 1 auto;[^}]*overflow-wrap:\s*anywhere;[^}]*white-space:\s*normal;/s
   );
   assert.match(
     messageAlertCss,
-    /\.easymde-editor-message-alert__close svg\s*\{[^}]*width:\s*17px;[^}]*height:\s*17px;/s
+    /\.easymde-editor-message-alert__close\s*\{[^}]*width:\s*28px;[^}]*height:\s*28px;[^}]*margin-inline-start:\s*auto;[^}]*margin-inline-end:\s*0;[^}]*flex:\s*0 0 28px;[^}]*color:\s*#3c434a;/s
+  );
+  assert.doesNotMatch(
+    messageAlertCss,
+    /@keyframes\s+easymde-message-alert-enter\s*\{[^}]*opacity:\s*0/s
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-title-field:has\(> \.easymde-immersive-title-measure > textarea:focus-visible\)\s*\{[^}]*outline:\s*2px solid var\(--easymde-chrome-accent, #2271b1\);/s
+  );
+  assert.match(
+    messageAlertCss,
+    /\.easymde-editor:has\(\s*\.easymde-publish-backdrop,\s*\.easymde-history-backdrop,\s*\.easymde-immersive-modal-backdrop,\s*\.easymde-immersive-custom-css-backdrop\s*\)\s*>\s*\.easymde-editor-message-alert-host\s*\{\s*z-index:\s*100190;/s
+  );
+  assert.match(
+    css,
+    /\.easymde-custom-theme-preview \.code-block\s*\{[^}]*max-width:\s*100%;[^}]*overflow-x:\s*auto;/s
+  );
+  assert.match(
+    css,
+    /@media \(max-width:\s*900px\)[\s\S]*?\.easymde-immersive-custom-css-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/s
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-secondary-actions \.easymde-immersive-theme-select > button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--easymde-chrome-accent, #2271b1\);/s
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-secondary-actions \.easymde-immersive-font-select > button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--easymde-chrome-accent, #2271b1\);/s
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-secondary-actions \.easymde-immersive-theme-options > button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--easymde-chrome-accent, #2271b1\);[^}]*outline-offset:\s*-2px;/s
+  );
+  assert.match(
+    css,
+    /\.easymde-immersive-secondary-actions \.easymde-immersive-font-options > button:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--easymde-chrome-accent, #2271b1\);[^}]*outline-offset:\s*-2px;/s
+  );
+  assert.match(
+    css,
+    /@media \(max-width:\s*1080px\)[\s\S]*?\.easymde-immersive-formatting \.easymde-toolbar-button:focus-visible,\s*\.easymde-immersive-secondary-actions button:focus-visible\s*\{[^}]*outline-offset:\s*-2px;/s
+  );
+  assert.match(
+    messageAlertCss,
+    /\.easymde-editor-message-alert__close svg\s*\{[^}]*width:\s*15px;[^}]*height:\s*15px;/s
   );
   const mobileAlerts = cssBlock(messageAlertCss, '@media (max-width: 600px)');
   assertDeclaration(
@@ -231,6 +280,11 @@ test('shared editor message alerts use one compact semantic treatment', () => {
     messageAlertCss,
     reducedMotionPrelude,
     messageAlertCss.lastIndexOf(reducedMotionPrelude)
+  );
+  assertDeclaration(
+    cssRule(reducedMotion, '.easymde-editor-message-alert'),
+    'animation',
+    'none'
   );
   assertDeclaration(
     cssRule(reducedMotion, '.easymde-editor-message-alert__close'),
@@ -908,7 +962,7 @@ test('ordinary editor settings combines theme and font controls in one responsiv
   );
   assert.match(
     popover,
-    /\.easymde-toolbar-popover-settings-panel\s*\{[^}]*width:\s*min\(468px, calc\(100vw - 32px\)\);[^}]*border-radius:\s*12px;/s
+    /\.easymde-toolbar-popover-settings-panel\s*\{[^}]*width:\s*min\(468px, calc\(100vw - 32px\)\);[^}]*border-radius:\s*var\(--easymde-chrome-radius-md, 8px\);/s
   );
   assert.match(
     popover,
@@ -916,11 +970,11 @@ test('ordinary editor settings combines theme and font controls in one responsiv
   );
   assert.match(
     popover,
-    /\.easymde-editor-settings-tail\.is-below\s*\{[^}]*border-top:\s*1px solid #dfe4ea;[^}]*border-left:\s*1px solid #dfe4ea;/s
+    /\.easymde-editor-settings-tail\.is-below\s*\{[^}]*border-top:\s*1px solid var\(--easymde-chrome-divider, #d5dae0\);[^}]*border-left:\s*1px solid var\(--easymde-chrome-divider, #d5dae0\);[^}]*background:\s*var\(--easymde-chrome-bg, #f6f7f8\);/s
   );
   assert.match(
     popover,
-    /\.easymde-editor-settings-tail\.is-above\s*\{[^}]*border-right:\s*1px solid #dfe4ea;[^}]*border-bottom:\s*1px solid #dfe4ea;/s
+    /\.easymde-editor-settings-tail\.is-above\s*\{[^}]*border-right:\s*1px solid var\(--easymde-chrome-divider, #d5dae0\);[^}]*border-bottom:\s*1px solid var\(--easymde-chrome-divider, #d5dae0\);[^}]*background:\s*var\(--easymde-chrome-surface, #ffffff\);/s
   );
   const optionsRule = cssRule(
     popover,
@@ -929,31 +983,31 @@ test('ordinary editor settings combines theme and font controls in one responsiv
   assertDeclaration(
     optionsRule,
     'border',
-    '1px solid rgba(255, 255, 255, .72)'
+    '1px solid rgba(15, 23, 42, .12)'
   );
   assertDeclaration(
     optionsRule,
     'background',
-    'rgba(255, 255, 255, .78)'
+    'rgba(255, 255, 255, .94)'
   );
   assertDeclaration(
     optionsRule,
     '-webkit-backdrop-filter',
-    'blur(18px) saturate(150%)'
+    'blur(14px) saturate(135%)'
   );
   assertDeclaration(
     optionsRule,
     'backdrop-filter',
-    'blur(18px) saturate(150%)'
+    'blur(14px) saturate(135%)'
   );
   assertDeclaration(
     optionsRule,
     'box-shadow',
-    '0 14px 32px rgba(15, 23, 42, .18), inset 0 1px 0 rgba(255, 255, 255, .85)'
+    '0 10px 26px rgba(15, 23, 42, .14), 0 1px 2px rgba(15, 23, 42, .06)'
   );
   assert.match(
     popover,
-    /\.easymde-ordinary-select-options \[role="option"\]\.is-active\s*\{[^}]*background:\s*rgba\(226, 239, 249, \.82\);/s
+    /\.easymde-ordinary-select-options \[role="option"\]\.is-active\s*\{[^}]*background:\s*#eef5fb;/s
   );
   assert.match(
     popover,
@@ -961,8 +1015,9 @@ test('ordinary editor settings combines theme and font controls in one responsiv
   );
   assert.match(
     popover,
-    /\.easymde-ordinary-select-swatch\s*\{[^}]*width:\s*11px;[^}]*height:\s*11px;[^}]*border:\s*1px solid rgba\(0, 0, 0, \.1\);[^}]*border-radius:\s*50%;[^}]*box-shadow:\s*0 1px 2px rgba\(15, 23, 42, \.12\);/s
+    /\.easymde-ordinary-select-swatch\s*\{[^}]*width:\s*11px;[^}]*height:\s*11px;[^}]*border:\s*1px solid rgba\(0, 0, 0, \.12\);[^}]*border-radius:\s*50%;/s
   );
+  assert.match(popover, /prefers-reduced-transparency:\s*reduce/);
 });
 
 test('ordinary heading menu uses content-sized viewport-bounded geometry without changing immersive styles', () => {
@@ -976,19 +1031,19 @@ test('ordinary heading menu uses content-sized viewport-bounded geometry without
   );
   assert.match(
     toolbar,
-    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-button-menu\.easymde-toolbar-button-compact\s*\{[^}]*width:\s*54px;[^}]*min-width:\s*54px;/s
+    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-button-menu\.easymde-toolbar-button-compact\s*\{[^}]*width:\s*44px;[^}]*min-width:\s*44px;/s
   );
   assert.match(
     toolbar,
-    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-glyph-heading\s*\{[^}]*flex:\s*0 0 24px;[^}]*width:\s*24px;[^}]*height:\s*24px;[^}]*border-radius:\s*7px;[^}]*background:\s*#f1f4f7;[^}]*font-size:\s*16px;[^}]*font-weight:\s*750;/s
+    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-glyph-heading\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*background:\s*transparent;[^}]*font-size:\s*14px;[^}]*font-weight:\s*600;/s
   );
   assert.match(
     popover,
-    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-popover-headings \.easymde-toolbar-popover\.is-ordinary-heading-menu\s*\{[^}]*position:\s*fixed;[^}]*inset-inline-end:\s*auto;[^}]*inset-inline-start:\s*auto;[^}]*width:\s*max-content;[^}]*min-width:\s*min\(208px, calc\(100vw - 24px\)\);[^}]*max-width:\s*calc\(100vw - 24px\);[^}]*padding:\s*7px;[^}]*overflow-x:\s*auto;[^}]*overflow-y:\s*hidden;/s
+    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-popover-headings \.easymde-toolbar-popover\.is-ordinary-heading-menu\s*\{[^}]*position:\s*fixed;[^}]*inset-inline-end:\s*auto;[^}]*inset-inline-start:\s*auto;[^}]*width:\s*max-content;[^}]*min-width:\s*min\(216px, calc\(100vw - 24px\)\);[^}]*max-width:\s*calc\(100vw - 24px\);[^}]*padding:\s*6px;[^}]*overflow-x:\s*auto;[^}]*overflow-y:\s*hidden;/s
   );
   assert.match(
     popover,
-    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-popover-headings \.easymde-toolbar-popover\.is-ordinary-heading-menu::before\s*\{[^}]*content:\s*"";[^}]*position:\s*fixed;[^}]*top:\s*var\(--easymde-heading-arrow-viewport-top\);[^}]*right:\s*auto;[^}]*left:\s*var\(--easymde-heading-arrow-viewport-left\);[^}]*width:\s*14px;[^}]*height:\s*14px;[^}]*border-top:\s*1px solid #d0d7de;[^}]*border-left:\s*1px solid #d0d7de;[^}]*background:\s*#fff;[^}]*transform:\s*rotate\(45deg\);/s
+    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-popover-headings \.easymde-toolbar-popover\.is-ordinary-heading-menu::before\s*\{[^}]*content:\s*"";[^}]*position:\s*fixed;[^}]*top:\s*var\(--easymde-heading-arrow-viewport-top\);[^}]*right:\s*auto;[^}]*left:\s*var\(--easymde-heading-arrow-viewport-left\);[^}]*width:\s*14px;[^}]*height:\s*14px;[^}]*border-top:\s*1px solid var\(--easymde-chrome-divider, #d5dae0\);[^}]*border-left:\s*1px solid var\(--easymde-chrome-divider, #d5dae0\);[^}]*background:\s*var\(--easymde-chrome-surface, #ffffff\);[^}]*transform:\s*rotate\(45deg\);/s
   );
   const ordinaryHeadingArrowRule = popover.match(
     /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-popover-headings \.easymde-toolbar-popover\.is-ordinary-heading-menu::before\s*\{([^}]*)\}/s
@@ -997,7 +1052,7 @@ test('ordinary heading menu uses content-sized viewport-bounded geometry without
   assert.doesNotMatch(ordinaryHeadingArrowRule, /inset-inline-(?:start|end):/);
   assert.match(
     popover,
-    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-popover-headings \.easymde-popover-item\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*30px minmax\(max-content, 1fr\) max-content;[^}]*min-height:\s*32px;[^}]*padding:\s*0 9px;[^}]*border-radius:\s*8px;/s
+    /\.easymde-editor:not\(\.is-immersive\) \.easymde-toolbar-popover-headings \.easymde-popover-item\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*28px minmax\(max-content, 1fr\) max-content;[^}]*min-height:\s*32px;[^}]*padding:\s*0 8px;[^}]*border-radius:\s*var\(--easymde-chrome-radius-sm, 6px\);/s
   );
   assert.match(
     popover,
@@ -1009,20 +1064,20 @@ test('ordinary heading menu uses content-sized viewport-bounded geometry without
   );
   assert.match(
     popover,
-    /\.easymde-editor:not\(\.is-immersive\) \.easymde-heading-menu-badge\s*\{[^}]*width:\s*30px;[^}]*height:\s*24px;[^}]*justify-content:\s*center;[^}]*border:\s*1px solid #cbd5e1;[^}]*border-radius:\s*6px;[^}]*background:\s*#fbfcfe;[^}]*color:\s*#526987;/s
+    /\.easymde-editor:not\(\.is-immersive\) \.easymde-heading-menu-badge\s*\{[^}]*width:\s*28px;[^}]*height:\s*22px;[^}]*justify-content:\s*center;[^}]*border:\s*1px solid var\(--easymde-chrome-border-subtle, #e5e8ec\);[^}]*border-radius:\s*5px;[^}]*background:\s*var\(--easymde-chrome-bg, #f6f7f8\);[^}]*color:\s*var\(--easymde-chrome-ink-secondary, #50575e\);/s
   );
-  for (const [level, markSize, markWeight] of [
-    [1, 16, 700],
-    [2, 15, 680],
-    [3, 14, 650],
-    [4, 13, 620],
-    [5, 12, 600],
-    [6, 11, 580]
+  for (const [level, labelSize, labelWeight] of [
+    [1, 15, 600],
+    [2, 14, 600],
+    [3, 13, 600],
+    [4, 13, 500],
+    [5, 12, 500],
+    [6, 12, 400]
   ]) {
     assert.match(
       popover,
       new RegExp(
-        `\\.easymde-editor:not\\(\\.is-immersive\\) \\.easymde-heading-menu-badge\\[data-heading-level="${level}"\\]\\s*\\{[^}]*font-size:\\s*${markSize}px;[^}]*font-weight:\\s*${markWeight};`,
+        `\\.easymde-editor:not\\(\\.is-immersive\\) \\.easymde-heading-menu-badge\\[data-heading-level="${level}"\\] \\+ \\.easymde-popover-item-label\\s*\\{[^}]*font-size:\\s*${labelSize}px;[^}]*font-weight:\\s*${labelWeight};`,
         's'
       )
     );
@@ -1281,10 +1336,10 @@ test('immersive publish CSS preserves reference geometry without hiding the pass
   );
 });
 
-test('immersive header view controls preserve the reference text baseline', () => {
+test('immersive header view controls preserve integer typography and restrained state transitions', () => {
   assert.match(
     css,
-    /\.easymde-immersive-view-switch button\s*\{[^}]*font-size:\s*12\.5px;[^}]*font-weight:\s*500;[^}]*line-height:\s*18\.75px;[^}]*transition:\s*all 150ms cubic-bezier\(\.4, 0, \.2, 1\);/s
+    /\.easymde-immersive-view-switch button\s*\{[^}]*font-size:\s*12px;[^}]*font-weight:\s*500;[^}]*line-height:\s*18px;[^}]*transition:\s*background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;/s
   );
 });
 
@@ -1323,10 +1378,15 @@ test('immersive Markdown pane preserves the reference header and source rhythm',
   );
 });
 
-test('immersive header preserves the reference flex geometry without decimal truncation', () => {
+test('immersive header uses unified 4px flex geometry and WordPress accent tokens without fake window chrome', () => {
   assert.match(
     css,
     /\.easymde-immersive-header\s*\{[^}]*flex:\s*0 0 auto;/s
+  );
+  assert.doesNotMatch(
+    css,
+    /\.easymde-traffic-lights/,
+    'immersive header must not render decorative fake macOS window dots'
   );
   assert.match(
     css,
@@ -1334,7 +1394,7 @@ test('immersive header preserves the reference flex geometry without decimal tru
   );
   assert.match(
     css,
-    /\.easymde-immersive-brand-mark\s*\{[^}]*gap:\s*5\.625px;[^}]*margin-inline-start:\s*3\.75px;[^}]*flex:\s*0 0 auto;/s
+    /\.easymde-immersive-brand-mark\s*\{[^}]*gap:\s*6px;[^}]*/s
   );
   assert.doesNotMatch(
     css,
@@ -1343,15 +1403,15 @@ test('immersive header preserves the reference flex geometry without decimal tru
   );
   assert.match(
     css,
-    /\.easymde-immersive-brand-name\s*\{[^}]*color:\s*oklch\(37\.2% \.044 257\.287\);[^}]*font-size:\s*13px;[^}]*font-weight:\s*600;[^}]*letter-spacing:\s*-\.025em;[^}]*line-height:\s*19\.5px;/s
+    /\.easymde-immersive-brand-name\s*\{[^}]*color:\s*var\(--easymde-chrome-ink, #1d2327\);[^}]*font-size:\s*13px;[^}]*font-weight:\s*600;[^}]*letter-spacing:\s*-0\.015em;[^}]*line-height:\s*20px;/s
   );
   assert.match(
     css,
-    /\.easymde-immersive-brand-mark > svg\s*\{[^}]*color:\s*oklch\(62\.3% \.214 259\.815\);/s
+    /\.easymde-immersive-brand-mark > svg\s*\{[^}]*color:\s*var\(--easymde-chrome-accent, #2271b1\);/s
   );
   assert.match(
     css,
-    /\.easymde-immersive-title-wrap\s*\{[^}]*gap:\s*5\.625px;[^}]*flex:\s*0 1 auto;/s
+    /\.easymde-immersive-title-wrap\s*\{[^}]*gap:\s*6px;[^}]*flex:\s*0 1 auto;/s
   );
   assert.match(
     css,
@@ -1359,7 +1419,7 @@ test('immersive header preserves the reference flex geometry without decimal tru
   );
   assert.match(
     css,
-    /\.easymde-immersive-stats\s*\{[^}]*flex:\s*0 0 auto;/s
+    /\.easymde-immersive-stats\s*\{[^}]*flex:\s*0 0 auto;[^}]*font-variant-numeric:\s*tabular-nums;/s
   );
   assert.match(
     css,
@@ -1371,18 +1431,18 @@ test('immersive header preserves the reference flex geometry without decimal tru
   );
   assert.match(
     css,
-    /\.easymde-immersive-header-spacer\.is-secondary\s*\{[^}]*flex:\s*3 1 0%;/s
+    /\.easymde-immersive-header-spacer\.is-secondary\s*\{[^}]*flex:\s*1 1 0%;/s
   );
   assert.match(
     css,
-    /\.easymde-immersive-header-actions\s*\{[^}]*width:\s*230\.421875px;[^}]*flex:\s*0 0 auto;/s
+    /\.easymde-immersive-header-actions\s*\{[^}]*width:\s*auto;[^}]*flex:\s*0 0 auto;/s
   );
 });
 
-test('immersive heading trigger preserves the reference text box and weight', () => {
+test('immersive heading trigger preserves crisp text box and weight', () => {
   assert.match(
     css,
-    /\.easymde-immersive-formatting \.easymde-toolbar-popover-headings \.easymde-toolbar-text-icon\s*\{[^}]*height:\s*12px;[^}]*font-size:\s*12px;[^}]*font-weight:\s*600;[^}]*line-height:\s*1;/s
+    /\.easymde-immersive-formatting \.easymde-toolbar-popover-headings \.easymde-toolbar-text-icon\s*\{[^}]*height:\s*14px;[^}]*font-size:\s*13px;[^}]*font-weight:\s*600;[^}]*line-height:\s*1;/s
   );
 });
 

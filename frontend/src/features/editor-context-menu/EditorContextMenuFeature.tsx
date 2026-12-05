@@ -418,6 +418,7 @@ export function EditorContextMenuFeature({
       onDismiss={demand.dismiss}
       onMenuPointerDown={demand.restoreMenuSelection}
       {...(onPortalOwnerChange ? { onPortalOwnerChange } : {})}
+      {...(open.restingPointer ? { restingPointer: open.restingPointer } : {})}
       open
       boundaryElement={open.boundaryElement}
       surfaceElement={open.surfaceElement}

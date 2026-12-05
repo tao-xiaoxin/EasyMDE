@@ -130,13 +130,13 @@ test.describe('EasyMDE editor workflows', () => {
         sourceTextStart
       };
     });
-    expect(immersiveChromeMetrics.brandColor).toEqual([49, 65, 88, 255]);
-    expect(immersiveChromeMetrics.brandIconColor).toEqual([43, 127, 255, 255]);
+    expect(immersiveChromeMetrics.brandColor).toEqual([29, 35, 39, 255]);
+    expect(immersiveChromeMetrics.brandIconColor).toEqual([34, 113, 177, 255]);
     expect(immersiveChromeMetrics.brandFontFamily).toMatch(/^"EasyMDE Inter",/);
     expect(immersiveChromeMetrics.brandFontSize).toBe('13px');
     expect(immersiveChromeMetrics.brandFontWeight).toBe('600');
-    expect(immersiveChromeMetrics.brandLetterSpacing).toBe('-0.325px');
-    expect(Math.abs(immersiveChromeMetrics.brandWidth - 57.140625)).toBeLessThanOrEqual(0.5);
+    expect(immersiveChromeMetrics.brandLetterSpacing).toBe('-0.195px');
+    expect(Math.abs(immersiveChromeMetrics.brandWidth - 58.0625)).toBeLessThanOrEqual(0.5);
     expect(immersiveChromeMetrics.gutterWidth).toBe('36px');
     expect(immersiveChromeMetrics.lineNumberTrackWidth).toBe(22);
     expect(immersiveChromeMetrics.sourcePaddingInlineStart).toBe('0px');
@@ -210,7 +210,7 @@ test.describe('EasyMDE editor workflows', () => {
     });
     expect(await page.locator('.easymde-immersive-formatting .easymde-toolbar-button').first().evaluate(
       (control) => getComputedStyle(control).color
-    )).toBe('oklch(0.446 0.043 257.281)');
+    )).toBe('rgb(80, 87, 94)');
     expect(await page.locator('#title').evaluate((element) => Boolean(element.closest('[inert]')))).toBe(true);
     await editorOwner.evaluate((boundary) => {
       const controls = Array.from(boundary.querySelectorAll(
@@ -373,11 +373,11 @@ test.describe('EasyMDE editor workflows', () => {
         isWithinViewport: rect.left >= 12 && rect.right <= window.innerWidth - 12
       };
     })).toEqual({
-      borderRadius: '5.625px',
+      borderRadius: '8px',
       bottomIsInteractive: true,
       contentIsUnclipped: true,
-      boxShadow: 'rgba(38, 52, 85, 0.1) 0px 8px 22px 0px',
-      height: 264.125,
+      boxShadow: 'rgba(15, 23, 42, 0.12) 0px 8px 24px 0px, rgba(15, 23, 42, 0.06) 0px 1px 2px 0px',
+      height: 244,
       preservesMinimumMenuWidth: true,
       isWithinViewport: true
     });
@@ -1428,7 +1428,7 @@ test.describe('EasyMDE editor workflows', () => {
       };
     });
     expect(immersiveGeometry).toEqual({
-      button: { height: 36, width: 38 },
+      button: { height: 32, width: 32 },
       icon: { height: 16, width: 16 }
     });
 
@@ -1597,15 +1597,18 @@ test.describe('EasyMDE editor workflows', () => {
       });
     }
 
-    for (const [viewport, direction] of [
-      [miniPortrait, 'column'],
-      [miniLandscape, 'row'],
-      [desktop, 'row']
+    for (const [viewport, direction, wrap] of [
+      [miniPortrait, 'row', 'wrap'],
+      [miniLandscape, 'row', 'nowrap'],
+      [desktop, 'row', 'nowrap']
     ]) {
       const { width } = viewport;
       await page.setViewportSize(viewport);
       const responsiveToolbar = page.locator('.easymde-toolbar');
       await expect(responsiveToolbar).toHaveCSS('flex-direction', direction);
+      if ('wrap' === wrap) {
+        await expect(responsiveToolbar).toHaveCSS('flex-wrap', 'wrap');
+      }
       await expect.poll(() => page.locator('#easymde-editor').evaluate((editor) => ({
         internalOverflow: editor.scrollWidth - editor.clientWidth,
         viewportOverflow: Math.max(
@@ -2408,8 +2411,8 @@ test.describe('EasyMDE editor workflows', () => {
         const isTwoRowHeader = viewport.width <= 1232;
 
         expect(state.header.display).toBe(isTwoRowHeader ? 'grid' : 'flex');
-        expect(state.header.variable).toBe(isTwoRowHeader ? '76px' : '60px');
-        expect(state.header.height).toBeGreaterThanOrEqual(isTwoRowHeader ? 75 : 59);
+        expect(state.header.variable).toBe(isTwoRowHeader ? '76px' : '52px');
+        expect(state.header.height).toBeGreaterThanOrEqual(isTwoRowHeader ? 75 : 51);
         expect(state.title.visible).toBe(true);
         expect(state.title.withinHeader).toBe(true);
         expect(state.title.inputWithinHeader).toBe(true);
@@ -2418,7 +2421,7 @@ test.describe('EasyMDE editor workflows', () => {
         expect(state.title.measureText).toBe(titleValue);
         expect(state.title.inputClientHeight).toBeGreaterThanOrEqual(19);
         expect(state.title.measureClientHeight).toBeGreaterThanOrEqual(19);
-        expect(state.title.inputLineHeight).toBe('18.75px');
+        expect(state.title.inputLineHeight).toBe('22px');
         expect(state.publish.visible).toBe(true);
         expect(state.publish.fullBoxVisible).toBe(true);
         expect(state.publish.centerHit).toBe(true);

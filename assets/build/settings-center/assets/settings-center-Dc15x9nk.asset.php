@@ -1,5 +1,5 @@
 <?php
 return array(
 	'dependencies' => array( 'wp-element' ),
-	'version'      => 'b7c8ac7e08308555',
+	'version'      => 'd30e59097d1ef7cc',
 );

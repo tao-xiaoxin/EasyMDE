@@ -242,9 +242,13 @@ export function ImmersiveThemeSelect({
     }
   }, [open, flatOptions.length]);
 
+  const isMenuPositioned = null !== menuPosition;
+
   useEffect(() => {
-    if (open) optionRefs.current[activeId]?.focus();
-  }, [activeId, open]);
+    if (open && isMenuPositioned) {
+      optionRefs.current[activeId]?.focus();
+    }
+  }, [activeId, isMenuPositioned, open]);
 
   useEffect(() => {
     if (!open) return undefined;

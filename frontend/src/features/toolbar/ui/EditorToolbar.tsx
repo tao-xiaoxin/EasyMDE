@@ -619,10 +619,7 @@ export function EditorToolbar({
         />
       ))}
       {'immersive' === variant && headingCommands.length && blockCommands.length ? (
-        <Fragment>
-          <span className="easymde-toolbar-divider" aria-hidden="true" />
-          <span className="easymde-toolbar-divider" aria-hidden="true" />
-        </Fragment>
+        <span className="easymde-toolbar-divider" aria-hidden="true" />
       ) : null}
       <HeadingMenu
         commands={

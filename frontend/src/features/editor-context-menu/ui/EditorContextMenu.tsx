@@ -54,6 +54,7 @@ export type EditorContextMenuProps = Readonly<{
   onMenuPointerDown?: () => void;
   onPortalOwnerChange?: (element: HTMLElement | null) => void;
   open: boolean;
+  restingPointer?: Readonly<{ x: number; y: number }>;
   boundaryElement?: HTMLElement;
   surfaceElement?: HTMLElement;
 }>;
@@ -61,6 +62,13 @@ export type EditorContextMenuProps = Readonly<{
 function isMenuTarget(target: EventTarget | null): boolean {
   return target instanceof Element
     && Boolean(target.closest('[data-easymde-context-menu-layer], [data-easymde-context-menu-pointer]'));
+}
+
+function samePointerPosition(
+  left: Readonly<{ x: number; y: number }>,
+  right: Readonly<{ x: number; y: number }>
+): boolean {
+  return Math.abs(left.x - right.x) <= 1 && Math.abs(left.y - right.y) <= 1;
 }
 
 /**
@@ -80,6 +88,7 @@ export function EditorContextMenu({
   onMenuPointerDown,
   onPortalOwnerChange,
   open,
+  restingPointer,
   boundaryElement,
   surfaceElement
 }: EditorContextMenuProps) {
@@ -103,6 +112,7 @@ export function EditorContextMenu({
     () => undefined
   );
   const initialFocusCancelledRef = useRef(false);
+  const restingPointerRef = useRef<Readonly<{ x: number; y: number }> | null>(null);
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const [hoverPath, setHoverPath] = useState<string | null>(null);
   const [pointerHovering, setPointerHovering] = useState(false);
@@ -265,6 +275,51 @@ export function EditorContextMenu({
     if (updateFocusPath) setFocusPath(path);
   }, [preserveFocusBeforeSubmenuClose]);
 
+  const activatePointerItemHover = useCallback(
+    (
+      path: string,
+      item: EditorContextMenuItem
+    ): void => {
+      handleHoverPath(path);
+      if ('submenu' === item.kind && !item.disabled) {
+        openSubmenu(path, item.children, 'pointer');
+      } else {
+        closeSubmenusToLayer(path, false);
+      }
+    },
+    [closeSubmenusToLayer, handleHoverPath, openSubmenu]
+  );
+
+  const handlePointerEnterItem = useCallback(
+    (
+      path: string,
+      item: EditorContextMenuItem,
+      point: Readonly<{ x: number; y: number }>
+    ): void => {
+      const resting = restingPointerRef.current;
+      if (resting) {
+        if (samePointerPosition(resting, point)) return;
+        restingPointerRef.current = null;
+      }
+      activatePointerItemHover(path, item);
+    },
+    [activatePointerItemHover]
+  );
+
+  const handlePointerMoveItem = useCallback(
+    (
+      path: string,
+      item: EditorContextMenuItem,
+      point: Readonly<{ x: number; y: number }>
+    ): void => {
+      const resting = restingPointerRef.current;
+      if (!resting || samePointerPosition(resting, point)) return;
+      restingPointerRef.current = null;
+      activatePointerItemHover(path, item);
+    },
+    [activatePointerItemHover]
+  );
+
   const registerSubmenuRef = useCallback((path: string, element: HTMLDivElement | null): void => {
     if (element) submenuRefs.current.set(path, element);
     else submenuRefs.current.delete(path);
@@ -331,9 +386,11 @@ export function EditorContextMenu({
       lastClipModelRef.current = null;
       scrollBaselineRef.current = null;
       initialFocusCancelledRef.current = false;
+      restingPointerRef.current = null;
       return;
     }
     initialFocusCancelledRef.current = false;
+    restingPointerRef.current = restingPointer ?? null;
     syncRootPosition('anchor');
     lastClipModelRef.current = model;
     if (scrollBaselineRef.current) {
@@ -364,7 +421,7 @@ export function EditorContextMenu({
     });
     openPathRef.current = null;
     return () => cancelAnimationFrame(frame);
-  }, [anchor.x, anchor.y, initialFocus, open]);
+  }, [anchor.x, anchor.y, initialFocus, open, restingPointer?.x, restingPointer?.y]);
 
   useLayoutEffect(() => {
     if (openPath) positionOpenSubmenus();
@@ -477,15 +534,24 @@ export function EditorContextMenu({
       if (!baseline || !editorContextMenuScrollMoved(event, baseline, documentRef, windowRef)) return;
       latestRef.current.onDismiss({ restoreFocus: true });
     };
+    const handleWindowMouseMove = (event: MouseEvent): void => {
+      const resting = restingPointerRef.current;
+      if (!resting || samePointerPosition(resting, { x: event.clientX, y: event.clientY })) {
+        return;
+      }
+      restingPointerRef.current = null;
+    };
     documentRef.addEventListener('pointerdown', dismissOutside);
     documentRef.addEventListener('contextmenu', dismissOutsideContextMenu, true);
     windowRef.addEventListener('resize', handleResize);
+    windowRef.addEventListener('mousemove', handleWindowMouseMove);
     documentRef.addEventListener('keydown', handleDocumentKeyDown, true);
     windowRef.addEventListener('scroll', handleScroll, true);
     return () => {
       documentRef.removeEventListener('pointerdown', dismissOutside);
       documentRef.removeEventListener('contextmenu', dismissOutsideContextMenu, true);
       windowRef.removeEventListener('resize', handleResize);
+      windowRef.removeEventListener('mousemove', handleWindowMouseMove);
       documentRef.removeEventListener('keydown', handleDocumentKeyDown, true);
       windowRef.removeEventListener('scroll', handleScroll, true);
     };
@@ -531,6 +597,8 @@ export function EditorContextMenu({
           onDismiss={handleDismiss}
           onFocusPath={setFocusPath}
           onHoverPath={handleHoverPath}
+          onPointerEnterItem={handlePointerEnterItem}
+          onPointerMoveItem={handlePointerMoveItem}
           onCloseSubmenusToLayer={closeSubmenusToLayer}
           onOpenSubmenu={openSubmenu}
           onSubmenuScroll={handleSubmenuScroll}

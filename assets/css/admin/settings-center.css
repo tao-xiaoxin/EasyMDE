@@ -174,9 +174,7 @@
 }
 
 .easymde-settings-center__brand strong b {
-	background: linear-gradient(108deg, #0879f7 3%, #3358f5 58%, #6437ee 100%);
-	background-clip: text;
-	color: transparent;
+	color: #0867f4;
 	font-weight: 600;
 }
 
@@ -633,7 +631,7 @@
 	padding: 0 24px;
 	border-bottom: 1px solid #e5e9ef;
 	background: #fbfcfe;
-	color: #71809f;
+	color: #576378;
 	font-size: 14px;
 }
 
@@ -945,7 +943,7 @@
 
 .easymde-settings-center__row-label p {
 	margin-top: 3px;
-	color: #8994a8;
+	color: #576378;
 	font-size: 14px;
 	line-height: 19px;
 }
@@ -3335,6 +3333,14 @@
 	font-size: 14px;
 }
 
+[data-settings-overlay-root] > .easymde-editor-message-alert-host ~ .easymde-editor-message-alert-host {
+	bottom: max(92px, calc(env(safe-area-inset-bottom) + 92px));
+}
+
+[data-settings-overlay-root] .easymde-editor-message-alert {
+	border: 1px solid var(--easymde-message-border, rgba(var(--easymde-message-rgb), .28));
+}
+
 .easymde-settings-center__notices {
 	position: fixed;
 	top: 14px;
@@ -3550,6 +3556,11 @@
 	[data-settings-overlay-root] .easymde-editor-message-alert-host {
 		top: auto;
 		bottom: max(110px, calc(env(safe-area-inset-bottom) + 110px));
+	}
+
+	[data-settings-overlay-root] > .easymde-editor-message-alert-host ~ .easymde-editor-message-alert-host {
+		top: auto;
+		bottom: max(174px, calc(env(safe-area-inset-bottom) + 174px));
 	}
 
 	.easymde-settings-center__frame {

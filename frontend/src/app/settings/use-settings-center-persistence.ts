@@ -132,7 +132,24 @@ export function useSettingsCenterPersistence({
 		"idle" | "saving" | "saved" | "error"
 	>("idle");
 	const [saveConflict, setSaveConflict] = useState(false);
-	const [saveFeedback, setSaveFeedback] = useState<SaveFeedback | null>(null);
+	type ActiveFeedback =
+		| Readonly<{
+				owner: "save";
+				id: number;
+				kind: SaveFeedback["kind"];
+				message: string;
+		  }>
+		| Readonly<{
+				owner: "transfer";
+				message: string;
+		  }>;
+	const [activeFeedback, setActiveFeedback] = useState<ActiveFeedback | null>(
+		null,
+	);
+	const saveFeedback: SaveFeedback | null =
+		activeFeedback?.owner === "save" ? activeFeedback : null;
+	const transferFeedback =
+		activeFeedback?.owner === "transfer" ? activeFeedback.message : null;
 	const [saveFeedbackFocused, setSaveFeedbackFocused] = useState(false);
 	const saveFeedbackIdRef = useRef(0);
 	const saveControllerRef = useRef<AbortController | null>(null);
@@ -155,10 +172,31 @@ export function useSettingsCenterPersistence({
 		[bootstrap.reservedShortcuts, settings.shortcuts.values, strings],
 	);
 
+	const clearSaveFeedback = useCallback(() => {
+		setActiveFeedback((current) =>
+			current?.owner === "save" ? null : current,
+		);
+	}, []);
+
+	const setTransferFeedback = useCallback((message: string | null) => {
+		setActiveFeedback((current) =>
+			message
+				? { owner: "transfer", message }
+				: current?.owner === "transfer"
+					? null
+					: current,
+		);
+	}, []);
+
 	const showSaveFeedback = (kind: SaveFeedback["kind"], message: string) => {
 		saveFeedbackIdRef.current += 1;
 		setSaveFeedbackFocused(false);
-		setSaveFeedback({ id: saveFeedbackIdRef.current, kind, message });
+		setActiveFeedback({
+			owner: "save",
+			id: saveFeedbackIdRef.current,
+			kind,
+			message,
+		});
 	};
 
 	useEffect(
@@ -186,8 +224,8 @@ export function useSettingsCenterPersistence({
 			throw new Error("settings-center-save-feedback-window-missing");
 		const feedbackId = saveFeedback.id;
 		const timeout = windowRef.setTimeout(() => {
-			setSaveFeedback((current) =>
-				current?.id === feedbackId ? null : current,
+			setActiveFeedback((current) =>
+				current?.owner === "save" && current.id === feedbackId ? null : current,
 			);
 		}, SETTINGS_SAVE_CONFIRMATION_DURATION);
 		return () => windowRef.clearTimeout(timeout);
@@ -224,32 +262,32 @@ export function useSettingsCenterPersistence({
 			};
 			settingsRef.current = nextSettings;
 			setSettings(nextSettings);
-			setSaveFeedback(null);
+			clearSaveFeedback();
 			setSaveStatus((status) => ("saving" === status ? status : "idle"));
 		},
-		[],
+		[clearSaveFeedback],
 	);
 	const replaceSettingsDraft = useCallback(
 		(nextSettings: SettingsCenterSettings) => {
 			resetSecretsRef.current = false;
 			setSaveConflict(false);
-			setSaveFeedback(null);
+			clearSaveFeedback();
 			settingsRef.current = nextSettings;
 			setSettings(nextSettings);
 			setSaveStatus("idle");
 		},
-		[],
+		[clearSaveFeedback],
 	);
 	const resetSettingsDraft = useCallback(
 		(nextSettings: SettingsCenterSettings) => {
 			resetSecretsRef.current = true;
 			setSaveConflict(false);
-			setSaveFeedback(null);
+			clearSaveFeedback();
 			settingsRef.current = nextSettings;
 			setSettings(nextSettings);
 			setSaveStatus("idle");
 		},
-		[],
+		[clearSaveFeedback],
 	);
 	const updateGeneralSettings = useCallback(
 		(value: SettingsCenterSettings["general"]) =>
@@ -313,7 +351,7 @@ export function useSettingsCenterPersistence({
 		saveInFlightRef.current = true;
 		saveControllerRef.current?.abort();
 		saveControllerRef.current = controller;
-		setSaveFeedback(null);
+		clearSaveFeedback();
 		setSaveStatus("saving");
 		try {
 			const result = await settingsPort.save(
@@ -413,7 +451,7 @@ export function useSettingsCenterPersistence({
 		saveControllerRef.current?.abort();
 		const controller = new AbortController();
 		saveControllerRef.current = controller;
-		setSaveFeedback(null);
+		clearSaveFeedback();
 		setSaveStatus("saving");
 		try {
 			const result = await settingsPort.get(controller.signal);
@@ -464,6 +502,7 @@ export function useSettingsCenterPersistence({
 	};
 
 	return {
+		clearSaveFeedback,
 		duplicateSaveTrigger,
 		imageDraft,
 		imageHostingSecretRevealPort,
@@ -477,13 +516,14 @@ export function useSettingsCenterPersistence({
 		saveSettings,
 		saveStatus,
 		setDuplicateSaveTrigger,
-		setSaveFeedback,
 		setSaveFeedbackFocused,
 		setShortcutConflictDialog,
+		setTransferFeedback,
 		settings,
 		settingsDirty,
 		shortcutConflictDialog,
 		shortcutConflicts,
+		transferFeedback,
 		updateApplyEditorThemeToFrontend,
 		updateGeneralSettings,
 		updateImageSettings,

@@ -1,6 +1,7 @@
 import { localAssetUrl } from "./preview-enhancement-bootstrap";
 
 export type WechatExportStrings = Readonly<{
+	empty: string;
 	failed: string;
 	failedWithUploads: string;
 	success: string;
@@ -81,6 +82,7 @@ export function parseWechatExportBootstrap(
 		enabled: bootstrap.enabled,
 		pngConversionEnabled: bootstrap.pngConversionEnabled,
 		strings: {
+			empty: stringValue(strings.empty),
 			failed: stringValue(strings.failed),
 			failedWithUploads: stringValue(strings.failedWithUploads),
 			success: stringValue(strings.success),

@@ -475,6 +475,7 @@ final class AdminEditorStrings {
 			'draftConflict'                            => __( 'A different local draft was saved in another tab.', 'easymde' ),
 			'renderingFailed'                          => __( 'Rendering failed.', 'easymde' ),
 			'copyWechatSuccess'                        => __( 'Copied preview for WeChat.', 'easymde' ),
+			'copyWechatEmpty'                          => __( 'There is no content to copy yet. Write some content first.', 'easymde' ),
 			'copyWechatFailed'                         => __( 'Copy for WeChat failed. Please try again in this browser.', 'easymde' ),
 			'copyWechatFailedWithUploads'              => __( 'Copy for WeChat failed. Some generated images may remain in the selected image storage; review them before retrying.', 'easymde' ),
 			'copyWechatUnsupported'                    => __( 'Clipboard access is not available in this browser.', 'easymde' ),

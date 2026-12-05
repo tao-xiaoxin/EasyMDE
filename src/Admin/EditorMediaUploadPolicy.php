@@ -79,13 +79,13 @@ final class EditorMediaUploadPolicy {
 	}
 
 	private function is_supported_post_request() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- WordPress verifies the media-upload nonce before persistence; this only scopes validation.
-		$requested_post_id = isset( $_REQUEST['post_id'] ) ? $_REQUEST['post_id'] : 0;
-		if ( ! is_scalar( $requested_post_id ) ) {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- WordPress verifies the media-upload nonce before persistence; this only scopes validation.
+		if ( isset( $_REQUEST['post_id'] ) && is_array( $_REQUEST['post_id'] ) ) {
 			return false;
 		}
 
-		$post_id = absint( wp_unslash( $requested_post_id ) );
+		$post_id = isset( $_REQUEST['post_id'] ) ? absint( wp_unslash( $_REQUEST['post_id'] ) ) : 0;
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		if ( $post_id > 0 ) {
 			if ( ! current_user_can( 'edit_post', $post_id ) ) {
 				return false;
@@ -101,15 +101,12 @@ final class EditorMediaUploadPolicy {
 		}
 
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- WordPress verifies the media-upload nonce before persistence; this only scopes validation.
-		$requested_post_type = isset( $_REQUEST[ self::MEDIA_POST_TYPE_PARAM ] )
-			? $_REQUEST[ self::MEDIA_POST_TYPE_PARAM ]
-			: null;
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		if ( ! is_scalar( $requested_post_type ) ) {
+		if ( ! isset( $_REQUEST[ self::MEDIA_POST_TYPE_PARAM ] ) || is_array( $_REQUEST[ self::MEDIA_POST_TYPE_PARAM ] ) ) {
 			return false;
 		}
 
-		$post_type = sanitize_key( (string) wp_unslash( $requested_post_type ) );
+		$post_type = sanitize_key( (string) wp_unslash( $_REQUEST[ self::MEDIA_POST_TYPE_PARAM ] ) );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 		if ( '' === $post_type || ! $this->post_document->is_supported_post_type( $post_type ) ) {
 			return false;
 		}
@@ -123,13 +120,14 @@ final class EditorMediaUploadPolicy {
 
 	private function is_async_attachment_upload_request() {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- WordPress verifies the media-upload nonce before persistence; this only scopes validation.
-		$requested_action = isset( $_REQUEST['action'] ) ? $_REQUEST['action'] : null;
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		if ( ! is_scalar( $requested_action ) ) {
+		if ( ! isset( $_REQUEST['action'] ) || is_array( $_REQUEST['action'] ) ) {
 			return false;
 		}
 
-		return 'upload-attachment' === sanitize_key( (string) wp_unslash( $requested_action ) );
+		$action = sanitize_key( (string) wp_unslash( $_REQUEST['action'] ) );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		return 'upload-attachment' === $action;
 	}
 
 	private function create_post_capability( $post_type ) {

@@ -509,6 +509,7 @@ final class AdminAssets {
 				'wechatMathAtlasContentVersion' => $wechat_math_atlas_content_version,
 				'wechatMathAtlasUrl'            => esc_url_raw( $wechat_math_atlas_url ),
 				'strings'                       => array(
+					'empty'             => $strings['copyWechatEmpty'],
 					'failed'            => $strings['copyWechatFailed'],
 					'failedWithUploads' => $strings['copyWechatFailedWithUploads'],
 					'success'           => $strings['copyWechatSuccess'],

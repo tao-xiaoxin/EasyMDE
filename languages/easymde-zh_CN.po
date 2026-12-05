@@ -1371,7 +1371,11 @@ msgstr "渲染失败。"
 msgid "Copied preview for WeChat."
 msgstr "已复制当前预览，可直接粘贴到公众号编辑器。"
 
-#: src/Admin/AdminEditorStrings.php:476
+#: src/Admin/AdminEditorStrings.php:478
+msgid "There is no content to copy yet. Write some content first."
+msgstr "当前暂无可复制的内容，请先输入文章内容。"
+
+#: src/Admin/AdminEditorStrings.php:479
 msgid "Copy for WeChat failed. Please try again in this browser."
 msgstr "复制到公众号失败，请在当前浏览器中重试。"
 

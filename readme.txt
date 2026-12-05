@@ -1,5 +1,5 @@
 === EasyMDE ===
-Contributors: tao-xiaoxin
+Contributors: taoxiaoxin
 Tags: markdown, editor, writing, preview, wechat
 Requires at least: 6.7
 Tested up to: 7.1
@@ -117,9 +117,19 @@ Any supported provider may be the saved primary or optional backup while `imageH
 
 == Installation ==
 
-1. Download `EasyMDE.zip` from the [GitHub Release](https://github.com/tao-xiaoxin/EasyMDE/releases/latest).
-2. In WordPress, go to **Plugins > Add New > Upload Plugin**, upload `EasyMDE.zip`, and activate it.
+1. Install **EasyMDE** directly from **Plugins > Add New** in your WordPress admin dashboard, or upload `EasyMDE.zip` via **Plugins > Add New > Upload Plugin**.
+2. Activate the plugin through the **Plugins** screen in WordPress.
 3. Open or create a Post, Page, or other supported content type in the normal WordPress editor and start writing in Markdown.
+
+== Source Code ==
+
+EasyMDE's compiled frontend bundles in `assets/build/` are built from unminified TypeScript, React, and Vite source code maintained publicly at https://github.com/tao-xiaoxin/EasyMDE (under `frontend/src/`).
+
+To inspect or rebuild the compiled assets from source:
+
+1. Clone the repository at the matching release tag or commit.
+2. Run `npm ci` and `npm run build:frontend`.
+3. See `THIRD-PARTY-NOTICES.md` for bundled runtime library licenses and attribution.
 
 == Frequently Asked Questions ==
 
@@ -173,7 +183,9 @@ See `SECURITY.md`, `UPGRADING.md`, and `THIRD-PARTY-NOTICES.md` in the release p
 
 == Changelog ==
 
-= Unreleased =
+= 0.1.9 =
+
+* Refine ordinary and immersive editor toolbars, popovers, header chrome, opaque bottom-center floating alerts, admin modal contrast, Settings Center feedback ownership, and keyboard context-menu initial focus over a stationary cursor.
 
 * Keep duplicate reference images exact through Undo: after an image that shares its URL with another rendered image is deleted and Ctrl+Z restores it, continuing to type there and Undoing or Redoing again keep the Markdown source byte-for-byte.
 
@@ -203,9 +215,6 @@ See `SECURITY.md`, `UPGRADING.md`, and `THIRD-PARTY-NOTICES.md` in the release p
 * Keep the Visual Preview usable while it is loading: locking to read-only during a pending render keeps the read-only preview without an error, unlocking becomes available once the preview is ready and editing continues, and locking a long document restores the complete read-only preview.
 * Type a pipe inside a table cell without splitting the column: the cell keeps its literal pipe, the canonical row keeps an odd backslash run before it (chosen by parity, not appended blindly), the table keeps its column count, and typing continues in the same cell.
 * Edit elsewhere in the article without rewriting earlier literal asterisks, underscores, or backslash spellings: the visible text and the existing bytes stay unchanged.
-
-= 0.1.9 =
-
 * Preserve the native heading-tail caret through repeated empty-fence deletion, Enter and continued typing, without replaying old Preview HTML or jumping to the article start.
 * Keep typed tilde and backtick fence prefixes literal until Enter, convert only the active paragraph, and preserve long-document code-body text and caret positions through formal Preview refreshes.
 * Place the native caret at the start of a paragraph whose only child is the renderer's empty-block placeholder, so exiting an empty code fence and typing there no longer loses the IME composition when the formal Preview lands.

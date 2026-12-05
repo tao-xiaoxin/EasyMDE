@@ -3828,76 +3828,76 @@ msgstr ""
 msgid "Custom CSS contains a blocked feature: %s"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:503
-#: src/Theme/ThemeStateRepository.php:550
-#: src/Theme/ThemeStateRepository.php:577
-#: src/Theme/ThemeStateRepository.php:599
+#: src/Theme/ThemeStateRepository.php:502
+#: src/Theme/ThemeStateRepository.php:549
+#: src/Theme/ThemeStateRepository.php:576
+#: src/Theme/ThemeStateRepository.php:598
 msgctxt "font selection option"
 msgid "None"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:508
+#: src/Theme/ThemeStateRepository.php:507
 msgid "Optima"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:513
+#: src/Theme/ThemeStateRepository.php:512
 msgid "Inter"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:518
+#: src/Theme/ThemeStateRepository.php:517
 msgid "Helvetica"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:523
+#: src/Theme/ThemeStateRepository.php:522
 msgid "Georgia"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:528
+#: src/Theme/ThemeStateRepository.php:527
 msgid "Times"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:533
+#: src/Theme/ThemeStateRepository.php:532
 msgid "Cochin"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:538
+#: src/Theme/ThemeStateRepository.php:537
 msgid "Helvetica Neue"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:545
+#: src/Theme/ThemeStateRepository.php:544
 msgid "Microsoft YaHei"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:557
+#: src/Theme/ThemeStateRepository.php:556
 msgid "PingFang SC Light"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:562
+#: src/Theme/ThemeStateRepository.php:561
 msgid "PingFang SC Regular"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:567
+#: src/Theme/ThemeStateRepository.php:566
 msgid "PingFang TC Light"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:572
+#: src/Theme/ThemeStateRepository.php:571
 msgid "PingFang TC Regular"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:584
+#: src/Theme/ThemeStateRepository.php:583
 msgctxt "serif font fallback option"
 msgid "Yes"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:589
+#: src/Theme/ThemeStateRepository.php:588
 msgid "serif"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:594
+#: src/Theme/ThemeStateRepository.php:593
 msgid "sans-serif"
 msgstr ""
 
-#: src/Theme/ThemeStateRepository.php:604
+#: src/Theme/ThemeStateRepository.php:603
 msgctxt "font selection option"
 msgid "Theme default"
 msgstr ""

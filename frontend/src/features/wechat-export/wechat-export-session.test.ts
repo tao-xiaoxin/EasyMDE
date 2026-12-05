@@ -13,6 +13,7 @@ function deferred<T>() {
 }
 
 const strings = {
+  empty: 'No content to copy yet.',
   failed: 'Copy failed.',
   failedWithUploads: 'Copy failed after uploading images.',
   success: 'Copied.',
@@ -68,6 +69,34 @@ describe('createWechatExportSession', () => {
     });
     expect(onDiagnostic).toHaveBeenCalledWith('wechat-clipboard-unsupported');
     expect(onStatus).toHaveBeenCalledWith({ message: strings.unsupported, type: 'error' });
+    expect(onStatus).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('reports an empty preview as a gentle warning notice without an error diagnostic', async () => {
+    const clipboard: WechatClipboardPort = {
+      copy: vi.fn(async (): Promise<Awaited<ReturnType<WechatClipboardPort['copy']>>> => ({
+        code: 'wechat-preview-empty',
+        status: 'failed'
+      }))
+    };
+    const onDiagnostic = vi.fn();
+    const onStatus = vi.fn();
+    const session = createWechatExportSession({
+      clipboard,
+      enabled: true,
+      getPreview: () => ({} as HTMLElement),
+      onDiagnostic,
+      onStatus,
+      strings
+    });
+
+    await expect(session.copy()).resolves.toEqual({
+      code: 'wechat-preview-empty',
+      status: 'failed'
+    });
+    expect(onDiagnostic).toHaveBeenCalledWith('wechat-preview-empty', 'info');
+    expect(onStatus).toHaveBeenCalledWith({ message: strings.empty, type: 'warning' });
+    expect(onStatus).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     expect(onStatus).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 

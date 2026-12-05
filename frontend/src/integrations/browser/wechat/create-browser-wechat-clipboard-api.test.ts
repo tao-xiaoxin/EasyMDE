@@ -1900,4 +1900,151 @@ describe("createBrowserWechatClipboard", () => {
 		});
 		expect(document.querySelector(".easymde-copy-sandbox")).toBeNull();
 	});
+
+	it("returns wechat-preview-empty for ordinary placeholder and blank paper previews without touching the clipboard", async () => {
+		const write = vi.fn();
+		const clipboard = createBrowserWechatClipboard({
+			blob: Blob,
+			clipboardItem: class {
+				constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+			},
+			document,
+			getComputedStyle: (element: Element, pseudoElement?: string) =>
+				pseudoElement
+					? declaration({ content: "none" })
+					: computedStyle(element),
+			getSelection: window.getSelection.bind(window),
+			scrollTo: vi.fn(),
+			write,
+			pageOffset: () => ({ x: 0, y: 0 }),
+		});
+
+		const ordinaryEmpty = document.createElement("article");
+		ordinaryEmpty.setAttribute("data-easymde-preview-phase", "empty");
+		ordinaryEmpty.innerHTML =
+			'<p class="easymde-preview-empty">Start writing Markdown to preview the article.</p>';
+		document.body.append(ordinaryEmpty);
+
+		const paperEmpty = document.createElement("article");
+		paperEmpty.setAttribute("data-easymde-preview-phase", "ready");
+		document.body.append(paperEmpty);
+
+		await expect(clipboard.copy(ordinaryEmpty)).resolves.toEqual({
+			code: "wechat-preview-empty",
+			status: "failed",
+		});
+		await expect(clipboard.copy(paperEmpty)).resolves.toEqual({
+			code: "wechat-preview-empty",
+			status: "failed",
+		});
+		await expect(
+			clipboard.copy(paperEmpty, {
+				imageUploadPort: { upload: vi.fn() },
+				maxBytes: 1024,
+				pngConversionEnabled: true,
+				postId: 7,
+				visualRasterizationPort: { rasterize: vi.fn() },
+			}),
+		).resolves.toEqual({
+			code: "wechat-preview-empty",
+			sideEffects: "none",
+			status: "failed",
+		});
+		expect(write).not.toHaveBeenCalled();
+
+		// Loading or failed paper-mode empty surfaces still report unavailable, not empty.
+		const loadingPaper = document.createElement("article");
+		loadingPaper.setAttribute("aria-busy", "true");
+		loadingPaper.setAttribute("data-easymde-preview-phase", "loading");
+		document.body.append(loadingPaper);
+		await expect(clipboard.copy(loadingPaper)).resolves.toEqual({
+			code: "wechat-preview-unavailable",
+			status: "failed",
+		});
+
+		const failedPaper = document.createElement("article");
+		failedPaper.setAttribute("data-easymde-preview-error", "1");
+		failedPaper.setAttribute("data-easymde-preview-phase", "failed");
+		document.body.append(failedPaper);
+		await expect(clipboard.copy(failedPaper)).resolves.toEqual({
+			code: "wechat-preview-unavailable",
+			status: "failed",
+		});
+
+		// Image-only previews (empty textContent, non-empty DOM) are NOT empty.
+		const imageOnly = document.createElement("article");
+		imageOnly.className = "easymde-preview";
+		imageOnly.innerHTML =
+			'<p><img src="https://example.test/image.png" alt="" /></p>';
+		document.body.append(imageOnly);
+		await expect(clipboard.copy(imageOnly)).resolves.toEqual({
+			method: "clipboard",
+			status: "copied",
+		});
+		expect(write).toHaveBeenCalledTimes(1);
+	});
+
+	it("preserves wechat-preview-empty when hidden visual formal preview resolves empty even if clipboard.write rejects with DOMException", async () => {
+		class ClipboardItemStub {
+			constructor(public payload: Record<string, Blob | PromiseLike<Blob>>) {}
+		}
+		const write = vi.fn(async (items: unknown[]) => {
+			const item = items[0] as ClipboardItemStub;
+			try {
+				await item.payload["text/html"];
+			} catch {
+				throw new DOMException(
+					"Clipboard write rejected because Blob rejected.",
+					"DataError",
+				);
+			}
+		});
+		const clipboard = createBrowserWechatClipboard({
+			blob: Blob,
+			clipboardItem: ClipboardItemStub,
+			document,
+			getComputedStyle: (element: Element, pseudoElement?: string) =>
+				pseudoElement
+					? declaration({ content: "none" })
+					: computedStyle(element),
+			getSelection: window.getSelection.bind(window),
+			scrollTo: vi.fn(),
+			write,
+			pageOffset: () => ({ x: 0, y: 0 }),
+		});
+
+		const hiddenFormal = document.createElement("article");
+		hiddenFormal.className = "easymde-preview easymde-preview-surface-hidden";
+		hiddenFormal.innerHTML = "<p>Stale previous HTML</p>";
+		document.body.append(hiddenFormal);
+
+		const resolvedEmpty = document.createElement("article");
+		resolvedEmpty.className = "easymde-preview";
+		resolvedEmpty.setAttribute("data-easymde-preview-phase", "ready");
+		document.body.append(resolvedEmpty);
+
+		await expect(
+			clipboard.copy(hiddenFormal, {
+				resolvePreview: async () => resolvedEmpty,
+			}),
+		).resolves.toEqual({
+			code: "wechat-preview-empty",
+			status: "failed",
+		});
+
+		await expect(
+			clipboard.copy(hiddenFormal, {
+				imageUploadPort: { upload: vi.fn() },
+				maxBytes: 1024,
+				pngConversionEnabled: true,
+				postId: 7,
+				resolvePreview: async () => resolvedEmpty,
+				visualRasterizationPort: { rasterize: vi.fn() },
+			}),
+		).resolves.toEqual({
+			code: "wechat-preview-empty",
+			sideEffects: "none",
+			status: "failed",
+		});
+	});
 });

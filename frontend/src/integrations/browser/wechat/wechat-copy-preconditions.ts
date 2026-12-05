@@ -40,6 +40,29 @@ export function clipboardTaskCheckboxState(preview: HTMLElement): string {
 		.join(",");
 }
 
+export function previewEmpty(preview: HTMLElement): boolean {
+	const refreshing =
+		"1" === preview.getAttribute("data-easymde-preview-refreshing") ||
+		"true" === preview.getAttribute("aria-busy");
+	if (
+		refreshing ||
+		"loading" === preview.getAttribute("data-easymde-preview-phase") ||
+		"1" === preview.getAttribute("data-easymde-preview-error") ||
+		"error" === preview.getAttribute("data-easymde-preview-phase") ||
+		"failed" === preview.getAttribute("data-easymde-preview-phase") ||
+		preview.querySelector(
+			".easymde-preview-pending, .easymde-preview-error, .easymde-render-error",
+		)
+	) {
+		return false;
+	}
+	return (
+		"empty" === preview.getAttribute("data-easymde-preview-phase") ||
+		Boolean(preview.querySelector(".easymde-preview-empty")) ||
+		(!preview.firstElementChild && "" === preview.innerHTML.trim())
+	);
+}
+
 export function previewReady(preview: HTMLElement): boolean {
 	const refreshing =
 		"1" === preview.getAttribute("data-easymde-preview-refreshing") ||

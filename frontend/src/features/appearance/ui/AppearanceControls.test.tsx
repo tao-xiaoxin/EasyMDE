@@ -3485,4 +3485,51 @@ describe('AppearanceControls', () => {
       });
     });
   });
+
+  it('clears the preview style element and marks preview unavailable when client-side scoping fails', async () => {
+    const user = userEvent.setup();
+    const previewCustomCss = vi.fn().mockResolvedValue({
+      scopedCss: '.easymde-immersive-workspace__custom-css-preview-content p { color: red; }',
+      status: 'ready' as const
+    });
+    const insertRuleSpy = vi
+      .spyOn(CSSStyleSheet.prototype, 'insertRule')
+      .mockImplementation(() => {
+        throw new Error('synthetic-preview-scope-failure');
+      });
+
+    try {
+      render(
+        <AppearanceControls
+          bootstrap={bootstrap}
+          port={createPort({ previewCustomCss })}
+          onFailure={vi.fn()}
+          onReady={vi.fn()}
+          messageAlertTimer={messageAlertTimer}
+          variant="immersive"
+        />
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Appearance' }));
+      await user.click(
+        screen.getByRole('button', { name: 'Create custom theme' })
+      );
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Create custom CSS theme'
+      });
+
+      await waitFor(() => {
+        expect(previewCustomCss).toHaveBeenCalled();
+      });
+      await waitFor(() => {
+        expect(within(dialog).getByRole('status').textContent).toBe(
+          customCssDialogStrings.previewUnavailable
+        );
+      });
+      const styleElement = dialog.querySelector('style');
+      expect(styleElement?.textContent ?? '').toBe('');
+    } finally {
+      insertRuleSpy.mockRestore();
+    }
+  });
 });

@@ -547,6 +547,50 @@ final class RestPermissionsTest extends WP_UnitTestCase
         $fallback_response = rest_do_request($fallback_create);
 
         $this->assertSame(200, $fallback_response->get_status());
+
+        // Deleting a theme and creating a same-named replacement must never reuse the deleted ID.
+        $initial_create = new WP_REST_Request('POST', '/easymde/v1/custom-css');
+        $initial_create->set_body_params(
+            array(
+                'articleThemeName' => 'Retired Name',
+                'codeThemeName'    => 'Retired Code',
+                'css'              => 'h2 { color: red; }',
+            )
+        );
+        $initial_response = rest_do_request($initial_create);
+        $this->assertSame(200, $initial_response->get_status());
+        $deleted_id = $initial_response->get_data()['item']['id'];
+
+        $delete_request = new WP_REST_Request('DELETE', '/easymde/v1/custom-css/' . $deleted_id);
+        $this->assertSame(200, rest_do_request($delete_request)->get_status());
+
+        $recreate = new WP_REST_Request('POST', '/easymde/v1/custom-css');
+        $recreate->set_body_params(
+            array(
+                'articleThemeName' => 'Retired Name',
+                'codeThemeName'    => 'Retired Code',
+                'css'              => 'h2 { color: green; }',
+            )
+        );
+        $recreate_response = rest_do_request($recreate);
+        $this->assertSame(200, $recreate_response->get_status());
+        $recreated_id = $recreate_response->get_data()['item']['id'];
+        $this->assertNotSame($deleted_id, $recreated_id);
+
+        $stale_strict = new WP_REST_Request('POST', '/easymde/v1/custom-css');
+        $stale_strict->set_body_params(
+            array(
+                'id'               => $deleted_id,
+                'strictUpdate'     => true,
+                'articleThemeName' => 'Retired Name',
+                'codeThemeName'    => 'Retired Code',
+                'css'              => 'h2 { color: black; }',
+            )
+        );
+        $stale_response = rest_do_request($stale_strict);
+
+        $this->assertSame(404, $stale_response->get_status());
+        $this->assertSame('easymde_custom_css_not_found', $stale_response->as_error()->get_error_code());
     }
 
     public function test_custom_css_save_and_delete_return_500_when_user_meta_write_fails()

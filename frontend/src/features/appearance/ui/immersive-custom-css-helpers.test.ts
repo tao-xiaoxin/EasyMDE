@@ -346,9 +346,11 @@ describe('immersive-custom-css-helpers', () => {
       true,
       parsed.preservedOrder
     );
-    expect(rebuilt.indexOf('h1 { color: red; }')).toBeLessThan(
-      rebuilt.indexOf('h1 { color: var(--easymde-primary-color); }')
-    );
+    const customIndex = rebuilt.indexOf('h1 { color: red; }');
+    const customVarIndex = rebuilt.indexOf('h1 { color: var(--easymde-primary-color); }');
+    expect(customIndex).toBeGreaterThanOrEqual(0);
+    expect(customVarIndex).toBeGreaterThanOrEqual(0);
+    expect(customIndex).toBeLessThan(customVarIndex);
   });
 
   it('treats stylesheets with custom rules preceding canonical rules as legacy CSS to preserve cascade order', () => {
@@ -370,8 +372,79 @@ describe('immersive-custom-css-helpers', () => {
       false,
       parsed.preservedOrder
     );
-    expect(rebuilt.indexOf('h1 { color: #FF0000; }')).toBeLessThan(
-      rebuilt.indexOf(canonicalH1)
+    const customIndex = rebuilt.indexOf('h1 { color: #FF0000; }');
+    const canonicalIndex = rebuilt.indexOf(canonicalH1);
+    expect(customIndex).toBeGreaterThanOrEqual(0);
+    expect(canonicalIndex).toBeGreaterThanOrEqual(0);
+    expect(customIndex).toBeLessThan(canonicalIndex);
+  });
+
+  it('treats duplicate canonical code sections as legacy CSS so custom duplicates are not consumed as generated code', () => {
+    const defaultBuilt = buildImmersiveCustomCss(DEFAULT_THEME_VARIABLES, '', '');
+    const codeSection = defaultBuilt.slice(
+      defaultBuilt.indexOf('code:not(.hljs):not([class*="language-"])')
     );
+    const withDuplicateCode = buildImmersiveCustomCss(
+      DEFAULT_THEME_VARIABLES,
+      codeSection,
+      ''
+    );
+
+    const parsed = parseImmersiveCustomCss(withDuplicateCode);
+    expect(parsed.hasVariableSystem).toBe(false);
+    expect(parsed.codeCustomCss.match(/pre, pre > code\.hljs/g)?.length).toBe(2);
+
+    const rebuilt = buildImmersiveCustomCss(
+      parsed.variables,
+      parsed.articleCustomCss,
+      parsed.codeCustomCss,
+      false,
+      parsed.preservedOrder
+    );
+    expect(rebuilt.match(/pre, pre > code\.hljs/g)?.length).toBe(2);
+  });
+
+  it('seeds legacy variables from later top-level :root blocks without enabling variable mode', () => {
+    const legacyCss = '.note { color: navy; }\n\n:root { --easymde-primary-color: #008000; }';
+    const parsed = parseImmersiveCustomCss(legacyCss);
+
+    expect(parsed.hasVariableSystem).toBe(false);
+    expect(parsed.variables.primaryColor).toBe('#008000');
+    expect(parsed.articleCustomCss).toBe(legacyCss);
+
+    const rebuilt = buildImmersiveCustomCss(
+      parsed.variables,
+      parsed.articleCustomCss,
+      parsed.codeCustomCss,
+      true,
+      parsed.preservedOrder
+    );
+    expect(rebuilt).toContain('--easymde-primary-color: #008000;');
+    expect(rebuilt).toContain('h1 { color: #008000; }');
+  });
+
+  it('keeps stylesheets in legacy mode when root longhands precede the canonical background shorthand', () => {
+    const built = buildImmersiveCustomCss(DEFAULT_THEME_VARIABLES, '', '');
+    const canonicalBackground = `  background: ${DEFAULT_THEME_VARIABLES.backgroundColor};`;
+    const withPrecedingLonghand = built.replace(
+      canonicalBackground,
+      `  background-color: #FF0000;\n${canonicalBackground}`
+    );
+
+    const parsed = parseImmersiveCustomCss(withPrecedingLonghand);
+    expect(parsed.hasVariableSystem).toBe(false);
+
+    const rebuilt = buildImmersiveCustomCss(
+      parsed.variables,
+      parsed.articleCustomCss,
+      parsed.codeCustomCss,
+      false,
+      parsed.preservedOrder
+    );
+    const longhandIndex = rebuilt.indexOf('background-color: #FF0000;');
+    const shorthandIndex = rebuilt.indexOf(canonicalBackground);
+    expect(longhandIndex).toBeGreaterThanOrEqual(0);
+    expect(shorthandIndex).toBeGreaterThanOrEqual(0);
+    expect(longhandIndex).toBeLessThan(shorthandIndex);
   });
 });

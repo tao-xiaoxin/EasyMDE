@@ -27,6 +27,7 @@ final class GitHubReleaseUpdater {
 	private const REQUIRES_WP          = '6.7';
 	private const TESTED_UP_TO         = '7.1';
 	private const REQUIRES_PHP         = '7.4';
+	private const SEMVER_TAG_PATTERN   = '/^v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/i';
 
 	private const REMOTE_CHECK_ADMIN_PAGES = array(
 		'plugins.php',
@@ -125,7 +126,9 @@ final class GitHubReleaseUpdater {
 			return $result;
 		}
 
-		$release = $this->get_latest_release( false );
+		$release = $this->should_allow_remote_update_check()
+			? $this->get_latest_release( false )
+			: $this->get_cached_release();
 		if ( null === $release ) {
 			return new WP_Error(
 				'easymde_github_release_unavailable',
@@ -305,14 +308,22 @@ final class GitHubReleaseUpdater {
 		}
 
 		$cached_state = $this->read_cached_release_state( $repository );
-		if ( 'miss' !== $cached_state['status'] ) {
+		if ( 'error' === $cached_state['status'] ) {
 			return;
 		}
 
-		$release = $this->get_latest_release( false );
-		if ( null !== $release ) {
-			$this->sync_wordpress_update_transient( $release );
+		$release = 'ok' === $cached_state['status']
+			? $cached_state['release']
+			: $this->get_latest_release( false );
+		if ( null === $release ) {
+			return;
 		}
+
+		if ( $this->is_wordpress_update_transient_synced( $release ) ) {
+			return;
+		}
+
+		$this->sync_wordpress_update_transient( $release );
 	}
 
 	public function add_plugin_row_meta_link( $links, $file ) {
@@ -383,6 +394,7 @@ final class GitHubReleaseUpdater {
 
 		$release = $this->get_latest_release( true );
 		if ( null === $release ) {
+			$this->clear_wordpress_update_response();
 			return 'error';
 		}
 
@@ -630,7 +642,7 @@ final class GitHubReleaseUpdater {
 		$raw_tag = isset( $payload['tag_name'] ) && is_string( $payload['tag_name'] )
 			? trim( $payload['tag_name'] )
 			: '';
-		if ( 1 !== preg_match( '/^v?(\d+\.\d+\.\d+)$/i', $raw_tag, $tag_matches ) ) {
+		if ( 1 !== preg_match( self::SEMVER_TAG_PATTERN, $raw_tag, $tag_matches ) ) {
 			return null;
 		}
 
@@ -690,7 +702,7 @@ final class GitHubReleaseUpdater {
 			}
 
 			$name = isset( $asset['name'] ) && is_string( $asset['name'] ) ? trim( $asset['name'] ) : '';
-			if ( 0 !== strcasecmp( $name, self::ASSET_FILENAME ) ) {
+			if ( self::ASSET_FILENAME !== $name ) {
 				continue;
 			}
 
@@ -794,7 +806,7 @@ final class GitHubReleaseUpdater {
 			|| 'releases' !== $segments[2]
 			|| 'download' !== $segments[3]
 			|| $segments[4] !== $tag
-			|| 0 !== strcasecmp( $segments[5], self::ASSET_FILENAME )
+			|| self::ASSET_FILENAME !== $segments[5]
 		) {
 			return null;
 		}
@@ -807,7 +819,7 @@ final class GitHubReleaseUpdater {
 			! isset( $release['version'], $release['tag'], $release['url'], $release['package'] )
 			|| ! is_string( $release['version'] )
 			|| ! is_string( $release['tag'] )
-			|| 1 !== preg_match( '/^v?(\d+\.\d+\.\d+)$/i', $release['tag'], $tag_matches )
+			|| 1 !== preg_match( self::SEMVER_TAG_PATTERN, $release['tag'], $tag_matches )
 			|| $release['version'] !== $tag_matches[1]
 		) {
 			return false;
@@ -888,6 +900,53 @@ final class GitHubReleaseUpdater {
 			$transient->last_checked = 0;
 		}
 
+		set_site_transient( 'update_plugins', $transient );
+	}
+
+	private function is_wordpress_update_transient_synced( array $release ) {
+		$transient = get_site_transient( 'update_plugins' );
+		if ( ! is_object( $transient ) ) {
+			return false;
+		}
+
+		$has_update = version_compare( $release['version'], $this->current_version, '>' );
+		$response   = isset( $transient->response ) && is_array( $transient->response ) ? $transient->response : array();
+		$no_update  = isset( $transient->no_update ) && is_array( $transient->no_update ) ? $transient->no_update : array();
+
+		if ( $has_update ) {
+			if ( isset( $no_update[ $this->plugin_basename ] ) || ! isset( $response[ $this->plugin_basename ] ) || ! is_object( $response[ $this->plugin_basename ] ) ) {
+				return false;
+			}
+
+			$entry = $response[ $this->plugin_basename ];
+
+			return ( $entry->new_version ?? '' ) === $release['version']
+				&& ( $entry->package ?? '' ) === $release['package']
+				&& ( $entry->url ?? '' ) === $release['url'];
+		}
+
+		if ( isset( $response[ $this->plugin_basename ] ) || ! isset( $no_update[ $this->plugin_basename ] ) || ! is_object( $no_update[ $this->plugin_basename ] ) ) {
+			return false;
+		}
+
+		$entry = $no_update[ $this->plugin_basename ];
+
+		return ( $entry->new_version ?? '' ) === $release['version']
+			&& '' === ( $entry->package ?? '' )
+			&& ( $entry->url ?? '' ) === $release['url'];
+	}
+
+	private function clear_wordpress_update_response() {
+		$transient = get_site_transient( 'update_plugins' );
+		if ( ! is_object( $transient ) || ! isset( $transient->response ) || ! is_array( $transient->response ) ) {
+			return;
+		}
+
+		if ( ! isset( $transient->response[ $this->plugin_basename ] ) ) {
+			return;
+		}
+
+		unset( $transient->response[ $this->plugin_basename ] );
 		set_site_transient( 'update_plugins', $transient );
 	}
 

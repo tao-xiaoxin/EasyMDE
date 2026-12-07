@@ -279,6 +279,20 @@ final class GitHubReleaseUpdaterTest extends WP_UnitTestCase
 			'draft_release'          => array_merge( $this->sample_release_payload( 'v0.1.10' ), array( 'draft' => true ) ),
 			'prerelease'             => array_merge( $this->sample_release_payload( 'v0.1.10' ), array( 'prerelease' => true ) ),
 			'non_semver_tag'         => $this->sample_release_payload( 'v0.1.10-beta.1' ),
+			'leading_zero_tag'       => $this->sample_release_payload( 'v01.2.3' ),
+			'lowercase_asset_name'   => array(
+				'tag_name'   => 'v0.1.10',
+				'draft'      => false,
+				'prerelease' => false,
+				'html_url'   => 'https://github.com/tao-xiaoxin/EasyMDE/releases/tag/v0.1.10',
+				'assets'     => array(
+					array(
+						'name'                 => 'easymde.zip',
+						'state'                => 'uploaded',
+						'browser_download_url' => 'https://github.com/tao-xiaoxin/EasyMDE/releases/download/v0.1.10/easymde.zip',
+					),
+				),
+			),
 			'source_zip_only'        => array(
 				'tag_name'   => 'v0.1.10',
 				'draft'      => false,
@@ -515,6 +529,19 @@ final class GitHubReleaseUpdaterTest extends WP_UnitTestCase
 
 		$this->assertWPError( $error_info );
 		$this->assertSame( 'easymde_github_release_unavailable', $error_info->get_error_code() );
+
+		// Ordinary editor screen never triggers an outbound GitHub fetch on cold cache.
+		delete_site_transient( GitHubReleaseUpdater::CACHE_TRANSIENT_KEY );
+		$should_fail        = false;
+		$requests_before    = count( $requests );
+		$GLOBALS['pagenow'] = 'post.php';
+		$cold_editor_info   = $updater->filter_plugins_api(
+			false,
+			'plugin_information',
+			(object) array( 'slug' => GitHubReleaseUpdater::PLUGIN_SLUG )
+		);
+		$this->assertWPError( $cold_editor_info );
+		$this->assertSame( $requests_before, count( $requests ) );
 	}
 
 	public function test_upgrader_source_selection_validates_package_and_preserves_installed_directory()
@@ -701,9 +728,27 @@ final class GitHubReleaseUpdaterTest extends WP_UnitTestCase
 		$this->assertArrayHasKey( $plugin_file, $updates->response );
 		$this->assertSame( '0.1.10', $updates->response[ $plugin_file ]->new_version );
 
-		// Subsequent load with warm cache performs zero HTTP calls.
+		// Subsequent load with warm cache and already-synced update_plugins performs zero HTTP calls.
 		$updater->maybe_backfill_update_transient();
 		$this->assertCount( 1, $requests );
+
+		// If Core's update_plugins is missing EasyMDE while EasyMDE's release cache is warm,
+		// backfill reconciles Core without making another GitHub HTTP call.
+		set_site_transient(
+			'update_plugins',
+			(object) array(
+				'last_checked' => $original_last_checked,
+				'response'     => array(),
+				'no_update'    => array(),
+				'checked'      => array(),
+			)
+		);
+		$updater->maybe_backfill_update_transient();
+		$this->assertCount( 1, $requests );
+		$reconciled = get_site_transient( 'update_plugins' );
+		$this->assertSame( $original_last_checked, $reconciled->last_checked );
+		$this->assertArrayHasKey( $plugin_file, $reconciled->response );
+		$this->assertSame( '0.1.10', $reconciled->response[ $plugin_file ]->new_version );
 	}
 
 	public function test_plugin_row_meta_link_requires_capability_and_enabled_state()
@@ -824,9 +869,16 @@ final class GitHubReleaseUpdaterTest extends WP_UnitTestCase
 		$this->assertStringContainsString( '0.1.9', $up_to_date_html );
 
 		// Simulate failure and verify error notice renders only when error state is cached,
-		// and stale available notice does NOT fall back to update_plugins when GitHub cache failed.
+		// stale available notice does NOT show, and stale response offer is cleared while preserving last_checked.
+		$current_payload = $this->sample_release_payload( 'v0.1.10' );
+		$this->assertSame( 'available', $updater->run_manual_update_check() );
+		$this->assertArrayHasKey( $plugin_file, get_site_transient( 'update_plugins' )->response );
+
 		$should_fail = true;
 		$this->assertSame( 'error', $updater->run_manual_update_check() );
+		$updates_after_error = get_site_transient( 'update_plugins' );
+		$this->assertSame( $original_last_checked, $updates_after_error->last_checked );
+		$this->assertArrayNotHasKey( $plugin_file, $updates_after_error->response );
 
 		$_GET[ GitHubReleaseUpdater::NOTICE_QUERY_ARG ] = 'available';
 		ob_start();
@@ -903,6 +955,20 @@ final class GitHubReleaseUpdaterTest extends WP_UnitTestCase
 			};
 		};
 		$this->register_filter( 'wp_die_handler', $die_handler );
+		$this->register_filter(
+			'pre_http_request',
+			static function () {
+				return new WP_Error( 'http_request_failed', 'Stubbed HTTP.' );
+			},
+			10,
+			3
+		);
+		$this->register_filter(
+			'wp_redirect',
+			static function ( $location ) {
+				throw new RuntimeException( 'unexpected-redirect:' . $location );
+			}
+		);
 
 		// 1. Subscriber rejected with capability 403.
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );

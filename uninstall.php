@@ -9,3 +9,5 @@
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
+
+delete_site_transient( 'easymde_github_release_cache' );

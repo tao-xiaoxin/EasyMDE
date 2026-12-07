@@ -1710,6 +1710,73 @@ msgid ""
 "packages."
 msgstr ""
 
+#: src/Admin/GitHubReleaseUpdater.php:126
+msgid ""
+"Unable to retrieve EasyMDE release details from GitHub Releases right now."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:149
+msgid ""
+"A standalone WordPress Markdown editor with split-pane live preview, themes, "
+"diagrams, math, and WeChat rich-text export."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:180
+msgid ""
+"The WordPress filesystem is unavailable for verifying the EasyMDE update "
+"package."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:188
+msgid "The downloaded EasyMDE update package is missing easymde.php."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:216
+#: src/Admin/GitHubReleaseUpdater.php:225
+msgid "Could not prepare the EasyMDE update directory."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:280
+msgid "Check for updates"
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:289
+msgid "You are not allowed to check for EasyMDE updates."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:290
+#: src/Admin/GitHubReleaseUpdater.php:300 src/Admin/SettingsPage.php:57
+msgid "EasyMDE Updates"
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:299
+msgid "EasyMDE GitHub update checks are disabled on this site."
+msgstr ""
+
+#. translators: %s: Latest available EasyMDE version number.
+#: src/Admin/GitHubReleaseUpdater.php:377
+#, php-format
+msgid ""
+"EasyMDE %s is available on GitHub Releases. You can review the release "
+"details and update directly from the Plugins screen."
+msgstr ""
+
+#. translators: %s: Currently installed EasyMDE version number.
+#: src/Admin/GitHubReleaseUpdater.php:384
+#, php-format
+msgid "EasyMDE %s is up to date."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:389
+msgid ""
+"Could not check GitHub Releases for EasyMDE updates right now. Please try "
+"again later."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:771
+msgid "View full release notes on GitHub"
+msgstr ""
+
 #: src/Admin/MediaPickerPage.php:55
 msgid "EasyMDE could not load the WordPress media library."
 msgstr ""
@@ -3321,10 +3388,6 @@ msgstr ""
 #: src/Admin/SettingsPage.php:133
 #: templates/admin/settings-center-document.php:18
 msgid "EasyMDE Settings Center"
-msgstr ""
-
-#: src/Admin/SettingsPage.php:57
-msgid "EasyMDE Updates"
 msgstr ""
 
 #: src/Admin/SettingsPage.php:58

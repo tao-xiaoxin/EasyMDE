@@ -802,4 +802,5 @@ test('Plugin Check runner pins the Plugin Check version by default', () => {
 
   assert.match(script, /PLUGIN_CHECK_VERSION="\$\{EASYMDE_PLUGIN_CHECK_VERSION:-2\.0\.0\}"/);
   assert.match(script, /wp plugin install plugin-check --version="\$\{PLUGIN_CHECK_VERSION\}"/);
+  assert.match(script, /--exclude-checks=plugin_updater\b/);
 });

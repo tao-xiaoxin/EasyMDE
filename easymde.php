@@ -2,6 +2,7 @@
 /**
  * Plugin Name: EasyMDE
  * Plugin URI: https://github.com/tao-xiaoxin/EasyMDE
+ * Update URI: https://github.com/tao-xiaoxin/EasyMDE
  * Description: A standalone WordPress Markdown editor with split-pane live preview.
  * Version: 0.1.9
  * Author: Tao Xiaoxin

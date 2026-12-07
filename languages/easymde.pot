@@ -1710,51 +1710,61 @@ msgid ""
 "packages."
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:126
+#: src/Admin/GitHubReleaseUpdater.php:130
 msgid ""
 "Unable to retrieve EasyMDE release details from GitHub Releases right now."
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:149
+#: src/Admin/GitHubReleaseUpdater.php:154
 msgid ""
 "A standalone WordPress Markdown editor with split-pane live preview, themes, "
 "diagrams, math, and WeChat rich-text export."
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:180
+#: src/Admin/GitHubReleaseUpdater.php:179
+#: src/Admin/GitHubReleaseUpdater.php:229
+msgid ""
+"Could not determine the temporary directory for the EasyMDE update package."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:192
 msgid ""
 "The WordPress filesystem is unavailable for verifying the EasyMDE update "
 "package."
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:188
+#: src/Admin/GitHubReleaseUpdater.php:205
 msgid "The downloaded EasyMDE update package is missing easymde.php."
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:216
-#: src/Admin/GitHubReleaseUpdater.php:225
+#: src/Admin/GitHubReleaseUpdater.php:220
+msgid "Could not safely determine the installed EasyMDE plugin directory."
+msgstr ""
+
+#: src/Admin/GitHubReleaseUpdater.php:247
+#: src/Admin/GitHubReleaseUpdater.php:256
 msgid "Could not prepare the EasyMDE update directory."
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:280
+#: src/Admin/GitHubReleaseUpdater.php:308
 msgid "Check for updates"
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:289
+#: src/Admin/GitHubReleaseUpdater.php:317
 msgid "You are not allowed to check for EasyMDE updates."
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:290
-#: src/Admin/GitHubReleaseUpdater.php:300 src/Admin/SettingsPage.php:57
+#: src/Admin/GitHubReleaseUpdater.php:318
+#: src/Admin/GitHubReleaseUpdater.php:328 src/Admin/SettingsPage.php:57
 msgid "EasyMDE Updates"
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:299
+#: src/Admin/GitHubReleaseUpdater.php:327
 msgid "EasyMDE GitHub update checks are disabled on this site."
 msgstr ""
 
 #. translators: %s: Latest available EasyMDE version number.
-#: src/Admin/GitHubReleaseUpdater.php:377
+#: src/Admin/GitHubReleaseUpdater.php:404
 #, php-format
 msgid ""
 "EasyMDE %s is available on GitHub Releases. You can review the release "
@@ -1762,18 +1772,18 @@ msgid ""
 msgstr ""
 
 #. translators: %s: Currently installed EasyMDE version number.
-#: src/Admin/GitHubReleaseUpdater.php:384
+#: src/Admin/GitHubReleaseUpdater.php:414
 #, php-format
 msgid "EasyMDE %s is up to date."
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:389
+#: src/Admin/GitHubReleaseUpdater.php:422
 msgid ""
 "Could not check GitHub Releases for EasyMDE updates right now. Please try "
 "again later."
 msgstr ""
 
-#: src/Admin/GitHubReleaseUpdater.php:771
+#: src/Admin/GitHubReleaseUpdater.php:892
 msgid "View full release notes on GitHub"
 msgstr ""
 

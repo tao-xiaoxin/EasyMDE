@@ -28,11 +28,11 @@ final class GitHubReleaseUpdater {
 	private const TESTED_UP_TO         = '7.1';
 	private const REQUIRES_PHP         = '7.4';
 
-	private const ALLOWED_DOWNLOAD_HOSTS = array(
-		'github.com',
-		'objects.githubusercontent.com',
-		'release-assets.githubusercontent.com',
-		'github-releases.githubusercontent.com',
+	private const REMOTE_CHECK_ADMIN_PAGES = array(
+		'plugins.php',
+		'update-core.php',
+		'update.php',
+		'plugin-install.php',
 	);
 
 	private $plugin_file;
@@ -92,7 +92,10 @@ final class GitHubReleaseUpdater {
 			return $update;
 		}
 
-		$release = $this->get_latest_release( false );
+		$release = $this->should_allow_remote_update_check()
+			? $this->get_latest_release( false )
+			: $this->get_cached_release();
+
 		if ( null === $release ) {
 			return $update;
 		}
@@ -110,7 +113,8 @@ final class GitHubReleaseUpdater {
 
 	public function filter_plugins_api( $result, $action, $args ) {
 		if (
-			! $this->is_enabled()
+			false !== $result
+			|| ! $this->is_enabled()
 			|| 'plugin_information' !== $action
 			|| ! is_object( $args )
 			|| ! isset( $args->slug )
@@ -131,6 +135,7 @@ final class GitHubReleaseUpdater {
 		$homepage   = null !== $repository
 			? 'https://github.com/' . $repository
 			: self::DEFAULT_UPDATE_URI;
+		$has_update = version_compare( $release['version'], $this->current_version, '>' );
 
 		return (object) array(
 			'name'           => 'EasyMDE',
@@ -142,8 +147,8 @@ final class GitHubReleaseUpdater {
 			'requires'       => self::REQUIRES_WP,
 			'tested'         => self::TESTED_UP_TO,
 			'requires_php'   => self::REQUIRES_PHP,
-			'last_updated'   => $release['published_at'],
-			'download_link'  => $release['package'],
+			'last_updated'   => isset( $release['published_at'] ) && is_string( $release['published_at'] ) ? $release['published_at'] : '',
+			'download_link'  => $has_update ? $release['package'] : '',
 			'external'       => true,
 			'sections'       => array(
 				'description' => '<p>' . esc_html__( 'A standalone WordPress Markdown editor with split-pane live preview, themes, diagrams, math, and WeChat rich-text export.', 'easymde' ) . '</p>',
@@ -168,6 +173,13 @@ final class GitHubReleaseUpdater {
 			return $source;
 		}
 
+		if ( ! is_string( $remote_source ) || '' === trim( $remote_source ) ) {
+			return new WP_Error(
+				'easymde_invalid_update_package',
+				__( 'Could not determine the temporary directory for the EasyMDE update package.', 'easymde' )
+			);
+		}
+
 		global $wp_filesystem;
 
 		if ( ! is_object( $wp_filesystem ) && function_exists( 'WP_Filesystem' ) ) {
@@ -181,8 +193,13 @@ final class GitHubReleaseUpdater {
 			);
 		}
 
-		$source_dir = trailingslashit( $source );
-		if ( ! $wp_filesystem->exists( $source_dir . 'easymde.php' ) ) {
+		$source_dir      = trailingslashit( $source );
+		$entrypoint_path = $source_dir . 'easymde.php';
+		$has_entrypoint  = method_exists( $wp_filesystem, 'is_file' )
+			? (bool) $wp_filesystem->is_file( $entrypoint_path )
+			: (bool) $wp_filesystem->exists( $entrypoint_path );
+
+		if ( ! $has_entrypoint ) {
 			return new WP_Error(
 				'easymde_invalid_update_package',
 				__( 'The downloaded EasyMDE update package is missing easymde.php.', 'easymde' )
@@ -191,35 +208,49 @@ final class GitHubReleaseUpdater {
 
 		$expected_dir = dirname( $this->plugin_basename );
 		if (
-			'.' === $expected_dir
-			|| '' === $expected_dir
+			'' === $expected_dir
+			|| '.' === $expected_dir
 			|| '..' === $expected_dir
-			|| 1 !== preg_match( '/^[A-Za-z0-9._-]+$/', $expected_dir )
+			|| false !== strpos( $expected_dir, '/' )
+			|| false !== strpos( $expected_dir, '\\' )
+			|| 1 === preg_match( '/[\x00-\x1F\x7F]/', $expected_dir )
 		) {
-			return $source;
+			return new WP_Error(
+				'easymde_invalid_install_directory',
+				__( 'Could not safely determine the installed EasyMDE plugin directory.', 'easymde' )
+			);
 		}
 
-		$current_dir = basename( untrailingslashit( $source ) );
+		$source_no_slash = untrailingslashit( $source );
+		$remote_no_slash = untrailingslashit( $remote_source );
+		if ( $source_no_slash === $remote_no_slash ) {
+			return new WP_Error(
+				'easymde_invalid_update_package',
+				__( 'Could not determine the temporary directory for the EasyMDE update package.', 'easymde' )
+			);
+		}
+
+		$current_dir = basename( $source_no_slash );
 		if ( $current_dir === $expected_dir ) {
 			return $source;
 		}
 
-		$remote_dir       = trailingslashit( (string) $remote_source );
+		$remote_dir       = trailingslashit( $remote_source );
 		$corrected_source = $remote_dir . $expected_dir;
 
 		// Handle case-only renames safely on case-insensitive filesystems.
 		if ( 0 === strcasecmp( $current_dir, $expected_dir ) && $wp_filesystem->exists( $corrected_source ) ) {
-			$intermediate_source = $remote_dir . $expected_dir . '-easymde-tmp-' . substr( md5( $source ), 0, 8 );
-			if ( ! $wp_filesystem->move( $source, $intermediate_source, true ) ) {
+			$intermediate_source = $remote_dir . $expected_dir . '-easymde-tmp-' . substr( md5( $source_no_slash ), 0, 8 );
+			if ( ! $wp_filesystem->move( $source_no_slash, $intermediate_source, true ) ) {
 				return new WP_Error(
 					'easymde_update_directory_rename_failed',
 					__( 'Could not prepare the EasyMDE update directory.', 'easymde' )
 				);
 			}
-			$source = $intermediate_source;
+			$source_no_slash = $intermediate_source;
 		}
 
-		if ( ! $wp_filesystem->move( $source, $corrected_source, true ) ) {
+		if ( ! $wp_filesystem->move( $source_no_slash, $corrected_source, true ) ) {
 			return new WP_Error(
 				'easymde_update_directory_rename_failed',
 				__( 'Could not prepare the EasyMDE update directory.', 'easymde' )
@@ -258,19 +289,16 @@ final class GitHubReleaseUpdater {
 			|| ! is_array( $links )
 			|| $file !== $this->plugin_basename
 			|| ! current_user_can( 'update_plugins' )
+			|| ( is_multisite() && ! is_network_admin() )
 		) {
 			return $links;
 		}
 
-		$query_args = array(
-			'action' => self::CHECK_ACTION,
-		);
-		if ( is_network_admin() ) {
-			$query_args['network'] = '1';
-		}
-
 		$check_url = wp_nonce_url(
-			add_query_arg( $query_args, admin_url( 'admin-post.php' ) ),
+			add_query_arg(
+				array( 'action' => self::CHECK_ACTION ),
+				admin_url( 'admin-post.php' )
+			),
 			self::CHECK_ACTION
 		);
 
@@ -302,10 +330,8 @@ final class GitHubReleaseUpdater {
 			);
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nonce already verified via check_admin_referer() above.
-		$is_network   = is_multisite() && isset( $_GET['network'] ) && '1' === sanitize_key( wp_unslash( $_GET['network'] ) );
 		$status       = $this->run_manual_update_check();
-		$redirect_url = $this->build_manual_check_redirect_url( $status, $is_network );
+		$redirect_url = $this->build_manual_check_redirect_url( $status );
 
 		wp_safe_redirect( $redirect_url );
 		exit;
@@ -335,10 +361,10 @@ final class GitHubReleaseUpdater {
 			: 'up_to_date';
 	}
 
-	public function build_manual_check_redirect_url( $status, $is_network = false ) {
+	public function build_manual_check_redirect_url( $status ) {
 		$allowed_statuses = array( 'available', 'up_to_date', 'error' );
 		$safe_status      = in_array( $status, $allowed_statuses, true ) ? $status : 'error';
-		$base_url         = ( $is_network && is_multisite() )
+		$base_url         = is_multisite()
 			? network_admin_url( 'plugins.php' )
 			: admin_url( 'plugins.php' );
 
@@ -353,8 +379,9 @@ final class GitHubReleaseUpdater {
 			return;
 		}
 
-		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		if ( ! $screen || ! in_array( $screen->id, array( 'plugins', 'plugins-network' ), true ) ) {
+		$screen          = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		$expected_screen = is_multisite() ? 'plugins-network' : 'plugins';
+		if ( ! $screen || $expected_screen !== $screen->id ) {
 			return;
 		}
 
@@ -378,6 +405,9 @@ final class GitHubReleaseUpdater {
 				$latest_version
 			);
 		} elseif ( 'up_to_date' === $status ) {
+			if ( ! $this->is_cached_state_up_to_date() ) {
+				return;
+			}
 			$notice_class = 'notice-success';
 			$message      = sprintf(
 				/* translators: %s: Currently installed EasyMDE version number. */
@@ -385,6 +415,9 @@ final class GitHubReleaseUpdater {
 				$this->current_version
 			);
 		} elseif ( 'error' === $status ) {
+			if ( ! $this->is_cached_state_error() ) {
+				return;
+			}
 			$notice_class = 'notice-warning';
 			$message      = __( 'Could not check GitHub Releases for EasyMDE updates right now. Please try again later.', 'easymde' );
 		} else {
@@ -409,20 +442,12 @@ final class GitHubReleaseUpdater {
 		}
 
 		if ( ! $force_refresh ) {
-			$cached = get_site_transient( self::CACHE_TRANSIENT_KEY );
-			if ( is_array( $cached ) && isset( $cached['repository'] ) && $cached['repository'] === $repository ) {
-				if ( 'error' === ( $cached['status'] ?? '' ) ) {
-					return null;
-				}
-
-				if (
-					'ok' === ( $cached['status'] ?? '' )
-					&& isset( $cached['release'] )
-					&& is_array( $cached['release'] )
-					&& $this->is_valid_release_record( $cached['release'], $repository )
-				) {
-					return $cached['release'];
-				}
+			$cached_state = $this->read_cached_release_state( $repository );
+			if ( 'error' === $cached_state['status'] ) {
+				return null;
+			}
+			if ( 'ok' === $cached_state['status'] ) {
+				return $cached_state['release'];
 			}
 		}
 
@@ -452,6 +477,78 @@ final class GitHubReleaseUpdater {
 		);
 
 		return $release;
+	}
+
+	private function should_allow_remote_update_check() {
+		if ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) {
+			return true;
+		}
+
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			return true;
+		}
+
+		global $pagenow;
+		if ( isset( $pagenow ) && is_string( $pagenow ) && in_array( $pagenow, self::REMOTE_CHECK_ADMIN_PAGES, true ) ) {
+			return true;
+		}
+
+		if ( function_exists( 'wp_doing_ajax' ) && wp_doing_ajax() ) {
+			// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only context check inside core update hook.
+			$ajax_action = isset( $_REQUEST['action'] ) && is_string( $_REQUEST['action'] )
+				? sanitize_key( wp_unslash( $_REQUEST['action'] ) )
+				: '';
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+			return in_array( $ajax_action, array( 'update-plugin', 'install-plugin' ), true );
+		}
+
+		return false;
+	}
+
+	private function get_cached_release() {
+		$repository = $this->get_repository();
+		if ( null === $repository ) {
+			return null;
+		}
+
+		$cached_state = $this->read_cached_release_state( $repository );
+
+		return 'ok' === $cached_state['status'] ? $cached_state['release'] : null;
+	}
+
+	private function read_cached_release_state( $repository ) {
+		$cached = get_site_transient( self::CACHE_TRANSIENT_KEY );
+		if ( ! is_array( $cached ) || ( $cached['repository'] ?? '' ) !== $repository ) {
+			return array(
+				'status'  => 'miss',
+				'release' => null,
+			);
+		}
+
+		if ( 'error' === ( $cached['status'] ?? '' ) ) {
+			return array(
+				'status'  => 'error',
+				'release' => null,
+			);
+		}
+
+		if (
+			'ok' === ( $cached['status'] ?? '' )
+			&& isset( $cached['release'] )
+			&& is_array( $cached['release'] )
+			&& $this->is_valid_release_record( $cached['release'], $repository )
+		) {
+			return array(
+				'status'  => 'ok',
+				'release' => $cached['release'],
+			);
+		}
+
+		return array(
+			'status'  => 'miss',
+			'release' => null,
+		);
 	}
 
 	private function fetch_latest_release_from_github( $repository ) {
@@ -508,7 +605,8 @@ final class GitHubReleaseUpdater {
 		$version     = $tag_matches[1];
 		$package_url = $this->extract_installable_asset_url(
 			isset( $payload['assets'] ) ? $payload['assets'] : null,
-			$repository
+			$repository,
+			$raw_tag
 		);
 		if ( null === $package_url ) {
 			return null;
@@ -517,7 +615,7 @@ final class GitHubReleaseUpdater {
 		$raw_html_url = isset( $payload['html_url'] ) && is_string( $payload['html_url'] )
 			? trim( $payload['html_url'] )
 			: '';
-		$release_url  = $this->validate_release_page_url( $raw_html_url, $repository );
+		$release_url  = $this->validate_release_page_url( $raw_html_url, $repository, $raw_tag );
 		if ( null === $release_url ) {
 			$release_url = 'https://github.com/' . $repository . '/releases/tag/' . rawurlencode( $raw_tag );
 		}
@@ -549,7 +647,7 @@ final class GitHubReleaseUpdater {
 		);
 	}
 
-	private function extract_installable_asset_url( $assets, $repository ) {
+	private function extract_installable_asset_url( $assets, $repository, $tag ) {
 		if ( ! is_array( $assets ) ) {
 			return null;
 		}
@@ -571,7 +669,7 @@ final class GitHubReleaseUpdater {
 			$download_url = isset( $asset['browser_download_url'] ) && is_string( $asset['browser_download_url'] )
 				? trim( $asset['browser_download_url'] )
 				: '';
-			$validated    = $this->validate_package_download_url( $download_url, $repository );
+			$validated    = $this->validate_package_download_url( $download_url, $repository, $tag );
 			if ( null !== $validated ) {
 				return $validated;
 			}
@@ -580,7 +678,43 @@ final class GitHubReleaseUpdater {
 		return null;
 	}
 
-	private function validate_release_page_url( $url, $repository ) {
+	private function validate_release_page_url( $url, $repository, $tag ) {
+		if ( ! is_string( $url ) || '' === $url || 1 === preg_match( '/[\x00-\x1F\x7F\s]/', $url ) ) {
+			return null;
+		}
+
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) ) {
+			return null;
+		}
+
+		$scheme = isset( $parts['scheme'] ) ? strtolower( (string) $parts['scheme'] ) : '';
+		$host   = isset( $parts['host'] ) ? strtolower( (string) $parts['host'] ) : '';
+		$path   = isset( $parts['path'] ) ? rtrim( (string) $parts['path'], '/' ) : '';
+
+		if (
+			'https' !== $scheme
+			|| 'github.com' !== $host
+			|| isset( $parts['user'] )
+			|| isset( $parts['pass'] )
+			|| isset( $parts['port'] )
+			|| isset( $parts['query'] )
+			|| isset( $parts['fragment'] )
+			|| false !== strpos( $path, '..' )
+			|| false !== strpos( $path, '\\' )
+		) {
+			return null;
+		}
+
+		$expected_path = '/' . strtolower( $repository ) . '/releases/tag/' . strtolower( $tag );
+		if ( strtolower( $path ) !== $expected_path ) {
+			return null;
+		}
+
+		return $url;
+	}
+
+	private function validate_package_download_url( $url, $repository, $tag ) {
 		if ( ! is_string( $url ) || '' === $url || 1 === preg_match( '/[\x00-\x1F\x7F\s]/', $url ) ) {
 			return null;
 		}
@@ -600,6 +734,8 @@ final class GitHubReleaseUpdater {
 			|| isset( $parts['user'] )
 			|| isset( $parts['pass'] )
 			|| isset( $parts['port'] )
+			|| isset( $parts['query'] )
+			|| isset( $parts['fragment'] )
 			|| '' === $path
 			|| false !== strpos( $path, '..' )
 			|| false !== strpos( $path, '\\' )
@@ -607,49 +743,9 @@ final class GitHubReleaseUpdater {
 			return null;
 		}
 
-		$expected_prefix = '/' . strtolower( $repository ) . '/releases/';
-		if ( 0 !== strpos( strtolower( $path ), $expected_prefix ) ) {
+		$expected_path = '/' . strtolower( $repository ) . '/releases/download/' . strtolower( $tag ) . '/' . strtolower( self::ASSET_FILENAME );
+		if ( strtolower( $path ) !== $expected_path ) {
 			return null;
-		}
-
-		return $url;
-	}
-
-	private function validate_package_download_url( $url, $repository ) {
-		if ( ! is_string( $url ) || '' === $url || 1 === preg_match( '/[\x00-\x1F\x7F\s]/', $url ) ) {
-			return null;
-		}
-
-		$parts = wp_parse_url( $url );
-		if ( ! is_array( $parts ) ) {
-			return null;
-		}
-
-		$scheme = isset( $parts['scheme'] ) ? strtolower( (string) $parts['scheme'] ) : '';
-		$host   = isset( $parts['host'] ) ? strtolower( (string) $parts['host'] ) : '';
-		$path   = isset( $parts['path'] ) ? (string) $parts['path'] : '';
-
-		if (
-			'https' !== $scheme
-			|| ! in_array( $host, self::ALLOWED_DOWNLOAD_HOSTS, true )
-			|| isset( $parts['user'] )
-			|| isset( $parts['pass'] )
-			|| isset( $parts['port'] )
-			|| '' === $path
-			|| false !== strpos( $path, '..' )
-			|| false !== strpos( $path, '\\' )
-		) {
-			return null;
-		}
-
-		if ( 'github.com' === $host ) {
-			$expected_prefix = '/' . strtolower( $repository ) . '/releases/download/';
-			if (
-				0 !== strpos( strtolower( $path ), $expected_prefix )
-				|| 0 !== strcasecmp( basename( $path ), self::ASSET_FILENAME )
-			) {
-				return null;
-			}
 		}
 
 		return $url;
@@ -657,16 +753,25 @@ final class GitHubReleaseUpdater {
 
 	private function is_valid_release_record( array $release, $repository ) {
 		if (
-			! isset( $release['version'], $release['url'], $release['package'] )
+			! isset( $release['version'], $release['tag'], $release['url'], $release['package'] )
 			|| ! is_string( $release['version'] )
-			|| 1 !== preg_match( '/^\d+\.\d+\.\d+$/', $release['version'] )
+			|| ! is_string( $release['tag'] )
+			|| 1 !== preg_match( '/^v?(\d+\.\d+\.\d+)$/i', $release['tag'], $tag_matches )
+			|| $release['version'] !== $tag_matches[1]
 		) {
 			return false;
 		}
 
 		if (
-			null === $this->validate_release_page_url( $release['url'], $repository )
-			|| null === $this->validate_package_download_url( $release['package'], $repository )
+			( isset( $release['published_at'] ) && ! is_string( $release['published_at'] ) )
+			|| ( isset( $release['body'] ) && ! is_string( $release['body'] ) )
+		) {
+			return false;
+		}
+
+		if (
+			null === $this->validate_release_page_url( $release['url'], $repository, $release['tag'] )
+			|| null === $this->validate_package_download_url( $release['package'], $repository, $release['tag'] )
 		) {
 			return false;
 		}
@@ -725,26 +830,23 @@ final class GitHubReleaseUpdater {
 		}
 
 		$transient->checked[ $this->plugin_basename ] = $this->current_version;
-		$transient->last_checked                      = time();
+
+		// Preserve WordPress Core's global last_checked timestamp so manual
+		// EasyMDE checks never postpone scheduled checks for other plugins.
+		if ( ! isset( $transient->last_checked ) ) {
+			$transient->last_checked = 0;
+		}
 
 		set_site_transient( 'update_plugins', $transient );
 	}
 
 	private function get_cached_available_version() {
-		$repository = $this->get_repository();
-		if ( null !== $repository ) {
-			$cached = get_site_transient( self::CACHE_TRANSIENT_KEY );
-			if (
-				is_array( $cached )
-				&& 'ok' === ( $cached['status'] ?? '' )
-				&& ( $cached['repository'] ?? '' ) === $repository
-				&& isset( $cached['release'] )
-				&& is_array( $cached['release'] )
-				&& $this->is_valid_release_record( $cached['release'], $repository )
-				&& version_compare( $cached['release']['version'], $this->current_version, '>' )
-			) {
-				return $cached['release']['version'];
-			}
+		$cached_release = $this->get_cached_release();
+		if (
+			null !== $cached_release
+			&& version_compare( $cached_release['version'], $this->current_version, '>' )
+		) {
+			return $cached_release['version'];
 		}
 
 		$updates = get_site_transient( 'update_plugins' );
@@ -763,8 +865,27 @@ final class GitHubReleaseUpdater {
 		return null;
 	}
 
+	private function is_cached_state_up_to_date() {
+		$cached_release = $this->get_cached_release();
+
+		return null !== $cached_release
+			&& version_compare( $cached_release['version'], $this->current_version, '<=' );
+	}
+
+	private function is_cached_state_error() {
+		$repository = $this->get_repository();
+		if ( null === $repository ) {
+			return false;
+		}
+
+		$cached_state = $this->read_cached_release_state( $repository );
+
+		return 'error' === $cached_state['status'];
+	}
+
 	private function build_changelog_section( array $release ) {
-		$body_html = $this->format_release_notes_html( isset( $release['body'] ) ? (string) $release['body'] : '' );
+		$raw_body  = isset( $release['body'] ) && is_string( $release['body'] ) ? $release['body'] : '';
+		$body_html = $this->format_release_notes_html( $raw_body );
 		$link_html = sprintf(
 			'<p><a href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a></p>',
 			esc_url( $release['url'] ),

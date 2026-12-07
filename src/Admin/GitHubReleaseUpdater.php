@@ -55,6 +55,8 @@ final class GitHubReleaseUpdater {
 		add_action( 'upgrader_process_complete', array( $this, 'purge_cache_on_upgrade' ), 10, 2 );
 		add_filter( 'plugin_row_meta', array( $this, 'add_plugin_row_meta_link' ), 10, 2 );
 		add_action( 'admin_post_' . self::CHECK_ACTION, array( $this, 'handle_manual_check' ) );
+		add_action( 'load-plugins.php', array( $this, 'maybe_backfill_update_transient' ), 20 );
+		add_action( 'load-update-core.php', array( $this, 'maybe_backfill_update_transient' ), 20 );
 		add_action( 'admin_notices', array( $this, 'render_admin_notice' ) );
 		add_action( 'network_admin_notices', array( $this, 'render_admin_notice' ) );
 	}
@@ -280,6 +282,36 @@ final class GitHubReleaseUpdater {
 
 		if ( in_array( $this->plugin_basename, $updated_plugins, true ) ) {
 			delete_site_transient( self::CACHE_TRANSIENT_KEY );
+		}
+	}
+
+	/**
+	 * Backfill EasyMDE's update_plugins entry on dedicated plugin/update screens
+	 * when the GitHub release cache is cold (for example, after an ordinary editor
+	 * request skipped remote fetches while WordPress Core updated last_checked).
+	 */
+	public function maybe_backfill_update_transient() {
+		if (
+			! $this->is_enabled()
+			|| ! current_user_can( 'update_plugins' )
+			|| ( is_multisite() && ! is_network_admin() )
+		) {
+			return;
+		}
+
+		$repository = $this->get_repository();
+		if ( null === $repository ) {
+			return;
+		}
+
+		$cached_state = $this->read_cached_release_state( $repository );
+		if ( 'miss' !== $cached_state['status'] ) {
+			return;
+		}
+
+		$release = $this->get_latest_release( false );
+		if ( null !== $release ) {
+			$this->sync_wordpress_update_transient( $release );
 		}
 	}
 
@@ -706,8 +738,17 @@ final class GitHubReleaseUpdater {
 			return null;
 		}
 
-		$expected_path = '/' . strtolower( $repository ) . '/releases/tag/' . strtolower( $tag );
-		if ( strtolower( $path ) !== $expected_path ) {
+		$segments = explode( '/', ltrim( $path, '/' ) );
+		$repo_seg = explode( '/', $repository );
+		if (
+			5 !== count( $segments )
+			|| 2 !== count( $repo_seg )
+			|| 0 !== strcasecmp( $segments[0], $repo_seg[0] )
+			|| 0 !== strcasecmp( $segments[1], $repo_seg[1] )
+			|| 'releases' !== $segments[2]
+			|| 'tag' !== $segments[3]
+			|| $segments[4] !== $tag
+		) {
 			return null;
 		}
 
@@ -743,8 +784,18 @@ final class GitHubReleaseUpdater {
 			return null;
 		}
 
-		$expected_path = '/' . strtolower( $repository ) . '/releases/download/' . strtolower( $tag ) . '/' . strtolower( self::ASSET_FILENAME );
-		if ( strtolower( $path ) !== $expected_path ) {
+		$segments = explode( '/', ltrim( $path, '/' ) );
+		$repo_seg = explode( '/', $repository );
+		if (
+			6 !== count( $segments )
+			|| 2 !== count( $repo_seg )
+			|| 0 !== strcasecmp( $segments[0], $repo_seg[0] )
+			|| 0 !== strcasecmp( $segments[1], $repo_seg[1] )
+			|| 'releases' !== $segments[2]
+			|| 'download' !== $segments[3]
+			|| $segments[4] !== $tag
+			|| 0 !== strcasecmp( $segments[5], self::ASSET_FILENAME )
+		) {
 			return null;
 		}
 
@@ -847,19 +898,6 @@ final class GitHubReleaseUpdater {
 			&& version_compare( $cached_release['version'], $this->current_version, '>' )
 		) {
 			return $cached_release['version'];
-		}
-
-		$updates = get_site_transient( 'update_plugins' );
-		if (
-			is_object( $updates )
-			&& isset( $updates->response[ $this->plugin_basename ] )
-			&& is_object( $updates->response[ $this->plugin_basename ] )
-			&& isset( $updates->response[ $this->plugin_basename ]->new_version )
-			&& is_string( $updates->response[ $this->plugin_basename ]->new_version )
-			&& 1 === preg_match( '/^\d+\.\d+\.\d+$/', $updates->response[ $this->plugin_basename ]->new_version )
-			&& version_compare( $updates->response[ $this->plugin_basename ]->new_version, $this->current_version, '>' )
-		) {
-			return $updates->response[ $this->plugin_basename ]->new_version;
 		}
 
 		return null;

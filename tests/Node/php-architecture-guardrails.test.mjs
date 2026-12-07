@@ -20,6 +20,7 @@ const MAX_PLUGIN_BOOTSTRAP_LINES = 220;
 const ALLOWED_SAFE_REDIRECT_FILES = new Set([
 	"src/Admin/SettingsPage.php",
 	"src/Admin/PostModeController.php",
+	"src/Admin/GitHubReleaseUpdater.php",
 ]);
 
 const ALLOWED_MARKDOWN_META_READ_FILES = new Set([

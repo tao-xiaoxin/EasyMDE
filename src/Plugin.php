@@ -6,6 +6,7 @@ use EasyMDE\Admin\AdminAssets;
 use EasyMDE\Admin\EditorMediaUploadPolicy;
 use EasyMDE\Admin\EditorSaveHandler;
 use EasyMDE\Admin\EditorScreen;
+use EasyMDE\Admin\GitHubReleaseUpdater;
 use EasyMDE\Admin\MediaPickerPage;
 use EasyMDE\Admin\PostModeController;
 use EasyMDE\Admin\SettingsPage;
@@ -108,6 +109,7 @@ final class Plugin {
 
 		$modules = array(
 			$settings_page,
+			new GitHubReleaseUpdater(),
 			$post_mode_controller,
 			new EditorScreen( $post_document, $post_mode_controller, $theme_state_repository ),
 			new MediaPickerPage( $post_mode_controller, $post_document ),

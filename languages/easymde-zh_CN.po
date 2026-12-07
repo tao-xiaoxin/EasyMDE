@@ -1722,6 +1722,85 @@ msgstr ""
 "EasyMDE 需要 Composer 依赖才能渲染或保存 Markdown。开发环境请运行 composer "
 "install，发布包请包含 vendor/。"
 
+#: src/Admin/GitHubReleaseUpdater.php:130
+msgid ""
+"Unable to retrieve EasyMDE release details from GitHub Releases right now."
+msgstr "当前无法从 GitHub Releases 获取 EasyMDE 版本详情。"
+
+#: src/Admin/GitHubReleaseUpdater.php:154
+msgid ""
+"A standalone WordPress Markdown editor with split-pane live preview, themes, "
+"diagrams, math, and WeChat rich-text export."
+msgstr ""
+"一款独立的 WordPress Markdown 编辑器，支持分栏实时预览、主题样式、图表、数学"
+"公式和微信公众号富文本导出。"
+
+#: src/Admin/GitHubReleaseUpdater.php:179
+msgid ""
+"Could not determine the temporary directory for the EasyMDE update package."
+msgstr "无法确定 EasyMDE 更新包的临时目录。"
+
+#: src/Admin/GitHubReleaseUpdater.php:192
+msgid ""
+"The WordPress filesystem is unavailable for verifying the EasyMDE update "
+"package."
+msgstr "WordPress 文件系统不可用，无法校验 EasyMDE 更新包。"
+
+#: src/Admin/GitHubReleaseUpdater.php:205
+msgid "The downloaded EasyMDE update package is missing easymde.php."
+msgstr "下载的 EasyMDE 更新包缺少 easymde.php 文件。"
+
+#: src/Admin/GitHubReleaseUpdater.php:220
+msgid "Could not safely determine the installed EasyMDE plugin directory."
+msgstr "无法安全确定已安装的 EasyMDE 插件目录。"
+
+#: src/Admin/GitHubReleaseUpdater.php:239
+#: src/Admin/GitHubReleaseUpdater.php:248
+msgid "Could not prepare the EasyMDE update directory."
+msgstr "无法准备 EasyMDE 更新目录。"
+
+#: src/Admin/GitHubReleaseUpdater.php:300
+msgid "Check for updates"
+msgstr "检查更新"
+
+#: src/Admin/GitHubReleaseUpdater.php:309
+msgid "You are not allowed to check for EasyMDE updates."
+msgstr "您无权检查 EasyMDE 更新。"
+
+#: src/Admin/GitHubReleaseUpdater.php:310
+#: src/Admin/GitHubReleaseUpdater.php:320 src/Admin/SettingsPage.php:57
+msgid "EasyMDE Updates"
+msgstr "EasyMDE 更新"
+
+#: src/Admin/GitHubReleaseUpdater.php:319
+msgid "EasyMDE GitHub update checks are disabled on this site."
+msgstr "此站点已禁用 EasyMDE 的 GitHub 更新检查。"
+
+#. translators: %s: Latest available EasyMDE version number.
+#: src/Admin/GitHubReleaseUpdater.php:396
+#, php-format
+msgid ""
+"EasyMDE %s is available on GitHub Releases. You can review the release "
+"details and update directly from the Plugins screen."
+msgstr ""
+"GitHub Releases 已发布 EasyMDE %s。您可以在“插件”页面查看版本详情并直接更新。"
+
+#. translators: %s: Currently installed EasyMDE version number.
+#: src/Admin/GitHubReleaseUpdater.php:406
+#, php-format
+msgid "EasyMDE %s is up to date."
+msgstr "EasyMDE %s 已是最新版本。"
+
+#: src/Admin/GitHubReleaseUpdater.php:414
+msgid ""
+"Could not check GitHub Releases for EasyMDE updates right now. Please try "
+"again later."
+msgstr "当前无法从 GitHub Releases 检查 EasyMDE 更新，请稍后重试。"
+
+#: src/Admin/GitHubReleaseUpdater.php:882
+msgid "View full release notes on GitHub"
+msgstr "在 GitHub 查看完整发布说明"
+
 #: src/Admin/MediaPickerPage.php:55
 msgid "EasyMDE could not load the WordPress media library."
 msgstr "EasyMDE 无法加载 WordPress 媒体库。"
@@ -3350,10 +3429,6 @@ msgstr "在发布文章的代码块上显示复制按钮。"
 #: templates/admin/settings-center-document.php:18
 msgid "EasyMDE Settings Center"
 msgstr "EasyMDE 设置中心"
-
-#: src/Admin/SettingsPage.php:57
-msgid "EasyMDE Updates"
-msgstr "EasyMDE 更新"
 
 #: src/Admin/SettingsPage.php:58
 msgid "Updates"

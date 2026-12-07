@@ -23,7 +23,9 @@ PLUGIN_CHECK_OUTPUT="$(mktemp)"
 trap 'rm -f "${PLUGIN_CHECK_OUTPUT}"' EXIT
 
 set +e
-wp --require="${PLUGIN_CHECK_CLI}" plugin check easymde --path="${WP_PATH}" --allow-root --format=strict-json | tee "${PLUGIN_CHECK_OUTPUT}"
+# Exclude the WordPress.org-directory-only plugin_updater check because EasyMDE
+# distributes updates through GitHub Releases via WordPress Core's Update URI.
+wp --require="${PLUGIN_CHECK_CLI}" plugin check easymde --path="${WP_PATH}" --allow-root --format=strict-json --exclude-checks=plugin_updater | tee "${PLUGIN_CHECK_OUTPUT}"
 PLUGIN_CHECK_COMMAND_STATUS="${PIPESTATUS[0]}"
 set -e
 

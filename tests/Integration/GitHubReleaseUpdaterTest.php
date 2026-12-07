@@ -312,6 +312,10 @@ final class GitHubReleaseUpdaterTest extends WP_UnitTestCase
 				'v0.1.10',
 				'https://github.com/tao-xiaoxin/EasyMDE/releases/download/v0.1.9/EasyMDE.zip'
 			),
+			'tag_case_mismatch_url'  => $this->sample_release_payload(
+				'v0.1.10',
+				'https://github.com/tao-xiaoxin/EasyMDE/releases/download/V0.1.10/EasyMDE.zip'
+			),
 			'query_string_in_url'    => $this->sample_release_payload(
 				'v0.1.10',
 				'https://github.com/tao-xiaoxin/EasyMDE/releases/download/v0.1.10/EasyMDE.zip?foo=bar'
@@ -667,10 +671,46 @@ final class GitHubReleaseUpdaterTest extends WP_UnitTestCase
 		$this->assertFalse( get_site_transient( GitHubReleaseUpdater::CACHE_TRANSIENT_KEY ) );
 	}
 
+	public function test_maybe_backfill_update_transient_runs_only_on_cold_cache_and_preserves_last_checked()
+	{
+		$requests = array();
+		$this->mock_github_response( $this->sample_release_payload( 'v0.1.10' ), 200, $requests );
+
+		$original_last_checked = 1700000123;
+		set_site_transient(
+			'update_plugins',
+			(object) array(
+				'last_checked' => $original_last_checked,
+				'response'     => array(),
+				'no_update'    => array(),
+				'checked'      => array(),
+			)
+		);
+
+		$this->set_update_capable_user();
+		set_current_screen( is_multisite() ? 'plugins-network' : 'plugins' );
+
+		$updater     = $this->create_updater( '0.1.9' );
+		$plugin_file = plugin_basename( EASYMDE_PLUGIN_FILE );
+
+		// First load backfills EasyMDE into update_plugins without resetting global last_checked.
+		$updater->maybe_backfill_update_transient();
+		$this->assertCount( 1, $requests );
+		$updates = get_site_transient( 'update_plugins' );
+		$this->assertSame( $original_last_checked, $updates->last_checked );
+		$this->assertArrayHasKey( $plugin_file, $updates->response );
+		$this->assertSame( '0.1.10', $updates->response[ $plugin_file ]->new_version );
+
+		// Subsequent load with warm cache performs zero HTTP calls.
+		$updater->maybe_backfill_update_transient();
+		$this->assertCount( 1, $requests );
+	}
+
 	public function test_plugin_row_meta_link_requires_capability_and_enabled_state()
 	{
 		$updater     = $this->create_updater( '0.1.9' );
 		$plugin_file = plugin_basename( EASYMDE_PLUGIN_FILE );
+		set_current_screen( is_multisite() ? 'plugins-network' : 'plugins' );
 
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
 		$this->assertSame(
@@ -783,9 +823,15 @@ final class GitHubReleaseUpdaterTest extends WP_UnitTestCase
 		$this->assertStringContainsString( 'notice-success', $up_to_date_html );
 		$this->assertStringContainsString( '0.1.9', $up_to_date_html );
 
-		// Simulate failure and verify error notice renders only when error state is cached.
+		// Simulate failure and verify error notice renders only when error state is cached,
+		// and stale available notice does NOT fall back to update_plugins when GitHub cache failed.
 		$should_fail = true;
 		$this->assertSame( 'error', $updater->run_manual_update_check() );
+
+		$_GET[ GitHubReleaseUpdater::NOTICE_QUERY_ARG ] = 'available';
+		ob_start();
+		$updater->render_admin_notice();
+		$this->assertSame( '', ob_get_clean() );
 
 		$_GET[ GitHubReleaseUpdater::NOTICE_QUERY_ARG ] = 'error';
 		ob_start();

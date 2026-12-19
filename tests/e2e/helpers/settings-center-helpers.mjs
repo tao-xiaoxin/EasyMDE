@@ -259,6 +259,6 @@ export async function expectRemovedSettingsPage(
 		page.locator('link[href*="/assets/css/admin/settings.css"]'),
 	).toHaveCount(0);
 	if (message) {
-		await expect(page.locator("body")).toContainText(message);
+		await expect(page.locator(".wp-die-message")).toHaveText(message);
 	}
 }

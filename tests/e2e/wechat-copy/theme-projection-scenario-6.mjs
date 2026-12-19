@@ -15,6 +15,12 @@ import { fullCapabilityMarkdown } from "./markdown-fixtures.mjs";
 import { openImmersiveAppearanceDialog } from "./editor-session.mjs";
 import { selectImmersiveAppearanceTheme } from "./editor-session.mjs";
 
+// Chromium may reuse a previously loaded stylesheet without making a request we can hold.
+function unusedTheme(themes, ...selectedIds) {
+  const loadedUrls = new Set(themes.filter(({ id }) => selectedIds.includes(id)).map(({ cssUrl }) => cssUrl));
+  return themes.find(({ cssUrl }) => !loadedUrls.has(cssUrl));
+}
+
 export async function runThemeProjectionScenario6({ baseURL, context, login, page, test, testInfo }) {
 
     test.setTimeout(12 * 60_000);
@@ -46,15 +52,8 @@ export async function runThemeProjectionScenario6({ baseURL, context, login, pag
         consoleEvents.push({ level: message.type(), text });
       }
     });
-    const alternateArticle = catalog.articleThemes.find(
-      ({ id }) => id !== catalog.state.markdownTheme
-    );
-    const alternateCode = catalog.codeThemes.find(
-      ({ id }) => id !== catalog.state.codeTheme
-    );
-    if (!alternateArticle || !alternateCode) {
-      throw new Error('wechat-theme-cancellation-alternates-unavailable');
-    }
+    const alternateArticle = unusedTheme(catalog.articleThemes, catalog.state.markdownTheme);
+    if (!alternateArticle) throw new Error('wechat-article-theme-alternate-unavailable');
     const ordinaryButton = page.locator('.easymde-toolbar-copy-action');
     await exerciseThemeCancellation(page, {
       button: ordinaryButton,
@@ -77,8 +76,8 @@ export async function runThemeProjectionScenario6({ baseURL, context, login, pag
     });
 
     const afterArticleCatalog = await readAppearanceCatalog(page);
-    const alternateCodeAfterArticle = afterArticleCatalog.codeThemes.find(
-      ({ id }) => id !== afterArticleCatalog.state.codeTheme
+    const alternateCodeAfterArticle = unusedTheme(
+      afterArticleCatalog.codeThemes, catalog.state.codeTheme, afterArticleCatalog.state.codeTheme
     );
     if (!alternateCodeAfterArticle) throw new Error('wechat-code-theme-alternate-unavailable');
     await exerciseThemeCancellation(page, {
@@ -113,9 +112,8 @@ export async function runThemeProjectionScenario6({ baseURL, context, login, pag
       exact: true
     });
     const immersiveArticleCatalog = await readAppearanceCatalog(page);
-    const alternateImmersiveArticle = immersiveArticleCatalog.articleThemes.find(
-      ({ id }) => id !== immersiveArticleCatalog.state.markdownTheme
-        && id !== alternateArticle.id
+    const alternateImmersiveArticle = unusedTheme(
+      immersiveArticleCatalog.articleThemes, catalog.state.markdownTheme, immersiveArticleCatalog.state.markdownTheme
     );
     if (!alternateImmersiveArticle) throw new Error('wechat-immersive-article-alternate-unavailable');
     await exerciseThemeCancellation(page, {
@@ -141,9 +139,11 @@ export async function runThemeProjectionScenario6({ baseURL, context, login, pag
     await page.getByRole('button', { name: immersiveLabels.editMode, exact: true }).click();
     await expect(page.locator('.easymde-source-react .cm-content')).toBeVisible();
     const immersiveCodeCatalog = await readAppearanceCatalog(page);
-    const alternateImmersiveCode = immersiveCodeCatalog.codeThemes.find(
-      ({ id }) => id !== immersiveCodeCatalog.state.codeTheme
-        && id !== alternateCodeAfterArticle.id
+    const alternateImmersiveCode = unusedTheme(
+      immersiveCodeCatalog.codeThemes,
+      catalog.state.codeTheme,
+      afterArticleCatalog.state.codeTheme,
+      immersiveCodeCatalog.state.codeTheme
     );
     if (!alternateImmersiveCode) throw new Error('wechat-immersive-code-alternate-unavailable');
     await exerciseThemeCancellation(page, {

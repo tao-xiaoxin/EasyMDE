@@ -2072,6 +2072,8 @@ export async function applySourceTableAlignment(
 ) {
   await selectSourceText(page, sourceEditor, markdown, selectionText);
   if (expandViewport) {
+    // Keep resize separate from the page scroll that dismisses the menu on short admin pages.
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await startContextMenuDiagnostics(page, 'table-alignment-window-expand');
   }
   try {

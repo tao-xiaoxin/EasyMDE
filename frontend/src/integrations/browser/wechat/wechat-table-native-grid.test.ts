@@ -336,6 +336,31 @@ describe('collectWechatTableNativeGridEvidence', () => {
     );
   });
 
+  it.each(['CSSStartingStyleRule', 'CSSContainerRule', 'CSSScopeRule'])(
+    'ignores %s only when its rules cannot affect pseudo-element widths', (kind) => {
+      const table = tableFixture();
+      const group = (...cssRules: CSSRule[]) => ({
+        [Symbol.toStringTag]: kind, cssRules
+      } as unknown as CSSRule);
+      const width = cssRule('width:100cqi;');
+      const adminRules = group(
+        cssRule('opacity:0;', '.tooltip'),
+        cssRule('grid-column:1 / 3;', '.notice:has(.title) .actions'),
+        group(cssRule('width:100%;', '.notice'))
+      );
+      expect(collect(table, { rules: [adminRules, width] })).not.toBeNull();
+      for (const declaration of [
+        'width:335px;', 'inline-size:100%;', 'all:unset;',
+        'writing-mode:vertical-rl;block-size:335px;', 'min-block-size:335px;', 'max-block-size:335px;'
+      ]) {
+        const conditional = group(group(cssRule(declaration)));
+        expect(() => collect(table, { rules: [conditional, width] })).toThrow(
+          'wechat-table-native-grid-rule-unreadable'
+        );
+      }
+    }
+  );
+
   it('ignores non-selector @view-transition rules injected by WordPress core', () => {
     const table = tableFixture();
     class FakeViewTransitionRule {

@@ -67,6 +67,7 @@ const pseudoStyles: StyleValues = {
   content: '""',
   'animation-name': 'none',
   display: 'table-caption',
+  'writing-mode': 'horizontal-tb',
   width: '335px',
   height: '0px',
   'background-color': 'rgba(0, 0, 0, 0)',
@@ -349,10 +350,7 @@ describe('collectWechatTableNativeGridEvidence', () => {
         group(cssRule('width:100%;', '.notice'))
       );
       expect(collect(table, { rules: [adminRules, width] })).not.toBeNull();
-      for (const declaration of [
-        'width:335px;', 'inline-size:100%;', 'all:unset;',
-        'writing-mode:vertical-rl;block-size:335px;', 'min-block-size:335px;', 'max-block-size:335px;'
-      ]) {
+      for (const declaration of ['width:335px;', 'inline-size:100%;', 'all:unset;']) {
         const conditional = group(group(cssRule(declaration)));
         expect(() => collect(table, { rules: [conditional, width] })).toThrow(
           'wechat-table-native-grid-rule-unreadable'
@@ -360,6 +358,18 @@ describe('collectWechatTableNativeGridEvidence', () => {
       }
     }
   );
+
+  it('keeps unrelated nested notice block sizes out of horizontal caption width checks', () => {
+    const sheet = cssSheet('.notice { &::before { max-block-size:none; } } .theme table::before { width:100cqi; }');
+    expect(collect(tableFixture(), { styleSheets: [sheet] })).not.toBeNull();
+  });
+
+  it('rejects a vertical caption even when its block size equals the current table width', () => {
+    const table = tableFixture();
+    const rules = [cssRule('width:100cqi;'), cssRule('writing-mode:vertical-rl;block-size:335px;')];
+    const pseudo = { 'writing-mode': 'vertical-rl' };
+    expect(() => collect(table, { rules, pseudo })).toThrow('wechat-table-native-grid-pseudo-writing-mode');
+  });
 
   it('ignores non-selector @view-transition rules injected by WordPress core', () => {
     const table = tableFixture();

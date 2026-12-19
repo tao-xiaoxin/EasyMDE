@@ -17,17 +17,13 @@ const SUPPORTED_PSEUDO_WIDTH = '100cqi';
 const EMPTY_PSEUDO_CONTENT = new Set(['""', "''"]);
 const NO_PSEUDO_CONTENT = new Set(['none', 'normal']);
 const INPUT_KEY_PREFIX = 'table-native-grid:';
-// Either logical axis can set the physical width, depending on writing-mode.
 const WIDTH_PROPERTIES = [
   'width',
   'inline-size',
-  'block-size',
   'min-width',
   'min-inline-size',
-  'min-block-size',
   'max-width',
-  'max-inline-size',
-  'max-block-size'
+  'max-inline-size'
 ] as const;
 const TABLE_PAINT_PROPERTIES = [
   'background-color',
@@ -92,6 +88,7 @@ const TABLE_INPUT_PROPERTIES = [
 const PSEUDO_INPUT_PROPERTIES = [
   'content',
   'display',
+  'writing-mode',
   'width',
   'height',
   'animation-name',
@@ -709,6 +706,8 @@ function requireCaptionGeometry(
   if ('none' === content) throw tableGridError('pseudo-recognition');
   if ('unsupported' === content) throw tableGridError('pseudo-content');
   if ('table-caption' !== styleValue(pseudo, 'display')) throw tableGridError('pseudo-display');
+  // Only a horizontal caption maps the scanned inline-size declarations to physical width.
+  if ('horizontal-tb' !== styleValue(pseudo, 'writing-mode')) throw tableGridError('pseudo-writing-mode');
   if (!isZero(styleValue(pseudo, 'height'))) throw tableGridError('pseudo-height');
   const usedWidth = numericCssPixels(styleValue(pseudo, 'width'));
   if (null === usedWidth || usedWidth <= 0) throw tableGridError('pseudo-used-width');

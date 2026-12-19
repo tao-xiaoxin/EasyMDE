@@ -73,6 +73,7 @@ const pseudoStyles: StyleValues = {
 	content: '""',
 	"animation-name": "none",
 	display: "table-caption",
+	"writing-mode": "horizontal-tb",
 	width: "335px",
 	height: "0px",
 	"background-color": "rgba(0, 0, 0, 0)",

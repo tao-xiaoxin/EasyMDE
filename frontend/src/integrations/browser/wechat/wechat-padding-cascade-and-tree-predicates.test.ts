@@ -349,7 +349,7 @@ describe("compiled and cached padding cascade index", () => {
 		}
 	});
 
-	it.each(["CSSScopeRule", "CSSContainerRule"])(
+	it.each(["CSSScopeRule", "CSSContainerRule", "CSSStartingStyleRule"])(
 		"inspects readable %s subtrees without trusting their cascade",
 		(kind) => {
 			const fixture = createNestedQuoteFixture();

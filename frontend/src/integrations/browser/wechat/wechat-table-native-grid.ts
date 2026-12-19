@@ -2,6 +2,7 @@ import { splitSelectorList } from '../../../shared/css/selector-list';
 import type { BrowserWechatClipboardRuntime } from './wechat-clipboard-runtime';
 import { selectorHasPseudoBefore } from './wechat-css-selector-scanner';
 import {
+  isContextDependentGroupRule,
   isCssLayerBlockRule,
   isCssMediaRule,
   isCssNestedDeclarationsRule,
@@ -16,13 +17,17 @@ const SUPPORTED_PSEUDO_WIDTH = '100cqi';
 const EMPTY_PSEUDO_CONTENT = new Set(['""', "''"]);
 const NO_PSEUDO_CONTENT = new Set(['none', 'normal']);
 const INPUT_KEY_PREFIX = 'table-native-grid:';
+// Either logical axis can set the physical width, depending on writing-mode.
 const WIDTH_PROPERTIES = [
   'width',
   'inline-size',
+  'block-size',
   'min-width',
   'min-inline-size',
+  'min-block-size',
   'max-width',
-  'max-inline-size'
+  'max-inline-size',
+  'max-block-size'
 ] as const;
 const TABLE_PAINT_PROPERTIES = [
   'background-color',
@@ -273,7 +278,7 @@ function styleDeclaresWidthOrAll(style: CSSStyleDeclaration): boolean {
 
 /**
  * Conservatively checks whether any rule nested inside a CSSStyleRule can
- * declare a width/inline-size/`all` rule on a `::before` pseudo-element.
+ * declare a physical or logical width or `all` on a `::before` pseudo-element.
  * Unrecognized rule types, unreadable selectors, or thrown CSSOM reads fail closed.
  */
 function nestedSubtreeCouldAffectPseudoBeforeWidth(
@@ -302,7 +307,7 @@ function nestedSubtreeCouldAffectPseudoBeforeWidth(
         continue;
       }
 
-      if (isTransparentNestedGroupingRule(rule, defaultView)) {
+      if (isTransparentNestedGroupingRule(rule, defaultView) || isContextDependentGroupRule(rule, defaultView)) {
         if (nestedSubtreeCouldAffectPseudoBeforeWidth(rule.cssRules, ancestorHasPseudoBefore, defaultView)) {
           return true;
         }
@@ -439,11 +444,16 @@ export function scanAuthorPseudoWidthRules(
         continue;
       }
 
-      if (isSkippableNonSelectorRule(rule, defaultView)) {
+      if (isContextDependentGroupRule(rule, defaultView)) {
+        if (nestedSubtreeCouldAffectPseudoBeforeWidth(rule.cssRules, false, defaultView)) {
+          throw tableGridError('rule-unreadable');
+        }
         continue;
       }
 
-      throw tableGridError('rule-unreadable');
+      if (!isSkippableNonSelectorRule(rule, defaultView)) {
+        throw tableGridError('rule-unreadable');
+      }
     }
   };
 

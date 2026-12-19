@@ -2,7 +2,7 @@
  * Canonical cross-realm CSSOM rule classification helpers shared across
  * WeChat padding-cascade and native table-grid stylesheet scanners.
  */
-export function isCssRuleKind(
+function isCssRuleKind(
 	rule: CSSRule,
 	defaultView: (Window & typeof globalThis) | null | undefined,
 	constructorName: string,
@@ -87,6 +87,18 @@ export function isSkippableNonSelectorRule(
 		return true;
 	}
 	return isCssRuleKind(rule, defaultView, 'CSSLayerStatementRule', '[object CSSLayerStatementRule]');
+}
+
+// Inspect these subtrees for relevant declarations without assuming their conditions hold.
+export function isContextDependentGroupRule(
+	rule: CSSRule,
+	defaultView: (Window & typeof globalThis) | null | undefined,
+): rule is CSSGroupingRule {
+	return (
+		isCssRuleKind(rule, defaultView, 'CSSScopeRule', '[object CSSScopeRule]') ||
+		isCssRuleKind(rule, defaultView, 'CSSContainerRule', '[object CSSContainerRule]') ||
+		isCssRuleKind(rule, defaultView, 'CSSStartingStyleRule', '[object CSSStartingStyleRule]')
+	);
 }
 
 export function isCssLayerBlockRule(

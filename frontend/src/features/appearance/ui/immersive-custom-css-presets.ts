@@ -39,7 +39,7 @@ export type CustomCssPreset = Readonly<{
 
 export const CUSTOM_THEME_NAME_MAX_LENGTH = 30;
 export const DEFAULT_CUSTOM_ARTICLE_SWATCH = '#4F6380';
-export const DEFAULT_CUSTOM_CODE_SWATCH: readonly [string, string] = [
+export const DEFAULT_CODE_SWATCH: readonly [string, string] = [
   '#F4F4F4',
   '#333333'
 ];
@@ -319,14 +319,13 @@ export function deriveCustomCssSwatch(css: string): string {
 }
 
 export function deriveCustomCssCodeSwatch(css: string): readonly [string, string] {
-  if (!css.trim()) return DEFAULT_CUSTOM_CODE_SWATCH;
+  if (!css.trim()) return DEFAULT_CODE_SWATCH;
   const bg =
     extractVariableColor(css, '--easymde-code-block-background')
-    ?? DEFAULT_CUSTOM_CODE_SWATCH[0];
+    ?? DEFAULT_CODE_SWATCH[0];
   const fg =
-    extractVariableColor(css, '--easymde-code-keyword-color')
-    ?? extractVariableColor(css, '--easymde-code-block-text-color')
-    ?? DEFAULT_CUSTOM_CODE_SWATCH[1];
+    extractVariableColor(css, '--easymde-code-block-text-color')
+    ?? DEFAULT_CODE_SWATCH[1];
   return [bg, fg];
 }
 

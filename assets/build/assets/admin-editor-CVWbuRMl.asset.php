@@ -1,5 +1,5 @@
 <?php
 return array(
 	'dependencies' => array( 'wp-api-fetch', 'wp-element', 'wp-hooks', 'wp-i18n' ),
-	'version'      => '8dc8cc10f404b9f5',
+	'version'      => 'fb59c6fe3e5160ec',
 );

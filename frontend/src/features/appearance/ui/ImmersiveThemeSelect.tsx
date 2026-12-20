@@ -15,6 +15,7 @@ import type {
 import { Check, ChevronDown } from '../../../generated/lucide-icons';
 import type { OrdinarySelectSwatch } from '../../../shared/ui/OrdinarySelect';
 import {
+  DEFAULT_CODE_SWATCH,
   DEFAULT_CUSTOM_ARTICLE_SWATCH,
   deriveCustomCssCodeSwatch,
   deriveCustomCssSwatch
@@ -27,20 +28,37 @@ export type ImmersiveThemeOption = Readonly<{
   swatch: OrdinarySelectSwatch;
 }>;
 
-export const CODE_THEME_SWATCHES: Readonly<
-  Record<string, readonly [string, string]>
-> = {
-  github: ['#F6F8FA', '#24292E'],
-  'github-dark': ['#0D1117', '#C9D1D9'],
-  'atom-one-dark': ['#282C34', '#ABB2BF'],
-  'atom-one-light': ['#FAFAFA', '#383A42'],
-  monokai: ['#272822', '#F8F8F2'],
-  vs2015: ['#1E1E1E', '#DCDCDC'],
-  xcode: ['#FFFFFF', '#1D1D1F'],
-  'fullstack-blue': ['#282C34', '#ABB2BF'],
-  'terminal-noir': ['#0D1017', '#CAD1D9'],
-  'wechat-inspired': ['#F4F4F4', '#333333']
-};
+// Match the computed background and base text of pre code.hljs without loading every stylesheet.
+const CODE_THEME_SWATCHES = new Map<string, readonly [background: string, text: string]>([
+  ['github', ['#FFFFFF', '#24292E']],
+  ['github-dark', ['#0D1117', '#C9D1D9']],
+  ['atom-one-dark', ['#282C34', '#ABB2BF']],
+  ['atom-one-light', ['#FAFAFA', '#383A42']],
+  ['monokai', ['#272822', '#DDDDDD']],
+  ['vs2015', ['#1E1E1E', '#DCDCDC']],
+  ['xcode', ['#FFFFFF', '#000000']],
+  ['wechat-inspired', ['#F7F7F7', '#353535']],
+  ['terminal-noir', ['#0D1017', '#CAD1D9']],
+  ['fullstack-blue', ['#282C34', '#ABB2BF']],
+  ['inkwell-code', ['#F6F8FB', '#3D4852']],
+  ['animal-island-code', ['#EFE9D6', '#725D42']],
+  ['phycat-code', ['#F8F8F8', '#4F5467']],
+  ['mdmdt-code', ['#ECECEE', '#2F479F']],
+  ['dogschoice-pink-code', ['#E4F3FF', '#333333']],
+  ['bloom-petal-code', ['#FAEEF3', '#2A1E22']],
+  ['bloom-mist-code', ['#E5ECF1', '#19232A']],
+  ['bloom-verdant-code', ['#E6EDE9', '#19251E']],
+  ['bloom-stone-code', ['#F2E9E7', '#2B1E1C']],
+  ['bloom-wheat-code', ['#F1EEE9', '#262118']],
+  ['bloom-ink-code', ['#F0EEEA', '#1A1813']],
+  ['bloom-amber-code', ['#F4F0E9', '#251E15']],
+  ['bloom-lapis-code', ['#ECF1F5', '#161E26']],
+  ['bloom-ripple-code', ['#E4EDED', '#162525']],
+  ['bloom-cinnabar-code', ['#F2EDED', '#2B1E1D']],
+  ['bloom-sage-code', ['#EEEFE8', '#212318']],
+  ['bloom-spring-code', ['#EEEEF2', '#20202B']],
+  ['spring-code', ['#FFFFFF', '#2F4F4F']]
+]);
 
 export const DEFAULT_ARTICLE_THEME_SWATCH = '#333333';
 
@@ -74,10 +92,6 @@ function triggerIsVisibleForScroll(
     && scrollOwner.contains(trigger)
     && !rectanglesIntersect(triggerRect, scrollOwner.getBoundingClientRect())
   );
-}
-
-export function codeThemeSwatch(id: string): readonly [string, string] {
-  return CODE_THEME_SWATCHES[id] ?? ['#F4F4F4', '#333333'];
 }
 
 export function ThemeSettingsIcon() {
@@ -572,7 +586,7 @@ export function buildCodeThemeOptions(
       group: 'built-in' as const,
       id: `theme:${theme.id}`,
       label: theme.label,
-      swatch: codeThemeSwatch(theme.id)
+      swatch: CODE_THEME_SWATCHES.get(theme.id) ?? DEFAULT_CODE_SWATCH
     })),
     ...ownedCustom.map((item) => ({
       group: 'custom' as const,

@@ -326,18 +326,26 @@ test("reports a real settings save network failure in the shared message popup",
 	await page.unroute("**/wp-json/easymde/v1/settings");
 });
 
+async function expectUnregisteredSettingsPage(page, path) {
+	// WordPress 7.2 changed unregistered admin pages from 403 to 404.
+	const control = new URL(path, page.url());
+	control.searchParams.set("page", "e2e-unregistered-admin-page");
+	const response = await page.goto(control.href);
+	const status = response?.status();
+	expect([403, 404]).toContain(status);
+	const message = await page.locator(".wp-die-message").innerText();
+	expect(message).toMatch(/\S/u);
+
+	await expectRemovedSettingsPage(page, path, { status, message });
+}
+
 test("rejects the removed Settings Center URL without loading its form or assets", async ({
 	page,
 }) => {
 	await login(page);
-	await expectRemovedSettingsPage(
+	await expectUnregisteredSettingsPage(
 		page,
 		"/wp-admin/admin.php?page=easymde/settings/general",
-		{
-			status: 403,
-			message:
-				/Sorry, you are not allowed to access this page\.|抱歉，您(?:不能|无权)访问此页面。/iu,
-		},
 	);
 });
 
@@ -359,14 +367,9 @@ test("rejects the removed Options URLs without loading their form or assets", as
 	page,
 }) => {
 	await login(page);
-	await expectRemovedSettingsPage(
+	await expectUnregisteredSettingsPage(
 		page,
 		"/wp-admin/options-general.php?page=easymde-legacy",
-		{
-			status: 403,
-			message:
-				/Sorry, you are not allowed to access this page\.|抱歉，您(?:不能|无权)访问此页面。/iu,
-		},
 	);
 	await expectRemovedSettingsPage(
 		page,

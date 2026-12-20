@@ -1071,13 +1071,18 @@ test.describe('EasyMDE editor workflows', () => {
         && link.href === expectedUrl
         && link.sheet?.href === expectedUrl
       ), cssUrl), { message: id + ' code stylesheet should finish loading' }).toBe(true);
-      await expect.poll(() => previewCode.evaluate((code) => ({
-        sameBackground: getComputedStyle(code).backgroundColor
-          === getComputedStyle(code.parentElement).backgroundColor,
-        transparent: 'rgba(0, 0, 0, 0)' === getComputedStyle(code).backgroundColor
-      })), {
-        message: id + ' should own the complete code palette without stale frame color'
-      }).toEqual({ sameBackground: true, transparent: false });
+      const swatch = await codeSelect.locator('.easymde-ordinary-select-swatch.is-split > span')
+        .evaluateAll((halves) => halves.map((half) => getComputedStyle(half).backgroundColor));
+      await expect.poll(() => previewCode.evaluate((code) => {
+        const { backgroundColor, color } = getComputedStyle(code);
+        return {
+          palette: [backgroundColor, color],
+          sameBackground: backgroundColor === getComputedStyle(code.parentElement).backgroundColor,
+          transparent: 'rgba(0, 0, 0, 0)' === backgroundColor
+        };
+      }), {
+        message: id + ' should match its background and default text swatch across the code frame'
+      }).toEqual({ palette: swatch, sameBackground: true, transparent: false });
       await expect.poll(codeGeometry, {
         message: id + ' should preserve the exact shared Mac frame geometry'
       }).toEqual(sharedGeometry);

@@ -1,9 +1,9 @@
 import { splitSelectorList } from "../../../shared/css/selector-list";
 import {
+	isContextDependentGroupRule,
 	isCssKeyframesRule,
 	isCssLayerBlockRule,
 	isCssMediaRule,
-	isCssRuleKind,
 	isCssNestedDeclarationsRule,
 	isCssStyleRule,
 	isCssSupportsRule,
@@ -440,17 +440,6 @@ function elementUsesAnimatedPaddingKeyframes(
 	return false;
 }
 
-function isContextDependentPaddingGroup(
-	rule: CSSRule,
-	view: (Window & typeof globalThis) | null | undefined,
-): rule is CSSGroupingRule {
-	return (
-		isCssRuleKind(rule, view, "CSSScopeRule", "[object CSSScopeRule]") ||
-		isCssRuleKind(rule, view, "CSSContainerRule", "[object CSSContainerRule]")
-	);
-}
-
-// We cannot resolve an element's scoped cascade or query container here.
 // Skip a readable subtree only when every rule is understood and independent
 // of padding. Never turn a conditional declaration into a cascade entry.
 function opaqueGroupMayAffectPadding(
@@ -467,7 +456,7 @@ function opaqueGroupMayAffectPadding(
 			}
 			if (isCssStyleRule(rule, view) && rule.cssRules?.length &&
 				opaqueGroupMayAffectPadding(rule.cssRules, property, view, keyframes)) return true;
-		} else if (isContextDependentPaddingGroup(rule, view) || isTransparentNestedGroupingRule(rule, view)) {
+		} else if (isContextDependentGroupRule(rule, view) || isTransparentNestedGroupingRule(rule, view)) {
 			if (opaqueGroupMayAffectPadding(rule.cssRules, property, view, keyframes)) return true;
 		} else if (isCssKeyframesRule(rule, view)) {
 			if (recordPaddingKeyframesRule(rule, property, keyframes)) return true;
@@ -561,7 +550,7 @@ function compileNestedPaddingGuards(
 				}
 				continue;
 			}
-			if (isContextDependentPaddingGroup(rule, defaultView)) {
+			if (isContextDependentGroupRule(rule, defaultView)) {
 				if (opaqueGroupMayAffectPadding(rule.cssRules, property, defaultView, outKeyframeNames)) return true;
 				continue;
 			}
@@ -661,7 +650,7 @@ function compilePaddingCascadeIndex(
 				walk(rule.cssRules, true);
 				continue;
 			}
-			if (isContextDependentPaddingGroup(rule, defaultView)) {
+			if (isContextDependentGroupRule(rule, defaultView)) {
 				if (opaqueGroupMayAffectPadding(rule.cssRules, property, defaultView, paddingKeyframeNames)) {
 					unreadableStyleSheet = true;
 					return;

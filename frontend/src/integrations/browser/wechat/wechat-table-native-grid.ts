@@ -2,6 +2,7 @@ import { splitSelectorList } from '../../../shared/css/selector-list';
 import type { BrowserWechatClipboardRuntime } from './wechat-clipboard-runtime';
 import { selectorHasPseudoBefore } from './wechat-css-selector-scanner';
 import {
+  isContextDependentGroupRule,
   isCssLayerBlockRule,
   isCssMediaRule,
   isCssNestedDeclarationsRule,
@@ -87,6 +88,7 @@ const TABLE_INPUT_PROPERTIES = [
 const PSEUDO_INPUT_PROPERTIES = [
   'content',
   'display',
+  'writing-mode',
   'width',
   'height',
   'animation-name',
@@ -273,7 +275,7 @@ function styleDeclaresWidthOrAll(style: CSSStyleDeclaration): boolean {
 
 /**
  * Conservatively checks whether any rule nested inside a CSSStyleRule can
- * declare a width/inline-size/`all` rule on a `::before` pseudo-element.
+ * declare a physical or logical width or `all` on a `::before` pseudo-element.
  * Unrecognized rule types, unreadable selectors, or thrown CSSOM reads fail closed.
  */
 function nestedSubtreeCouldAffectPseudoBeforeWidth(
@@ -302,7 +304,7 @@ function nestedSubtreeCouldAffectPseudoBeforeWidth(
         continue;
       }
 
-      if (isTransparentNestedGroupingRule(rule, defaultView)) {
+      if (isTransparentNestedGroupingRule(rule, defaultView) || isContextDependentGroupRule(rule, defaultView)) {
         if (nestedSubtreeCouldAffectPseudoBeforeWidth(rule.cssRules, ancestorHasPseudoBefore, defaultView)) {
           return true;
         }
@@ -439,11 +441,16 @@ export function scanAuthorPseudoWidthRules(
         continue;
       }
 
-      if (isSkippableNonSelectorRule(rule, defaultView)) {
+      if (isContextDependentGroupRule(rule, defaultView)) {
+        if (nestedSubtreeCouldAffectPseudoBeforeWidth(rule.cssRules, false, defaultView)) {
+          throw tableGridError('rule-unreadable');
+        }
         continue;
       }
 
-      throw tableGridError('rule-unreadable');
+      if (!isSkippableNonSelectorRule(rule, defaultView)) {
+        throw tableGridError('rule-unreadable');
+      }
     }
   };
 
@@ -699,6 +706,8 @@ function requireCaptionGeometry(
   if ('none' === content) throw tableGridError('pseudo-recognition');
   if ('unsupported' === content) throw tableGridError('pseudo-content');
   if ('table-caption' !== styleValue(pseudo, 'display')) throw tableGridError('pseudo-display');
+  // Only a horizontal caption maps the scanned inline-size declarations to physical width.
+  if ('horizontal-tb' !== styleValue(pseudo, 'writing-mode')) throw tableGridError('pseudo-writing-mode');
   if (!isZero(styleValue(pseudo, 'height'))) throw tableGridError('pseudo-height');
   const usedWidth = numericCssPixels(styleValue(pseudo, 'width'));
   if (null === usedWidth || usedWidth <= 0) throw tableGridError('pseudo-used-width');

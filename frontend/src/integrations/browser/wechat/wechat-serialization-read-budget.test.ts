@@ -952,6 +952,7 @@ describe("WeChat serialization yield and read budgets", () => {
 						"animation-name": "none",
 						content: '""',
 						display: "table-caption",
+						"writing-mode": "horizontal-tb",
 						height: "0px",
 						"margin-top": "0px",
 						"margin-right": "0px",

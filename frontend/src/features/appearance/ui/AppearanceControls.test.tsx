@@ -1244,11 +1244,26 @@ describe('AppearanceControls', () => {
     ).toBe('rgb(79, 99, 128)');
   });
 
-  it('renders the registered Terminal Noir palette instead of the generic fallback', async () => {
+  it('shows background and default text colors in the immersive code theme menu', async () => {
     const user = userEvent.setup();
     render(
       <AppearanceControls
-        bootstrap={bootstrap}
+        bootstrap={{
+          ...bootstrap,
+          codeThemes: [
+            ...bootstrap.codeThemes,
+            { id: 'mdmdt-code', label: 'Mdmdt' },
+            { id: 'constructor', label: 'Extension theme' }
+          ],
+          customCss: [{
+            id: 'snapshot-css',
+            articleThemeName: 'Snapshot Article',
+            codeThemeName: 'Snapshot Code',
+            css: ':root { --easymde-code-block-background: #abc; --easymde-code-block-text-color: #123; --easymde-code-keyword-color: #456; }',
+            scopedCss: '',
+            isSnapshotFallback: true
+          }]
+        }}
         port={createPort()}
         onFailure={vi.fn()}
         onReady={vi.fn()}
@@ -1259,35 +1274,18 @@ describe('AppearanceControls', () => {
 
     await user.click(screen.getByRole('button', { name: 'Appearance' }));
     await user.click(screen.getByRole('button', { name: 'Code theme' }));
-    const option = screen.getByRole('option', { name: /Terminal Noir/u });
-    const colors = Array.from(option.querySelectorAll<HTMLElement>(
-      '.easymde-immersive-theme-swatch > span'
-    )).map((element) => element.style.background);
-
-    expect(colors).toEqual(['rgb(13, 16, 23)', 'rgb(202, 209, 217)']);
-  });
-
-  it('renders the distinct associated Fullstack Blue code palette', async () => {
-    const user = userEvent.setup();
-    render(
-      <AppearanceControls
-        bootstrap={bootstrap}
-        port={createPort()}
-        onFailure={vi.fn()}
-        onReady={vi.fn()}
-        messageAlertTimer={messageAlertTimer}
-        variant="immersive"
-      />
+    const colors = (name: string) => Array.from(
+      screen.getByRole('option', { name }).querySelectorAll<HTMLElement>(
+        '.easymde-immersive-theme-swatch.is-split > span'
+      ),
+      (half) => half.style.background
     );
-
-    await user.click(screen.getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Code theme' }));
-    const option = screen.getByRole('option', { name: /Fullstack Blue/u });
-    const colors = Array.from(option.querySelectorAll<HTMLElement>(
-      '.easymde-immersive-theme-swatch > span'
-    )).map((element) => element.style.background);
-
-    expect(colors).toEqual(['rgb(40, 44, 52)', 'rgb(171, 178, 191)']);
+    expect(colors('Terminal Noir')).toEqual(['rgb(13, 16, 23)', 'rgb(202, 209, 217)']);
+    expect(colors('Fullstack Blue')).toEqual(['rgb(40, 44, 52)', 'rgb(171, 178, 191)']);
+    expect(colors('GitHub')).toEqual(['rgb(255, 255, 255)', 'rgb(36, 41, 46)']);
+    expect(colors('Mdmdt')).toEqual(['rgb(236, 236, 238)', 'rgb(47, 71, 159)']);
+    expect(colors('Snapshot Code')).toEqual(['rgb(170, 187, 204)', 'rgb(17, 34, 51)']);
+    expect(colors('Extension theme')).toEqual(['rgb(244, 244, 244)', 'rgb(51, 51, 51)']);
   });
 
   it('moves focus through immersive theme options with the keyboard', async () => {

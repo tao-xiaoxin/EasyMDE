@@ -16,8 +16,8 @@ import {
 import {
   appendDuplicateSuffix,
   CUSTOM_CSS_PRESETS,
+  DEFAULT_CODE_SWATCH,
   DEFAULT_CUSTOM_ARTICLE_SWATCH,
-  DEFAULT_CUSTOM_CODE_SWATCH,
   DEFAULT_THEME_VARIABLES,
   deriveCustomCssCodeSwatch,
   deriveCustomCssSwatch
@@ -95,7 +95,7 @@ describe('immersive-custom-css-helpers', () => {
       .replace(/#B45309/g, '#b45309');
 
     expect(deriveCustomCssSwatch(warmCss)).toBe('#B45309');
-    expect(deriveCustomCssCodeSwatch(warmCss)).toEqual(['#F5EFE4', '#B45309']);
+    expect(deriveCustomCssCodeSwatch(warmCss)).toEqual(['#F5EFE4', '#292524']);
 
     expect(deriveCustomCssSwatch(':root { --easymde-primary-color: #abc; }')).toBe(
       '#AABBCC'
@@ -104,7 +104,7 @@ describe('immersive-custom-css-helpers', () => {
       DEFAULT_CUSTOM_ARTICLE_SWATCH
     );
     expect(deriveCustomCssCodeSwatch('.note { color: navy; }')).toEqual(
-      DEFAULT_CUSTOM_CODE_SWATCH
+      DEFAULT_CODE_SWATCH
     );
   });
 
@@ -310,8 +310,8 @@ describe('immersive-custom-css-helpers', () => {
       deriveCustomCssSwatch(':root { --my--easymde-primary-color: #abc; --EasyMDE-primary-color: #123; }')
     ).toBe(DEFAULT_CUSTOM_ARTICLE_SWATCH);
     expect(
-      deriveCustomCssCodeSwatch(':root { --my--easymde-code-block-background: #111; --EasyMDE-code-keyword-color: #222; }')
-    ).toEqual(DEFAULT_CUSTOM_CODE_SWATCH);
+      deriveCustomCssCodeSwatch(':root { --my--easymde-code-block-background: #111; --EasyMDE-code-block-text-color: #222; }')
+    ).toEqual(DEFAULT_CODE_SWATCH);
   });
 
   it('preserves a before-code override matching default code colors without consuming it as canonical codeCss', () => {
@@ -560,7 +560,7 @@ describe('immersive-custom-css-helpers', () => {
       deriveCustomCssCodeSwatch(
         ':root { --easymde-code-block-background: #111; --easymde-code-block-background: #222; --easymde-code-keyword-color: #abc; }'
       )
-    ).toEqual(['#222222', '#AABBCC']);
+    ).toEqual(['#222222', DEFAULT_CODE_SWATCH[1]]);
   });
 
   it('does not split custom property names at escaped colons', () => {

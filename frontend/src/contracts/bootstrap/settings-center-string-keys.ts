@@ -339,7 +339,7 @@ export const SETTINGS_CENTER_STRING_KEYS = [
 	"aboutChangelog",
 	"aboutIssueFeedback",
 	"aboutGithubRepository",
-	"aboutOpenSourceLicense",
+	"aboutLicense",
 	"aboutSupportNote",
 	"aboutPluginIntroduction",
 	"aboutPluginIntroductionDescription",

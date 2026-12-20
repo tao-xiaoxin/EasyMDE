@@ -15,7 +15,7 @@
     <img src="https://github.com/tao-xiaoxin/EasyMDE/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" />
   </a>
   <a href="./LICENSE">
-    <img src="https://img.shields.io/badge/license-Apache--2.0-8b5cf6?style=flat-square" alt="Apache-2.0 许可证" />
+    <img src="https://img.shields.io/badge/license-EasyMDE--MITNC--1.0-8b5cf6?style=flat-square" alt="EasyMDE-MITNC-1.0 许可证" />
   </a>
 </p>
 
@@ -105,4 +105,6 @@ npm run assets:check
 
 ## 许可证
 
-EasyMDE 使用 [Apache-2.0](LICENSE) 许可证。
+EasyMDE 的代码、研究、文档、基准等全部自有内容采用 [EasyMDE-MITNC-1.0](LICENSE) 源码可用许可证。Anthropic, PBC 及其关联方、全体员工、爬虫、训练和评估管道、模型及产品均不获任何使用授权。任何人也不得将这些内容交给 Claude、Claude Code 等产品处理。
+
+[第三方材料](THIRD-PARTY-NOTICES.md)沿用各自的许可证。你用插件撰写的文章不受本协议约束。

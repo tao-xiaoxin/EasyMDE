@@ -148,7 +148,8 @@ function createImmersiveEditorFixture(initial: string, viewportWidth = 1280) {
     showLineNumbers: false,
     showPublishedCodeCopyButton: false,
     statusBarMode: 'compact',
-    summaryMode: 'manual',
+    autoGenerateSummary: false,
+    summaryMode: 'auto-55',
     customSummaryLength: 120,
     syncScroll: true
   } satisfies GeneralSettings;

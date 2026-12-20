@@ -16,6 +16,7 @@ import {
 	SETTINGS_CENTER_TEST_SETTINGS,
 } from "../../test/settings-center-settings-fixture";
 import { SettingsCenterRoot } from "./SettingsCenterRoot";
+import { readImportedSettings } from "./TransferSettingsPage";
 import {
 	bootstrap,
 	installSettingsCenterLocationLifecycle,
@@ -488,6 +489,7 @@ describe("SettingsCenterRoot Transfer section", () => {
 		const { container } = render(
 			<SettingsCenterRoot bootstrap={bootstrap()} />,
 		);
+		await user.click(screen.getByRole("switch", { name: "autoGenerateSummary" }));
 		const transferSection = container.querySelector(
 			'[data-settings-section="transfer"]',
 		);
@@ -527,7 +529,10 @@ describe("SettingsCenterRoot Transfer section", () => {
 				schemaVersion: number;
 				settings: SettingsCenterSettings;
 			};
-		expect(exported.schemaVersion).toBe(13);
+			expect(exported.schemaVersion).toBe(14);
+			expect(exported.settings.general.autoGenerateSummary).toBe(true);
+			const imported = await readImportedSettings(new File([firstCall[0]], "export.json"));
+			expect(imported.general).toEqual(exported.settings.general);
 			expect(exported.settings.images.wechatPngExportEnabled).toBe(false);
 			expect(exported.settings.general).not.toHaveProperty("autoFocusEditor");
 			expect(exported.settings.images.accessKey).toBe("");
@@ -624,6 +629,10 @@ describe("SettingsCenterRoot Transfer section", () => {
 		if (!(overlayRoot instanceof HTMLElement))
 			throw new Error("settings-center-overlay-missing");
 
+		const toggle = screen.getByRole("switch", { name: "autoGenerateSummary" });
+		await user.click(toggle);
+		await user.click(screen.getByRole("combobox", { name: "summaryMode" }));
+		await user.click(screen.getByRole("option", { name: "summaryCustom" }));
 		const sizeControl = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: "maximumImageSize" });
 		await user.clear(sizeControl());
 		await user.type(sizeControl(), "11");
@@ -639,6 +648,9 @@ describe("SettingsCenterRoot Transfer section", () => {
 		await user.click(
 			within(resetDialog).getByRole("button", { name: "transferConfirmReset" }),
 		);
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		expect(screen.queryByRole("combobox", { name: "summaryMode" })).toBeNull();
+		expect(screen.queryByRole("spinbutton", { name: "customSummaryLength" })).toBeNull();
 		expect(sizeControl().value).toBe("5");
 		expect(sizeControl().validity.valid).toBe(true);
 		expect(
@@ -762,6 +774,7 @@ describe("SettingsCenterRoot persistence", () => {
 		const fetch = vi.spyOn(globalThis, "fetch");
 		try {
 			render(<SettingsCenterRoot bootstrap={bootstrap()} />);
+			await user.click(screen.getByRole("switch", { name: "autoGenerateSummary" }));
 			await user.click(screen.getByRole("combobox", { name: "summaryMode" }));
 			await user.click(screen.getByRole("option", { name: "summaryCustom" }));
 			const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "customSummaryLength" });
@@ -837,7 +850,7 @@ describe("SettingsCenterRoot persistence", () => {
 		).toBeNull();
 		expect(
 			screen
-				.getByRole("combobox", { name: "summaryMode" })
+				.getByRole("switch", { name: "autoGenerateSummary" })
 				.matches(":disabled"),
 		).toBe(false);
 		expect(
@@ -846,46 +859,47 @@ describe("SettingsCenterRoot persistence", () => {
 		).toBe(true);
 	});
 
-	it("saves the selected summary sync method through the Settings owner", async () => {
+	it.each([true, false])("saves generation=%s with the last valid length", async (enabled) => {
 		const user = userEvent.setup();
-		const requestBody = {
-			current: null as { settings: SettingsCenterSettings } | null,
-		};
-		const fetch = vi
-			.spyOn(window, "fetch")
-			.mockImplementation(async (_input, init) => {
-				requestBody.current = JSON.parse(String(init?.body)) as {
-					settings: SettingsCenterSettings;
-				};
-				return {
-					ok: true,
-					json: async () => ({
-						settings: {
-							...bootstrap().settings,
-							revision: bootstrap().settings.revision + 1,
-							general: {
-								...bootstrap().settings.general,
-								summaryMode: "auto-120",
-							},
-						},
-						credentialStatus: {
-							primaryConfigured: false,
-							backupConfigured: false,
-						},
-					}),
-				} as Response;
-			});
-		render(<SettingsCenterRoot bootstrap={bootstrap()} />);
-
+		const value = bootstrap();
+		const fetch = vi.spyOn(window, "fetch").mockImplementation(async (_input, init) => {
+			const { settings } = JSON.parse(String(init?.body)) as { settings: SettingsCenterSettings };
+			return {
+				ok: true,
+				json: async () => ({
+					settings: { ...settings, revision: value.settings.revision + 1 },
+					credentialStatus: { primaryConfigured: false, backupConfigured: false },
+				}),
+			} as Response;
+		});
+		render(<SettingsCenterRoot bootstrap={value} />);
+		const toggle = screen.getByRole("switch", { name: "autoGenerateSummary" });
+		await user.click(toggle);
 		await user.click(screen.getByRole("combobox", { name: "summaryMode" }));
-		await user.click(screen.getByRole("option", { name: "summary120" }));
+		await user.click(screen.getByRole("option", { name: enabled ? "summary120" : "summaryCustom" }));
+		const length = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: "customSummaryLength" });
+		if (!enabled) {
+			await user.clear(length());
+			await user.type(length(), "73");
+			await user.tab();
+			await user.clear(length());
+			await user.type(length(), "1001");
+			expect(length().validity.rangeOverflow).toBe(true);
+			await user.click(toggle);
+		}
 		await user.click(screen.getByRole("button", { name: "saveSettings" }));
-
-		await waitFor(() =>
-			expect(screen.getByText("settingsSaved")).not.toBeNull(),
-		);
-		expect(requestBody.current?.settings.general.summaryMode).toBe("auto-120");
-		fetch.mockRestore();
+		expect(await screen.findByText("settingsSaved")).not.toBeNull();
+		expect(fetch).toHaveBeenCalledOnce();
+		const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+		expect(body.settings.general).toMatchObject({
+			autoGenerateSummary: enabled,
+			summaryMode: enabled ? "auto-120" : "custom",
+			customSummaryLength: enabled ? value.settings.general.customSummaryLength : 73,
+		});
+		if (!enabled) {
+			await user.click(toggle);
+			expect(length().value).toBe("73");
+		}
 	});
 
 	it("changes an owner-backed dropdown and sends the selected value", async () => {

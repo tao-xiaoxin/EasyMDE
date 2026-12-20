@@ -997,7 +997,17 @@ msgstr "继续添加..."
 msgid "Excerpt"
 msgstr "摘要"
 
-#: src/Admin/AdminEditorStrings.php:374
+#: src/Admin/AdminEditorStrings.php:375
+msgid "Auto-generated"
+msgstr "自动生成"
+
+#. translators: 1: Current excerpt length, 2: Maximum excerpt length.
+#: src/Admin/AdminEditorStrings.php:377
+#, php-format
+msgid "%1$d of %2$d characters"
+msgstr "%1$d / %2$d 个字符"
+
+#: src/Admin/AdminEditorStrings.php:378
 msgid ""
 "Write a short excerpt for search results, article lists, and sharing "
 "previews..."
@@ -2021,12 +2031,20 @@ msgid "Automatically open the article preview after publishing or updating"
 msgstr "发布或更新后自动打开文章预览"
 
 #: src/Admin/SettingsCenterStrings.php:63
-msgid "Default Summary Sync Method"
-msgstr "默认摘要同步方式"
+msgid "Automatically generate excerpts"
+msgstr "自动生成摘要"
 
 #: src/Admin/SettingsCenterStrings.php:64
-msgid "Automatically extract the summary from the beginning of the content"
-msgstr "自动从内容开头提取摘要"
+msgid "Fill empty excerpts in the immersive publish dialog. Leave this off if your theme generates excerpts."
+msgstr "仅在沉浸式发布弹窗中填充空摘要。若主题已自动生成摘要，请保持关闭。"
+
+#: src/Admin/SettingsCenterStrings.php:65
+msgid "Excerpt length"
+msgstr "摘要长度"
+
+#: src/Admin/SettingsCenterStrings.php:64
+msgid "Use the first characters of the article, without Markdown formatting."
+msgstr "从正文开头提取纯文本，去除 Markdown 格式。"
 
 #: src/Admin/SettingsCenterStrings.php:65
 msgid "Live Preview (WYSIWYG)"
@@ -2077,28 +2095,24 @@ msgid "Password Protected"
 msgstr "密码保护"
 
 #: src/Admin/SettingsCenterStrings.php:79
-msgid "Automatically Extract (First 55 Characters)"
-msgstr "自动提取（前 55 个字符）"
+msgid "55 characters"
+msgstr "55 个字符"
 
 #: src/Admin/SettingsCenterStrings.php:80
-msgid "Automatically Extract (First 120 Characters)"
-msgstr "自动提取（前 120 个字符）"
+msgid "120 characters"
+msgstr "120 个字符"
 
 #: src/Admin/SettingsCenterStrings.php:81
 msgid "Custom Length"
 msgstr "自定义"
 
 #: src/Admin/SettingsCenterStrings.php:82
-msgid "Summary Length"
-msgstr "摘要长度"
+msgid "Custom excerpt length"
+msgstr "自定义摘要长度"
 
 #: src/Admin/SettingsCenterStrings.php:83
-msgid "Extract 1 to 1000 characters from the beginning of the content."
-msgstr "从正文开头提取 1–1000 个字符。"
-
-#: src/Admin/SettingsCenterStrings.php:84
-msgid "Enter Manually"
-msgstr "手动输入"
+msgid "Enter a number from 1 to 1000."
+msgstr "请输入 1–1000 之间的整数。"
 
 #: src/Admin/SettingsCenterStrings.php:82
 msgid "Common Shortcuts"

@@ -372,6 +372,9 @@ final class AdminEditorStrings {
 			'collapse'                    => __( 'Collapse', 'easymde' ),
 			'continueAddingTags'          => __( 'Continue adding...', 'easymde' ),
 			'excerpt'                     => __( 'Excerpt', 'easymde' ),
+			'excerptGenerated'            => __( 'Auto-generated', 'easymde' ),
+			/* translators: 1: Current excerpt length, 2: Maximum excerpt length. */
+			'excerptCharacterCount'       => __( '%1$d of %2$d characters', 'easymde' ),
 			'excerptPlaceholder'          => __( 'Write a short excerpt for search results, article lists, and sharing previews...', 'easymde' ),
 			'featuredImage'               => __( 'Featured image', 'easymde' ),
 			'imageRecommendation'         => __( 'Landscape images are recommended', 'easymde' ),

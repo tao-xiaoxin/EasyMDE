@@ -151,7 +151,7 @@ final class SettingsController {
 
 		$shapes = array(
 			'settings'  => array( 'revision', 'general', 'images', 'markdown', 'shortcuts' ),
-			'general'   => array( 'interfaceLanguage', 'editingMode', 'showLineNumbers', 'statusBarMode', 'autoSave', 'autoSaveInterval', 'syncScroll', 'publishVisibility', 'openPreviewAfterPublish', 'applyEditorThemeToFrontend', 'showPublishedCodeCopyButton', 'summaryMode', 'customSummaryLength' ),
+			'general'   => array( 'interfaceLanguage', 'editingMode', 'showLineNumbers', 'statusBarMode', 'autoSave', 'autoSaveInterval', 'syncScroll', 'publishVisibility', 'openPreviewAfterPublish', 'applyEditorThemeToFrontend', 'showPublishedCodeCopyButton', 'autoGenerateSummary', 'summaryMode', 'customSummaryLength' ),
 			'images'    => array( 'imageHostingEnabled', 'wechatPngExportEnabled', 'service', 'endpoint', 'bucket', 'domain', 'accessKey', 'secretKey', 'storagePath', 'fileNameRule', 'uploadRetryCount', 'backupEnabled', 'backupService', 'backupEndpoint', 'backupBucket', 'backupDomain', 'backupAccessKey', 'backupSecretKey', 'compressImages', 'autoUploadPastedImages', 'remoteImageUploadMode', 'maxImageSizeMb', 'uploadFormats', 'titleDisplay' ),
 			'markdown'  => array( 'wordWrap', 'githubFlavor', 'smartPunctuation', 'tableAlignment', 'codeLineNumbers', 'pasteAsMarkdown' ),
 			'shortcuts' => array( 'values' ),
@@ -200,7 +200,7 @@ final class SettingsController {
 			),
 		);
 		$boolean_fields = array(
-			'general'  => array( 'showLineNumbers', 'autoSave', 'syncScroll', 'openPreviewAfterPublish', 'applyEditorThemeToFrontend', 'showPublishedCodeCopyButton' ),
+			'general'  => array( 'showLineNumbers', 'autoSave', 'syncScroll', 'openPreviewAfterPublish', 'applyEditorThemeToFrontend', 'showPublishedCodeCopyButton', 'autoGenerateSummary' ),
 			'images'   => array( 'imageHostingEnabled', 'wechatPngExportEnabled', 'backupEnabled', 'compressImages', 'autoUploadPastedImages' ),
 			'markdown' => array( 'wordWrap', 'githubFlavor', 'smartPunctuation', 'pasteAsMarkdown' ),
 		);
@@ -269,7 +269,7 @@ final class SettingsController {
 				'statusBarMode'     => array( 'detailed', 'compact', 'hidden' ),
 				'autoSaveInterval'  => array( '5', '30', '60', '120', '300' ),
 				'publishVisibility' => array( 'public', 'private', 'password' ),
-				'summaryMode'       => array( 'auto-55', 'auto-120', 'custom', 'manual' ),
+				'summaryMode'       => SettingsCenterSanitizer::SUMMARY_MODES,
 			),
 			'images'   => array(
 				'service'               => array( 'cloudflare-r2', 'qiniu-kodo', 'aliyun-oss', 'tencent-cos' ),

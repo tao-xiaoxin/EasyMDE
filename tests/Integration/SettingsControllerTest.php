@@ -129,6 +129,40 @@ final class SettingsControllerTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_summary_generation_toggle_preserves_custom_length_and_rejects_invalid_payloads() {
+		$settings = $this->current_settings();
+		$this->assertFalse( $settings['general']['autoGenerateSummary'] );
+		$settings['general']['summaryMode']         = 'custom';
+		$settings['general']['customSummaryLength'] = 73;
+		foreach ( array( true, false, true ) as $enabled ) {
+			$settings['general']['autoGenerateSummary'] = $enabled;
+			$response = $this->post_json( array( 'settings' => $settings ) );
+			$this->assertSame( 200, $response->get_status() );
+			$settings = $this->current_settings();
+			$this->assertSame( $enabled, $settings['general']['autoGenerateSummary'] );
+			$this->assertSame( 'custom', $settings['general']['summaryMode'] );
+			$this->assertSame( 73, $settings['general']['customSummaryLength'] );
+		}
+
+		$before = get_option( Options::EDITOR_SETTINGS );
+		unset( $settings['general']['autoGenerateSummary'] );
+		$response = $this->post_json( array( 'settings' => $settings ) );
+		$this->assertSame( 400, $response->get_status() );
+		foreach ( array( 'true', 'false', 1, 0, null, array() ) as $invalid ) {
+			$settings['general']['autoGenerateSummary'] = $invalid;
+			$response = $this->post_json( array( 'settings' => $settings ) );
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'easymde_settings_invalid_payload', $response->as_error()->get_error_code() );
+		}
+		$settings['general']['autoGenerateSummary'] = false;
+		foreach ( array( 'manual', 'auto-100' ) as $legacy_mode ) {
+			$settings['general']['summaryMode'] = $legacy_mode;
+			$response = $this->post_json( array( 'settings' => $settings ) );
+			$this->assertSame( 400, $response->get_status() );
+		}
+		$this->assertSame( $before, get_option( Options::EDITOR_SETTINGS ) );
+	}
+
 	public function test_summary_length_round_trips_and_invalid_lengths_do_not_write() {
 		$settings = $this->current_settings();
 		$this->assertSame( 'auto-55', $settings['general']['summaryMode'] );

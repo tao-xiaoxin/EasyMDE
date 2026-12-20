@@ -578,7 +578,7 @@ test("Settings Center section dividers and footer space match the reference", ()
 	);
 });
 
-test("Settings Center General offsets remain stable through unavailable fieldsets", () => {
+test("Settings Center General offsets target the three visible sections", () => {
 	assert.match(
 		cssRuleBody(
 			".easymde-settings-center__general-settings > .easymde-settings-center__section:first-child .easymde-settings-center__row-label",
@@ -599,7 +599,7 @@ test("Settings Center General offsets remain stable through unavailable fieldset
 	);
 	assert.match(
 		cssRuleBody(
-			".easymde-settings-center__general-settings > .easymde-settings-center__unavailable-fields:nth-child(3) > .easymde-settings-center__section > h2 svg",
+			".easymde-settings-center__general-settings > .easymde-settings-center__section:nth-child(3) > h2 svg",
 		),
 		/\bmargin-left:\s*-1px;/,
 	);

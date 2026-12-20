@@ -12,16 +12,63 @@ function configurationFile(schemaVersion: number, settings: unknown): File {
 }
 
 describe("readImportedSettings", () => {
-	it("reads the replaced preset from a previous export and keeps new custom lengths", async () => {
-		const { customSummaryLength: _length, ...general } = SETTINGS_CENTER_TEST_SETTINGS.general;
-		const previous = await readImportedSettings(configurationFile(12, {
-			...SETTINGS_CENTER_TEST_SETTINGS, general: { ...general, summaryMode: "auto-100" },
+	it.each([
+		[12, "auto-100", undefined, "auto-120", 120],
+		[13, "auto-55", 97, "auto-55", 97],
+		[13, "auto-120", 97, "auto-120", 97],
+		[13, "custom", 73, "custom", 73],
+		[13, "manual", 73, "auto-55", 73],
+	] as const)("keeps generation off for schema %i with %s", async (version, mode, length, expectedMode, expectedLength) => {
+		const imported = await readImportedSettings(configurationFile(version, {
+			...SETTINGS_CENTER_TEST_SETTINGS,
+			general: {
+				...SETTINGS_CENTER_TEST_SETTINGS.general,
+				autoGenerateSummary: undefined,
+				summaryMode: mode,
+				customSummaryLength: length,
+			},
 		}));
-		expect(previous.general).toMatchObject({ summaryMode: "auto-120", customSummaryLength: 120 });
-		const current = await readImportedSettings(configurationFile(13, {
-			...SETTINGS_CENTER_TEST_SETTINGS, general: { ...general, summaryMode: "custom", customSummaryLength: 73 },
+		expect(imported.general).toMatchObject({
+			autoGenerateSummary: false,
+			summaryMode: expectedMode,
+			customSummaryLength: expectedLength,
+		});
+	});
+
+	it("does not treat a flag injected into an older export as an opt-in", async () => {
+		const imported = await readImportedSettings(configurationFile(13, {
+			...SETTINGS_CENTER_TEST_SETTINGS,
+			general: { ...SETTINGS_CENTER_TEST_SETTINGS.general, autoGenerateSummary: true },
 		}));
-		expect(current.general).toMatchObject({ summaryMode: "custom", customSummaryLength: 73 });
+		expect(imported.general.autoGenerateSummary).toBe(false);
+	});
+
+	it("rejects a malformed switch even when migrating legacy manual mode", async () => {
+		const settings = {
+			...SETTINGS_CENTER_TEST_SETTINGS,
+			general: {
+				...SETTINGS_CENTER_TEST_SETTINGS.general,
+				summaryMode: "manual",
+				autoGenerateSummary: "false",
+			},
+		};
+		await expect(readImportedSettings(configurationFile(13, settings))).rejects.toThrow(
+			"settings-center-general-autoGenerateSummary-invalid",
+		);
+	});
+
+	it.each([undefined, null, 1, "false"])("rejects schema 14 switch %j", async (autoGenerateSummary) => {
+		await expect(readImportedSettings(configurationFile(14, {
+			...SETTINGS_CENTER_TEST_SETTINGS,
+			general: { ...SETTINGS_CENTER_TEST_SETTINGS.general, autoGenerateSummary },
+		}))).rejects.toThrow("settings-center-general-autoGenerateSummary-invalid");
+	});
+
+	it.each(["manual", "auto-100"])("rejects retired schema 14 mode %s", async (summaryMode) => {
+		await expect(readImportedSettings(configurationFile(14, {
+			...SETTINGS_CENTER_TEST_SETTINGS,
+			general: { ...SETTINGS_CENTER_TEST_SETTINGS.general, summaryMode },
+		}))).rejects.toThrow("settings-center-general-summaryMode-invalid");
 	});
 
 	it("splits a legacy complete object key and removes its terminal suffix for schema 1 through 11", async () => {

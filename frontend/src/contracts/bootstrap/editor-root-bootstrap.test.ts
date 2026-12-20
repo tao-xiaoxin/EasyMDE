@@ -113,6 +113,7 @@ function validBootstrap() {
         publishVisibility: 'public',
         showLineNumbers: true,
         statusBarMode: 'detailed',
+        autoGenerateSummary: false,
         summaryMode: 'auto-55',
         customSummaryLength: 120,
         syncScroll: true
@@ -303,6 +304,8 @@ function validBootstrap() {
         collapse: 'Collapse',
         continueAddingTags: 'Continue adding...',
         excerpt: 'Excerpt',
+        excerptGenerated: 'Auto-generated',
+        excerptCharacterCount: '%1$d of %2$d characters',
         excerptPlaceholder: 'Write an excerpt...',
         featuredImage: 'Featured image',
         imageRecommendation: 'Landscape images are recommended',
@@ -397,6 +400,20 @@ function validBootstrap() {
 }
 
 describe('parseEditorRootBootstrap', () => {
+  it.each([false, true])('preserves the explicit excerpt opt-in %s', (enabled) => {
+    const value = validBootstrap();
+    value.settings.general.autoGenerateSummary = enabled;
+    expect(parseEditorRootBootstrap(value).settings.general.autoGenerateSummary).toBe(enabled);
+  });
+
+  it.each([undefined, null, 1, 'false'])('rejects a non-boolean excerpt opt-in %j', (autoGenerateSummary) => {
+    const value = validBootstrap();
+    Object.assign(value.settings.general, { autoGenerateSummary });
+    expect(() => parseEditorRootBootstrap(value)).toThrowError(
+      expect.objectContaining({ code: 'editor-root-settings-invalid' })
+    );
+  });
+
   it.each([0, 1001, 1.5, '55', null, true])('rejects invalid custom summary length %j', (length) => {
     const value = validBootstrap();
     Object.assign(value.settings.general, { summaryMode: 'custom', customSummaryLength: length });

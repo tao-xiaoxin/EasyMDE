@@ -38,9 +38,7 @@ final class SettingsCenterRepository {
 
 	private function settings_from_stored( array $stored ) {
 		$defaults = $this->get_defaults();
-		$settings = isset( $stored['settings_center'] ) && is_array( $stored['settings_center'] )
-			? $stored['settings_center']
-			: array();
+		$settings = $this->stored_settings( $stored );
 		$general  = $settings['general'] ?? null;
 		if ( is_array( $general ) && array_key_exists( 'customSummaryLength', $general ) && ! SettingsCenterSanitizer::is_valid_summary_length( $general['customSummaryLength'] ) ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable internal configuration code, not output.
@@ -316,7 +314,7 @@ final class SettingsCenterRepository {
 				}
 			}
 		}
-		$stored_settings = $this->sanitizer->migrate_legacy_image_settings( $this->stored_settings_for_write( $stored ) );
+		$stored_settings = $this->sanitizer->migrate_legacy_image_settings( $this->stored_settings( $stored ) );
 		$settings        = $this->sanitizer->sanitize_settings(
 			$input,
 			$this->get_defaults(),
@@ -352,10 +350,23 @@ final class SettingsCenterRepository {
 		);
 	}
 
-	private function stored_settings_for_write( array $stored ) {
+	private function stored_settings( array $stored ) {
 		$settings = isset( $stored['settings_center'] ) && is_array( $stored['settings_center'] )
 			? $stored['settings_center']
 			: array();
+		if ( ! is_array( $settings['general'] ?? null ) ) {
+			return $settings;
+		}
+
+		// Never infer an opt-in from legacy or incomplete summary settings.
+		$mode            = $settings['general']['summaryMode'] ?? null;
+		$is_current_mode = in_array( $mode, SettingsCenterSanitizer::SUMMARY_MODES, true );
+		if ( ! $is_current_mode || ! isset( $settings['general']['customSummaryLength'] ) ) {
+			$settings['general']['autoGenerateSummary'] = false;
+		}
+		if ( ! $is_current_mode ) {
+			$settings['general']['summaryMode'] = 'auto-100' === $mode ? 'auto-120' : 'auto-55';
+		}
 
 		return $settings;
 	}
@@ -412,6 +423,7 @@ final class SettingsCenterRepository {
 				'openPreviewAfterPublish'     => true,
 				'applyEditorThemeToFrontend'  => true,
 				'showPublishedCodeCopyButton' => true,
+				'autoGenerateSummary'         => false,
 				'summaryMode'                 => 'auto-55',
 				'customSummaryLength'         => 120,
 			),

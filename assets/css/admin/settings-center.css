@@ -929,7 +929,7 @@
 	margin-left: -2px;
 }
 
-.easymde-settings-center__general-settings > .easymde-settings-center__unavailable-fields:nth-child(3) > .easymde-settings-center__section > h2 svg {
+.easymde-settings-center__general-settings > .easymde-settings-center__section:nth-child(3) > h2 svg {
 	margin-left: -1px;
 }
 

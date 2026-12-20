@@ -242,6 +242,8 @@ export type EditorRootBootstrap = Readonly<{
     collapse: string;
     continueAddingTags: string;
     excerpt: string;
+    excerptGenerated: string;
+    excerptCharacterCount: string;
     excerptPlaceholder: string;
     featuredImage: string;
     imageRecommendation: string;
@@ -615,7 +617,8 @@ export function parseEditorRootBootstrap(value: unknown): EditorRootBootstrap {
       'syncScroll',
       'openPreviewAfterPublish',
       'applyEditorThemeToFrontend',
-      'showPublishedCodeCopyButton'
+      'showPublishedCodeCopyButton',
+      'autoGenerateSummary'
     ] as const;
     const allowedValues: Readonly<Record<string, ReadonlySet<string>>> = {
       autoSaveInterval: new Set(['5', '30', '60', '120', '300']),
@@ -661,6 +664,7 @@ export function parseEditorRootBootstrap(value: unknown): EditorRootBootstrap {
         publishVisibility: general.publishVisibility as string,
         showLineNumbers: general.showLineNumbers as boolean,
         statusBarMode: general.statusBarMode as StatusBarMode,
+        autoGenerateSummary: general.autoGenerateSummary as boolean,
         summaryMode: general.summaryMode as SummaryMode,
         customSummaryLength: general.customSummaryLength,
         syncScroll: general.syncScroll as boolean
@@ -808,6 +812,8 @@ export function parseEditorRootBootstrap(value: unknown): EditorRootBootstrap {
         'collapse',
         'continueAddingTags',
         'excerpt',
+        'excerptGenerated',
+        'excerptCharacterCount',
         'excerptPlaceholder',
         'featuredImage',
         'imageRecommendation',

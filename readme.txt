@@ -187,7 +187,7 @@ See `SECURITY.md`, `UPGRADING.md`, and `THIRD-PARTY-NOTICES.md` in the release p
 
 = 0.1.10 =
 
-* Choose automatic excerpts of 55 or 120 characters, set a custom length from 1 to 1000, or enter an excerpt manually. The 120-character preset replaces 100.
+* Automatic excerpts are off by default. Turn them on to fill empty excerpts in the immersive publish dialog with 55, 120, or a custom 1 to 1000 characters. Existing excerpts are preserved. The 120-character preset replaces 100.
 * Match code theme swatches to the rendered background and text colors, and restore WeChat copy on WordPress 7.2.
 
 = 0.1.9 =

@@ -192,6 +192,7 @@ export function parseSettingsCenterSettings(
 		"openPreviewAfterPublish",
 		"applyEditorThemeToFrontend",
 		"showPublishedCodeCopyButton",
+		"autoGenerateSummary",
 	];
 	const general = parseSettingsStringFields(root, "general", generalStrings);
 	parseSettingsBooleanFields(general, "general", generalBooleans);

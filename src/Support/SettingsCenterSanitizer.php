@@ -15,6 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class SettingsCenterSanitizer {
 
+	const SUMMARY_MODES = array( 'auto-55', 'auto-120', 'custom' );
+
 	public function migrate_legacy_image_settings( array $settings ) {
 		if ( ! isset( $settings['images'] ) || ! is_array( $settings['images'] ) ) {
 			return $settings;
@@ -123,10 +125,13 @@ final class SettingsCenterSanitizer {
 		SettingsCenterShortcuts $shortcuts
 	) {
 		if ( isset( $input['general'] ) && is_array( $input['general'] ) ) {
+			if ( array_key_exists( 'summaryMode', $input['general'] ) && ! in_array( $input['general']['summaryMode'], self::SUMMARY_MODES, true ) ) {
+				return $this->invalid_payload_error();
+			}
 			if ( array_key_exists( 'customSummaryLength', $input['general'] ) && ! self::is_valid_summary_length( $input['general']['customSummaryLength'] ) ) {
 				return $this->invalid_payload_error();
 			}
-			foreach ( array( 'applyEditorThemeToFrontend', 'showPublishedCodeCopyButton' ) as $boolean_field ) {
+			foreach ( array( 'applyEditorThemeToFrontend', 'showPublishedCodeCopyButton', 'autoGenerateSummary' ) as $boolean_field ) {
 				if ( array_key_exists( $boolean_field, $input['general'] ) && ! is_bool( $input['general'][ $boolean_field ] ) ) {
 					return $this->invalid_payload_error();
 				}
@@ -254,7 +259,6 @@ final class SettingsCenterSanitizer {
 				'statusBarMode'     => 'detailed',
 				'autoSaveInterval'  => '30',
 				'publishVisibility' => 'public',
-				'summaryMode'       => 'auto-55',
 			),
 			'images'   => array(
 				'service'               => 'cloudflare-r2',
@@ -297,13 +301,6 @@ final class SettingsCenterSanitizer {
 					'public'   => 'public',
 					'private'  => 'private',
 					'password' => 'password',
-				),
-				'summaryMode'       => array(
-					'auto-55'  => 'auto-55',
-					'auto-100' => 'auto-120',
-					'auto-120' => 'auto-120',
-					'custom'   => 'custom',
-					'manual'   => 'manual',
 				),
 			),
 			'images'   => array(

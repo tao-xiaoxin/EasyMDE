@@ -41,4 +41,5 @@ export type NativePublishSnapshot = NativePublishDraft & Readonly<{
 export interface NativePublishPort {
   apply(draft: NativePublishDraft): void;
   read(): NativePublishSnapshot;
+  readExcerpt(): string;
 }

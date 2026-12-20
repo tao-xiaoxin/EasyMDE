@@ -387,9 +387,12 @@ function summarySource(markdown: string): string {
 
 export function derivePublishExcerpt(
   markdown: string,
-  { summaryMode, customSummaryLength }: Pick<GeneralSettings, 'summaryMode' | 'customSummaryLength'>
+  { autoGenerateSummary, summaryMode, customSummaryLength }: Pick<
+    GeneralSettings,
+    'autoGenerateSummary' | 'summaryMode' | 'customSummaryLength'
+  >
 ): string | null {
-  if ('manual' === summaryMode) return null;
+  if (autoGenerateSummary !== true) return null;
   const limit = 'custom' === summaryMode ? customSummaryLength : 'auto-55' === summaryMode ? 55 : 120;
   return Array.from(summarySource(markdown).trimStart()).slice(0, limit).join('');
 }

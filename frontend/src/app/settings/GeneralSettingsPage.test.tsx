@@ -117,37 +117,42 @@ describe("GeneralSettingsPage", () => {
 		});
 	});
 
-	it("offers every summary sync method and reports the selected setting", async () => {
+	it("hides excerpt parameters until generation is enabled and offers only lengths", async () => {
 		const user = userEvent.setup();
-		const onChange = vi.fn();
 		render(
 			<GeneralSettingsPage
-				onChange={onChange}
 				query=""
 				searchEmptyIllustrationUrl="/plugin/search-empty.png"
-				settings={SETTINGS_CENTER_TEST_SETTINGS.general}
 				strings={strings}
 			/>,
 		);
-		const select = screen.getByRole<HTMLButtonElement>("combobox", {
-			name: "summaryMode",
-		});
-
-		expect(select.matches(":disabled")).toBe(false);
+		const toggle = screen.getByRole("switch", { name: "autoGenerateSummary" });
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		expect(screen.queryByRole("combobox", { name: "summaryMode" })).toBeNull();
+		await user.click(toggle);
+		const select = screen.getByRole("combobox", { name: "summaryMode" });
+		expect(select.textContent).toBe("summary55");
 		await user.click(select);
 		expect(
 			screen.getAllByRole("option").map((option) => option.textContent),
-		).toEqual(["summary55", "summary120", "summaryCustom", "manualSummary"]);
-		await user.click(screen.getByRole("option", { name: "manualSummary" }));
-		expect(onChange).toHaveBeenLastCalledWith({
-			...SETTINGS_CENTER_TEST_SETTINGS.general,
-			summaryMode: "manual",
-		});
+		).toEqual(["summary55", "summary120", "summaryCustom"]);
+	});
+
+	it("excludes disabled excerpt parameters from the page search", () => {
+		render(
+			<GeneralSettingsPage
+				query="summaryMode"
+				searchEmptyIllustrationUrl="/plugin/search-empty.png"
+				strings={strings}
+			/>,
+		);
+		expect(screen.getByText(strings.noSearchResultsDescription)).not.toBeNull();
 	});
 
 	it("shows a bounded length control only for custom automatic summaries", async () => {
 		const user = userEvent.setup();
 		render(<GeneralSettingsPage query="" searchEmptyIllustrationUrl="/plugin/search-empty.png" strings={strings} />);
+		await user.click(screen.getByRole("switch", { name: "autoGenerateSummary" }));
 		const mode = screen.getByRole("combobox", { name: "summaryMode" });
 		const length = () => screen.queryByRole<HTMLInputElement>("spinbutton", { name: "customSummaryLength" });
 		expect(length()).toBeNull();
@@ -168,7 +173,7 @@ describe("GeneralSettingsPage", () => {
 		expect(input.value).toBe("1001");
 		expect(input.validity.rangeOverflow).toBe(true);
 		await user.click(mode);
-		await user.click(screen.getByRole("option", { name: "manualSummary" }));
+		await user.click(screen.getByRole("option", { name: "summary120" }));
 		expect(length()).toBeNull();
 		await user.click(mode);
 		await user.click(screen.getByRole("option", { name: "summaryCustom" }));

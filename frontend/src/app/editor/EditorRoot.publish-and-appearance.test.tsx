@@ -105,7 +105,12 @@ describe('EditorRoot publish and appearance', () => {
         )
       )
     );
-    const view = render(<EditorRoot {...props} />);
+    const view = render(
+      <EditorRoot {...props} settings={{
+        ...props.settings,
+        general: { ...props.settings.general, autoGenerateSummary: true }
+      }} />
+    );
 
     fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
     fireEvent.click(view.getByRole('button', { name: '预览' }));
@@ -152,13 +157,13 @@ describe('EditorRoot publish and appearance', () => {
       props.submissionField.defaultValue = markdown;
       vi.mocked(props.nativePublishPort.read).mockReturnValue({
         ...props.nativePublishPort.read(),
-        excerpt: 'WordPress 原生摘要'
+        excerpt: '  \n '
       });
       const view = render(
         <EditorRoot
           {...props}
           settings={{
-            general: { ...props.settings.general, summaryMode, customSummaryLength: 1000 },
+            general: { ...props.settings.general, autoGenerateSummary: true, summaryMode, customSummaryLength: 1000 },
             markdown: props.settings.markdown
           }}
         />
@@ -169,16 +174,11 @@ describe('EditorRoot publish and appearance', () => {
       );
       fireEvent.click(view.getByRole('button', { name: '更新文章' }));
       const dialog = await view.findByRole('dialog', { name: '更新文章' });
-      expect(
-        (
-          within(dialog).getByPlaceholderText(
-            '撰写摘要...'
-          ) as HTMLTextAreaElement
-        ).value
-      ).toBe(expected);
-      expect(
-        within(dialog).getByText(`${characterLimit} / 1000`)
-      ).not.toBeNull();
+      const field = within(dialog).getByRole('textbox', {
+        name: '摘要', description: `自动生成 ${characterLimit} / 1000 个字符`
+      }) as HTMLTextAreaElement;
+      expect(field.value).toBe(expected);
+      expect(within(dialog).getByText(`${characterLimit} / 1000`)).not.toBeNull();
       expect(props.nativePublishPort.apply).not.toHaveBeenCalled();
       expect(props.publishPost).not.toHaveBeenCalled();
 
@@ -189,7 +189,33 @@ describe('EditorRoot publish and appearance', () => {
     }
   );
 
-  it('keeps the native WordPress excerpt in manual mode and discards a cancelled dialog draft', async () => {
+  it.each([false, true])('preserves a late theme excerpt through submit and rollback (generation %s)', async (enabled) => {
+    const props = fixture();
+    const live = 'Excerpt set by a theme while the dialog was open';
+    const view = render(
+      <EditorRoot {...props} settings={{
+        ...props.settings,
+        general: { ...props.settings.general, autoGenerateSummary: enabled }
+      }} />
+    );
+    fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
+    fireEvent.click(view.getByRole('button', { name: '更新文章' }));
+    const dialog = within(await view.findByRole('dialog', { name: '更新文章' }));
+    const field = dialog.getByRole('textbox', { name: '摘要' }) as HTMLTextAreaElement;
+    expect(field.value).toBe(enabled ? 'selected' : '');
+    vi.mocked(props.nativePublishPort.read).mockReturnValue({ ...props.nativePublishPort.read(), excerpt: live });
+    vi.mocked(props.publishPost).mockReturnValue(false);
+    const confirm = dialog.getByRole('button', { name: '更新文章' });
+    fireEvent.click(confirm);
+    const apply = vi.mocked(props.nativePublishPort.apply);
+    expect(apply.mock.calls.map(([value]) => value.excerpt)).toEqual([live, live]);
+
+    fireEvent.change(field, { target: { value: 'Manual override' } });
+    fireEvent.click(confirm);
+    expect(apply.mock.calls.slice(2).map(([value]) => value.excerpt)).toEqual(['Manual override', live]);
+  });
+
+  it('protects a handwritten excerpt with generation enabled and discards a cancelled edit', async () => {
     const props = fixture();
     props.submissionField.value = '当前 Markdown 正文与原生摘要不同';
     props.submissionField.defaultValue = props.submissionField.value;
@@ -201,7 +227,7 @@ describe('EditorRoot publish and appearance', () => {
       <EditorRoot
         {...props}
         settings={{
-          general: { ...props.settings.general, summaryMode: 'manual' },
+          general: { ...props.settings.general, autoGenerateSummary: true },
           markdown: props.settings.markdown
         }}
       />
@@ -214,6 +240,7 @@ describe('EditorRoot publish and appearance', () => {
     ) as HTMLTextAreaElement;
 
     expect(firstDraft.value).toBe('WordPress 原生摘要');
+    expect(within(dialog).queryByText('自动生成')).toBeNull();
     fireEvent.change(firstDraft, { target: { value: '取消的手工摘要' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
     expect(props.nativePublishPort.apply).not.toHaveBeenCalled();
@@ -234,19 +261,91 @@ describe('EditorRoot publish and appearance', () => {
     );
   });
 
+  it.each([
+    ['empty', ''],
+    ['whitespace', '  \n '],
+    ['handwritten', ' 原文😀 '],
+    ['over-limit', `${'😀'.repeat(1002)}末尾`]
+  ] as const)('preserves the %s excerpt by default without generation hints', async (_, excerpt) => {
+    const props = fixture();
+    vi.mocked(props.nativePublishPort.read).mockReturnValue({ ...props.nativePublishPort.read(), excerpt });
+    const view = render(<EditorRoot {...props} />);
+    fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
+    fireEvent.click(view.getByRole('button', { name: '更新文章' }));
+    const dialog = within(await view.findByRole('dialog', { name: '更新文章' }));
+    const field = dialog.getByRole('textbox', { name: '摘要' }) as HTMLTextAreaElement;
+    expect(field.value).toBe(excerpt);
+    expect(dialog.queryByText('自动生成')).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: '更新文章' }));
+    expect(props.nativePublishPort.apply).toHaveBeenCalledWith(expect.objectContaining({ excerpt }));
+  });
+
+  it('allows editing and clearing a generated excerpt without regenerating on submit', async () => {
+    const props = fixture();
+    const view = render(
+      <EditorRoot {...props} settings={{
+        ...props.settings,
+        general: { ...props.settings.general, autoGenerateSummary: true }
+      }} />
+    );
+    fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
+    fireEvent.click(view.getByRole('button', { name: '更新文章' }));
+    const dialog = within(await view.findByRole('dialog', { name: '更新文章' }));
+    const field = dialog.getByRole('textbox', { name: '摘要' }) as HTMLTextAreaElement;
+    expect(field.value).toBe('selected');
+    fireEvent.change(field, { target: { value: '😀' } });
+    expect(dialog.queryByText('自动生成')).toBeNull();
+    expect(dialog.getByRole('textbox', { name: '摘要', description: '1 / 1000 个字符' })).toBe(field);
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(dialog.getByRole('button', { name: '更新文章' }));
+    expect(props.nativePublishPort.apply).toHaveBeenCalledWith(expect.objectContaining({ excerpt: '' }));
+  });
+
+  it('keeps the tail of a legacy long excerpt when rejecting additions and accepting deletions', async () => {
+    const props = fixture();
+    const excerpt = `${'😀'.repeat(1002)}末尾`;
+    vi.mocked(props.nativePublishPort.read).mockReturnValue({ ...props.nativePublishPort.read(), excerpt });
+    const view = render(<EditorRoot {...props} />);
+    fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
+    fireEvent.click(view.getByRole('button', { name: '更新文章' }));
+    const dialog = within(await view.findByRole('dialog', { name: '更新文章' }));
+    const field = dialog.getByRole('textbox', { name: '摘要' }) as HTMLTextAreaElement;
+    expect(field.value).toBe(excerpt);
+    fireEvent.change(field, { target: { value: `增${excerpt}` } });
+    expect(field.value).toBe(excerpt);
+    const shortened = excerpt.slice(2);
+    fireEvent.change(field, { target: { value: shortened } });
+    expect(field.value).toBe(shortened);
+    fireEvent.click(dialog.getByRole('button', { name: '更新文章' }));
+    expect(props.nativePublishPort.apply).toHaveBeenCalledWith(expect.objectContaining({ excerpt: shortened }));
+  });
+
+  it.each(['', '旧尾'])('limits a shorter replacement of a legacy excerpt with retained tail %j', async (tail) => {
+    const props = fixture();
+    const excerpt = `${'原'.repeat(1200 - tail.length)}${tail}`;
+    vi.mocked(props.nativePublishPort.read).mockReturnValue({ ...props.nativePublishPort.read(), excerpt });
+    const view = render(<EditorRoot {...props} />);
+    fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
+    fireEvent.click(view.getByRole('button', { name: '更新文章' }));
+    const dialog = within(await view.findByRole('dialog', { name: '更新文章' }));
+    const field = dialog.getByRole('textbox', { name: '摘要' }) as HTMLTextAreaElement;
+    field.setSelectionRange(0, excerpt.length - tail.length);
+    const replacement = '新😀'.repeat(550);
+    fireEvent.change(field, { target: {
+      value: replacement + tail, selectionStart: replacement.length, selectionEnd: replacement.length
+    } });
+    const expected = `${'新😀'.repeat(tail ? 499 : 500)}${tail}`;
+    fireEvent.click(dialog.getByRole('button', { name: '更新文章' }));
+    expect(Array.from(field.value)).toHaveLength(1000);
+    expect(field.value).toBe(expected);
+    expect(props.nativePublishPort.apply).toHaveBeenCalledWith(expect.objectContaining({ excerpt: expected }));
+  });
+
   it('limits manual publish excerpts to 1000 Unicode code points before submission', async () => {
     const props = fixture();
     const entered = '摘😀'.repeat(501);
     const expected = Array.from(entered).slice(0, 1000).join('');
-    const view = render(
-      <EditorRoot
-        {...props}
-        settings={{
-          general: { ...props.settings.general, summaryMode: 'manual' },
-          markdown: props.settings.markdown
-        }}
-      />
-    );
+    const view = render(<EditorRoot {...props} />);
 
     fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
     fireEvent.click(view.getByRole('button', { name: '更新文章' }));
@@ -259,6 +358,8 @@ describe('EditorRoot publish and appearance', () => {
     expect(excerpt.value).toBe(expected);
     expect(Array.from(excerpt.value)).toHaveLength(1000);
     expect(within(dialog).getByText('1000 / 1000')).not.toBeNull();
+    fireEvent.change(excerpt, { target: { value: `增${expected}`, selectionStart: 1, selectionEnd: 1 } });
+    expect(excerpt.value).toBe(expected);
 
     fireEvent.click(within(dialog).getByRole('button', { name: '更新文章' }));
     expect(props.nativePublishPort.apply).toHaveBeenCalledWith(

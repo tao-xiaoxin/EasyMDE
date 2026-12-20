@@ -77,7 +77,8 @@ type Props = Readonly<{
   readPublishSnapshot: () => NativePublishSnapshot;
   onConfirmPublish: (
     draft: NativePublishDraft,
-    original: NativePublishSnapshot
+    original: NativePublishSnapshot,
+    generated: boolean
   ) => boolean;
   onSelectFeaturedImage: () => Promise<NativeFeaturedImage | null>;
   onViewModeChange: (mode: ImmersiveViewMode) => void;

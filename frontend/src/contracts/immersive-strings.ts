@@ -76,6 +76,8 @@ export type ImmersiveStrings = Readonly<{
 	collapse: string;
 	continueAddingTags: string;
 	excerpt: string;
+	excerptGenerated: string;
+	excerptCharacterCount: string;
 	excerptPlaceholder: string;
 	featuredImage: string;
 	imageRecommendation: string;

@@ -1,8 +1,14 @@
 import { expect, test } from "@playwright/test";
 import {
+	excerptLabels,
+	setSummarySettings,
+	summarySettings,
+} from "../helpers/editor-e2e-helpers.mjs";
+import {
 	expectNear,
 	login,
 	readImageHostingEnabled,
+	saveSettingsCenter,
 	setImageHostingEnabled,
 } from "../helpers/settings-center-helpers.mjs";
 
@@ -525,9 +531,7 @@ test("adapts the Settings Center to a narrow viewport and unavailable settings r
 	).toHaveCount(0);
 	await expect(generalSection.locator('[role="switch"]').first()).toBeEnabled();
 	await expect(
-		generalSection.getByRole("combobox", {
-			name: /默认摘要同步方式|default summary sync method/i,
-		}),
+		generalSection.getByRole("switch", { name: excerptLabels.toggle }),
 	).toBeEnabled();
 	await expect(
 		generalSection.getByRole("switch", {
@@ -542,92 +546,81 @@ test("adapts the Settings Center to a narrow viewport and unavailable settings r
 	await expect(saveButton).toBeDisabled();
 });
 
-test("persists the default summary sync method selected with the keyboard", async ({
+test("defaults automatic excerpts off and persists keyboard length selection only after opt-in", async ({
 	page,
 }) => {
 	await login(page);
-	await page.goto("/wp-admin/admin.php?page=easymde&route=/general_setting");
-	await expect(page.locator(".easymde-settings-center")).toBeVisible();
-
-	const summaryMode = page.getByRole("combobox", {
-		name: /默认摘要同步方式|default summary sync method/i,
+	const original = summarySettings();
+	const toggle = page.getByRole("switch", { name: excerptLabels.toggle });
+	const length = page.getByRole("combobox", { name: excerptLabels.length });
+	const custom = page.getByRole("spinbutton", {
+		name: excerptLabels.customLength,
 	});
 	const saveButton = page.locator(
 		".easymde-settings-center__save-bar > button",
 	);
-	const saveStatus = page.locator("[data-save-status]");
-	let initialOptionName = "";
+	const expectDisabled = async () => {
+		await expect(toggle).toHaveAttribute("aria-checked", "false");
+		await expect(length).toHaveCount(0);
+		await expect(custom).toHaveCount(0);
+	};
 
 	try {
-		await expect(summaryMode).toBeEnabled();
-		await summaryMode.focus();
-		await summaryMode.press("Enter");
-		const listbox = page.getByRole("listbox", {
-			name: /默认摘要同步方式|default summary sync method/i,
-		});
+		if (original.autoGenerateSummary || original.summaryMode !== "auto-55") {
+			setSummarySettings({
+				...original,
+				autoGenerateSummary: false,
+				summaryMode: "auto-55",
+			});
+		}
+		await page.goto("/wp-admin/admin.php?page=easymde&route=/general_setting");
+		await expect(toggle).toBeEnabled();
+		const defaultEnabled = await page.evaluate(
+			() => window.EasyMDESettingsCenterBootstrap.defaultSettings.general.autoGenerateSummary,
+		);
+		expect(defaultEnabled).toBe(false);
+		await expectDisabled();
+		await toggle.press("Space");
+		await expect(toggle).toHaveAttribute("aria-checked", "true");
+		await expect(length).toBeEnabled();
+		await expect(custom).toHaveCount(0);
+		await length.press("Enter");
+		const listbox = page.getByRole("listbox", { name: excerptLabels.length });
 		await expect(listbox).toBeVisible();
-		initialOptionName =
-			(
-				await listbox.getByRole("option", { selected: true }).textContent()
-			)?.trim() ?? "";
-		if (!initialOptionName)
-			throw new Error("settings-center-summary-initial-option-missing");
-		const initialOptionIndex = await listbox
-			.getByRole("option")
-			.evaluateAll((options) =>
-				options.findIndex(
-					(option) => option.getAttribute("aria-selected") === "true",
-				),
-			);
-		if (initialOptionIndex === 1) {
-			await summaryMode.press("Home");
-			await summaryMode.press("Enter");
-			await expect(saveButton).toBeEnabled();
-			await saveButton.click();
-			await expect(saveStatus).toHaveAttribute(
-				"data-save-status",
-				/saved|idle/u,
-			);
-			await page.reload();
-			await expect(page.locator(".easymde-settings-center")).toBeVisible();
-			await summaryMode.focus();
-			await summaryMode.press("Enter");
-		}
-		await summaryMode.press("Home");
-		await summaryMode.press("ArrowDown");
-		await summaryMode.press("Enter");
-		await expect(summaryMode).toContainText(
-			/前 120 个字符|first 120 characters/i,
+		await expect(listbox.getByRole("option")).toHaveText([
+			excerptLabels.short,
+			excerptLabels.long,
+			excerptLabels.custom,
+		]);
+		await expect(listbox.getByRole("option", { selected: true })).toHaveText(
+			excerptLabels.short,
 		);
-
+		await length.press("Home");
+		await length.press("ArrowDown");
+		await length.press("Enter");
+		await expect(length).toHaveText(excerptLabels.long);
 		await expect(saveButton).toBeEnabled();
-		await saveButton.click();
-		await expect(saveStatus).toHaveAttribute("data-save-status", /saved|idle/u);
+		await saveSettingsCenter(page);
 		await page.reload();
-		await expect(page.locator(".easymde-settings-center")).toBeVisible();
-		await expect(summaryMode).toContainText(
-			/前 120 个字符|first 120 characters/i,
+		await expect(toggle).toHaveAttribute("aria-checked", "true");
+		await expect(length).toHaveText(excerptLabels.long);
+		await expect(custom).toHaveCount(0);
+
+		await length.press("Enter");
+		await listbox.getByRole("option", { name: excerptLabels.custom }).click();
+		await expect(custom).toBeVisible();
+		await toggle.press("Space");
+		await expectDisabled();
+		await expect(saveButton).toBeEnabled();
+		await saveSettingsCenter(page);
+		await page.reload();
+		await expectDisabled();
+		const savedEnabled = await page.evaluate(
+			() => window.EasyMDESettingsCenterBootstrap.settings.general.autoGenerateSummary,
 		);
+		expect(savedEnabled).toBe(false);
 	} finally {
-		if (initialOptionName) {
-			await summaryMode.click();
-			const initialOption = page
-				.getByRole("listbox", {
-					name: /默认摘要同步方式|default summary sync method/i,
-				})
-				.getByRole("option", { name: initialOptionName, exact: true });
-			if ((await initialOption.getAttribute("aria-selected")) !== "true") {
-				await initialOption.click();
-				await expect(saveButton).toBeEnabled();
-				await saveButton.click();
-				await expect(saveStatus).toHaveAttribute(
-					"data-save-status",
-					/saved|idle/u,
-				);
-			} else {
-				await summaryMode.press("Escape");
-			}
-		}
+		setSummarySettings(original);
 	}
 });
 

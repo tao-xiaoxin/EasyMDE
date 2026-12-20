@@ -10,22 +10,26 @@ import {
   tableMarkdown
 } from './immersive-editor';
 
-const automatic55 = { summaryMode: 'auto-55', customSummaryLength: 17 } as const;
-const automatic120 = { summaryMode: 'auto-120', customSummaryLength: 17 } as const;
-const manual = { summaryMode: 'manual', customSummaryLength: 17 } as const;
+const automatic55 = { autoGenerateSummary: true, summaryMode: 'auto-55', customSummaryLength: 17 } as const;
+const automatic120 = { ...automatic55, summaryMode: 'auto-120' } as const;
 
 describe('immersive editor model', () => {
+  it.each([false, undefined, 1, 'true', 'false'])('skips generation for autoGenerateSummary=%s', (value) => {
+    const settings = { ...automatic55, autoGenerateSummary: value as boolean };
+    expect(derivePublishExcerpt('正文', settings)).toBeNull();
+  });
+
   it.each([1, 73, 161, 1000])('extracts %i visible code points in custom mode', (customSummaryLength) => {
     const text = '😀文'.repeat(501);
     const markdown = `![alt](image.png)[${text}](https://example.test)`;
-    expect(derivePublishExcerpt(markdown, { summaryMode: 'custom', customSummaryLength })).toBe(
+    expect(derivePublishExcerpt(markdown, { ...automatic55, summaryMode: 'custom', customSummaryLength })).toBe(
       Array.from(text).slice(0, customSummaryLength).join('')
     );
   });
 
   it.each([1, 2])('skips whitespace left by a cover image before extracting %i characters', (customSummaryLength) => {
     const markdown = '\n![cover](cover.png)\n\n😀文\n正文';
-    expect(derivePublishExcerpt(markdown, { summaryMode: 'custom', customSummaryLength })).toBe(
+    expect(derivePublishExcerpt(markdown, { ...automatic55, summaryMode: 'custom', customSummaryLength })).toBe(
       customSummaryLength === 1 ? '😀' : '😀文'
     );
   });
@@ -39,7 +43,6 @@ describe('immersive editor model', () => {
     expect(derivePublishExcerpt(markdown, automatic120)).toBe(
       Array.from(markdown).slice(0, 120).join('')
     );
-    expect(derivePublishExcerpt(markdown, manual)).toBeNull();
   });
 
   it('removes Markdown images and keeps only visible link text before truncating', () => {
@@ -56,7 +59,6 @@ describe('immersive editor model', () => {
     expect(derivePublishExcerpt(markdown, automatic120)).toBe(
       Array.from(plainText).slice(0, 120).join('')
     );
-    expect(derivePublishExcerpt(markdown, manual)).toBeNull();
   });
 
   it('removes every non-visible link target and reference definition', () => {

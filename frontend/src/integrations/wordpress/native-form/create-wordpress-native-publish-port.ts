@@ -292,8 +292,10 @@ export function createWordPressNativePublishPort(
   publishCategories?: ReadonlyArray<NativePublishCategory>
 ): NativePublishPort {
   let tagDelimiter = ',';
+  const readExcerpt = () => ownedTextarea(documentRef, '#excerpt', 'excerpt')?.value ?? '';
   let lastAvailableFields: NativePublishFieldAvailability | null = null;
   return {
+    readExcerpt,
     read(): NativePublishSnapshot {
       const tagField = ownedTextControl(
         documentRef,
@@ -322,8 +324,7 @@ export function createWordPressNativePublishPort(
         categoryIds: categoryInputs
           .filter((input) => input.checked)
           .map((input) => input.value),
-        excerpt:
-          ownedTextarea(documentRef, '#excerpt', 'excerpt')?.value ?? '',
+        excerpt: readExcerpt(),
         featuredImage: featuredImage(documentRef),
         openPreview:
           '1' === openPreviewInput(documentRef)?.value,

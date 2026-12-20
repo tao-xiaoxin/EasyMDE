@@ -22,12 +22,66 @@ final class SettingsCenterRepositoryTest extends WP_UnitTestCase
         parent::tear_down();
     }
 
+    public function test_summary_generation_is_opt_in_and_stored_preferences_are_read_without_writes()
+    {
+        $repository = new SettingsCenterRepository(new Options(), new ToolbarRegistry());
+        $this->assertFalse($repository->get_default_settings()['general']['autoGenerateSummary']);
+        $this->assertFalse($repository->get_settings()['general']['autoGenerateSummary']);
+        $this->assertFalse(get_option(Options::EDITOR_SETTINGS, false));
+
+        $stored = array('settings_center' => array('general' => array('autoGenerateSummary' => true, 'summaryMode' => 'custom')));
+        update_option(Options::EDITOR_SETTINGS, $stored);
+        $actual = $repository->get_settings()['general'];
+        $this->assertFalse($actual['autoGenerateSummary']);
+        $this->assertSame('custom', $actual['summaryMode']);
+        $this->assertSame(120, $actual['customSummaryLength']);
+        $this->assertSame($stored, get_option(Options::EDITOR_SETTINGS));
+
+        foreach (array(
+            array('summaryMode' => 'custom'),
+            array('summaryMode' => 'custom', 'autoGenerateSummary' => 'true'),
+            array('summaryMode' => 'custom', 'autoGenerateSummary' => 1),
+            array('summaryMode' => 'custom', 'autoGenerateSummary' => null),
+            array('summaryMode' => 'manual'),
+            array('summaryMode' => 'manual', 'autoGenerateSummary' => true),
+            array('summaryMode' => 'broken', 'autoGenerateSummary' => true),
+            array('autoGenerateSummary' => true),
+        ) as $general) {
+            $general['customSummaryLength'] = 73;
+            $stored = array('settings_center' => array('general' => $general));
+            update_option(Options::EDITOR_SETTINGS, $stored);
+
+            $actual = $repository->get_settings()['general'];
+            $this->assertFalse($actual['autoGenerateSummary']);
+            $this->assertSame('custom' === ($general['summaryMode'] ?? null) ? 'custom' : 'auto-55', $actual['summaryMode']);
+            $this->assertSame(73, $actual['customSummaryLength']);
+            $this->assertSame($stored, get_option(Options::EDITOR_SETTINGS));
+        }
+    }
+
+    public function test_repository_rejects_invalid_summary_preferences_without_writing()
+    {
+        $repository = new SettingsCenterRepository(new Options(), new ToolbarRegistry());
+        foreach (array(
+            'autoGenerateSummary' => array('true', 1, null, array()),
+            'summaryMode' => array('manual', 'auto-100', 'unknown'),
+        ) as $key => $invalid_values) {
+            foreach ($invalid_values as $invalid) {
+                $settings = $repository->get_settings();
+                $settings['general'][$key] = $invalid;
+                $this->assertWPError($repository->update_settings($settings));
+                $this->assertFalse(get_option(Options::EDITOR_SETTINGS, false));
+            }
+        }
+    }
+
     public function test_long_summary_preset_is_replaced_without_writing_on_read()
     {
         $stored = array('settings_center' => array('general' => array('summaryMode' => 'auto-100')));
         update_option(Options::EDITOR_SETTINGS, $stored);
         $repository = new SettingsCenterRepository(new Options(), new ToolbarRegistry());
         $settings = $repository->get_settings();
+        $this->assertFalse($settings['general']['autoGenerateSummary']);
         $this->assertSame('auto-120', $settings['general']['summaryMode']);
         $this->assertSame(120, $settings['general']['customSummaryLength']);
         $this->assertSame($stored, get_option(Options::EDITOR_SETTINGS));

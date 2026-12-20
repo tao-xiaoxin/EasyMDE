@@ -1,4 +1,4 @@
-export const SUMMARY_MODES = ["auto-55", "auto-120", "custom", "manual"] as const;
+export const SUMMARY_MODES = ["auto-55", "auto-120", "custom"] as const;
 export type SummaryMode = (typeof SUMMARY_MODES)[number];
 export const PUBLISH_EXCERPT_LIMIT = 1000;
 export const DEFAULT_CUSTOM_SUMMARY_LENGTH = 120;
@@ -22,6 +22,7 @@ export type GeneralSettings = Readonly<{
 	openPreviewAfterPublish: boolean;
 	applyEditorThemeToFrontend: boolean;
 	showPublishedCodeCopyButton: boolean;
+	autoGenerateSummary: boolean;
 	summaryMode: SummaryMode;
 	customSummaryLength: number;
 }>;

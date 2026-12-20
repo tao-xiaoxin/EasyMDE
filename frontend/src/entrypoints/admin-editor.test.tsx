@@ -227,6 +227,8 @@ const bootstrap = {
 		collapse: "Collapse",
 		continueAddingTags: "Continue adding...",
 		excerpt: "Excerpt",
+		excerptGenerated: "Auto-generated",
+		excerptCharacterCount: "%1$d of %2$d characters",
 		excerptPlaceholder: "Write an excerpt...",
 		featuredImage: "Featured image",
 		imageRecommendation: "Landscape images are recommended",

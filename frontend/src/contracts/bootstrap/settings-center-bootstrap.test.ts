@@ -86,6 +86,13 @@ type MutableSettingsRecord = Record<string, unknown> & {
 };
 
 describe("parseSettingsCenterBootstrap", () => {
+	it.each([undefined, null, 1, "false"])("rejects a non-boolean excerpt opt-in %j", (autoGenerateSummary) => {
+		expect(() => parseSettingsCenterSettings({
+			...SETTINGS_CENTER_TEST_SETTINGS,
+			general: { ...SETTINGS_CENTER_TEST_SETTINGS.general, autoGenerateSummary },
+		})).toThrow("settings-center-general-autoGenerateSummary-invalid");
+	});
+
 	it.each([0, 1001, 1.5, "55", null, true])("rejects invalid custom summary length %j", (customSummaryLength) => {
 		expect(() => parseSettingsCenterSettings({
 			...SETTINGS_CENTER_TEST_SETTINGS,

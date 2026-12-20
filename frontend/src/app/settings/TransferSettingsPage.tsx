@@ -36,7 +36,7 @@ import {
 	useDialogFocusTrap,
 } from "./settings-center-utils";
 
-const TRANSFER_SCHEMA_VERSION = 13;
+const TRANSFER_SCHEMA_VERSION = 14;
 
 type Strings = SettingsCenterBootstrap["strings"];
 type DialogKind = "reset" | "clear-cache" | "directory" | "status";
@@ -207,10 +207,15 @@ export async function readImportedSettings(
 			);
 		}
 	}
-	if (schemaVersion < 13) {
-		if (!("customSummaryLength" in general)) {
-			general.customSummaryLength = DEFAULT_CUSTOM_SUMMARY_LENGTH;
+	if (schemaVersion < 13 && !("customSummaryLength" in general)) {
+		general.customSummaryLength = DEFAULT_CUSTOM_SUMMARY_LENGTH;
+	}
+	if (schemaVersion < 14) {
+		// Older exports had no opt-in. Leave malformed values for strict validation.
+		if (!("autoGenerateSummary" in general) || general.autoGenerateSummary === true) {
+			general.autoGenerateSummary = false;
 		}
+		if (general.summaryMode === "manual") general.summaryMode = "auto-55";
 		if (general.summaryMode === "auto-100") general.summaryMode = "auto-120";
 	}
 	return redactImageSecrets(parseSettingsCenterSettings(settings));

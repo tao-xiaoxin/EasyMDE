@@ -27,6 +27,30 @@ function fixture(): void {
 describe('createWordPressNativePublishPort', () => {
   beforeEach(fixture);
 
+  it('reads a late theme excerpt without refreshing the publish field ownership snapshot', () => {
+    const port = createWordPressNativePublishPort(document);
+    const snapshot = port.read();
+    const field = document.querySelector<HTMLTextAreaElement>('#excerpt');
+    if (!field) throw new Error('missing-excerpt');
+    field.value = 'Excerpt supplied by the theme';
+    expect(port.readExcerpt()).toBe(field.value);
+    field.remove();
+    expect(port.readExcerpt()).toBe('');
+    expect(() => port.apply({ ...snapshot, excerpt: '' })).toThrow('native-publish-excerpt-owner-unavailable');
+  });
+
+  it('allows a deliberate excerpt edit, rollback and clear', () => {
+    const port = createWordPressNativePublishPort(document);
+    const snapshot = port.read();
+    const field = document.querySelector<HTMLTextAreaElement>('#excerpt');
+    port.apply({ ...snapshot, excerpt: 'Manual edit' });
+    expect(field?.value).toBe('Manual edit');
+    port.apply(snapshot);
+    expect(field?.value).toBe(snapshot.excerpt);
+    port.apply({ ...snapshot, excerpt: '' });
+    expect(field?.value).toBe('');
+  });
+
   it('reads the real native publish state without mutating any field', () => {
     const before = document.body.innerHTML;
     const snapshot = createWordPressNativePublishPort(document).read();

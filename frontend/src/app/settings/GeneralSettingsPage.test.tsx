@@ -155,30 +155,29 @@ describe("GeneralSettingsPage", () => {
 		await user.click(screen.getByRole("option", { name: "summaryCustom" }));
 		const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "customSummaryLength" });
 		expect(input.min).toBe("1");
-		expect(input.max).toBe("160");
+		expect(input.max).toBe("1000");
 		expect(input.value).toBe("120");
 		await user.clear(input);
 		expect(input.value).toBe("");
 		await user.type(input, "73");
 		expect(input.value).toBe("73");
-		await user.clear(input);
-		await user.type(input, "161");
 		await user.tab();
-		expect(input.value).toBe("161");
+		await user.clear(input);
+		await user.type(input, "1001");
+		await user.tab();
+		expect(input.value).toBe("1001");
 		expect(input.validity.rangeOverflow).toBe(true);
-		await user.clear(input);
-		await user.type(input, "73");
-		await user.tab();
-		for (const value of ["0", "161", "1.5"]) {
-			fireEvent.change(input, { target: { value } });
-			expect(input.value).toBe("73");
-		}
 		await user.click(mode);
 		await user.click(screen.getByRole("option", { name: "manualSummary" }));
 		expect(length()).toBeNull();
 		await user.click(mode);
 		await user.click(screen.getByRole("option", { name: "summaryCustom" }));
 		expect(length()?.value).toBe("73");
+		for (const value of ["0", "1001", "1.5"]) {
+			const current = screen.getByRole<HTMLInputElement>("spinbutton", { name: "customSummaryLength" });
+			fireEvent.change(current, { target: { value } });
+			expect(current.value).toBe("73");
+		}
 	});
 
 	it("places status-bar display immediately after the default editing mode", () => {

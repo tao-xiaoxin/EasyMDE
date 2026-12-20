@@ -120,6 +120,7 @@ export function useSettingsCenterPersistence({
 	const [settings, setSettings] = useState<SettingsCenterSettings>(
 		bootstrap.settings,
 	);
+	const [draftGeneration, setDraftGeneration] = useState(0);
 	const [imageDraft, setImageDraft] = useState(bootstrap.drafts.images);
 	const [verificationInvalidationTokens, setVerificationInvalidationTokens] =
 		useState({ primary: 0, backup: 0 });
@@ -268,26 +269,20 @@ export function useSettingsCenterPersistence({
 		[clearSaveFeedback],
 	);
 	const replaceSettingsDraft = useCallback(
-		(nextSettings: SettingsCenterSettings) => {
-			resetSecretsRef.current = false;
+		(nextSettings: SettingsCenterSettings, resetSecrets = false) => {
+			resetSecretsRef.current = resetSecrets;
 			setSaveConflict(false);
 			clearSaveFeedback();
 			settingsRef.current = nextSettings;
 			setSettings(nextSettings);
+			setDraftGeneration((generation) => generation + 1);
 			setSaveStatus("idle");
 		},
 		[clearSaveFeedback],
 	);
 	const resetSettingsDraft = useCallback(
-		(nextSettings: SettingsCenterSettings) => {
-			resetSecretsRef.current = true;
-			setSaveConflict(false);
-			clearSaveFeedback();
-			settingsRef.current = nextSettings;
-			setSettings(nextSettings);
-			setSaveStatus("idle");
-		},
-		[clearSaveFeedback],
+		(nextSettings: SettingsCenterSettings) => replaceSettingsDraft(nextSettings, true),
+		[replaceSettingsDraft],
 	);
 	const updateGeneralSettings = useCallback(
 		(value: SettingsCenterSettings["general"]) =>
@@ -458,8 +453,7 @@ export function useSettingsCenterPersistence({
 			if (controller.signal.aborted) return;
 			const latest = result.settings;
 			setSavedSettings(latest);
-			settingsRef.current = latest;
-			setSettings(latest);
+			replaceSettingsDraft(latest);
 			setImageDraft((current) => ({
 				...current,
 				primaryCredentialsConfigured: result.credentialStatus.primaryConfigured,
@@ -469,9 +463,6 @@ export function useSettingsCenterPersistence({
 				primary: current.primary + 1,
 				backup: current.backup + 1,
 			}));
-			resetSecretsRef.current = false;
-			setSaveConflict(false);
-			setSaveStatus("idle");
 		} catch (error) {
 			if (!controller.signal.aborted) {
 				const code =
@@ -503,6 +494,7 @@ export function useSettingsCenterPersistence({
 
 	return {
 		clearSaveFeedback,
+		draftGeneration,
 		duplicateSaveTrigger,
 		imageDraft,
 		imageHostingSecretRevealPort,

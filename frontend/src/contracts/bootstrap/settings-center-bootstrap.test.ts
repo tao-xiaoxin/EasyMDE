@@ -86,7 +86,7 @@ type MutableSettingsRecord = Record<string, unknown> & {
 };
 
 describe("parseSettingsCenterBootstrap", () => {
-	it.each([0, 161, 1.5, "55", null, true])("rejects invalid custom summary length %j", (customSummaryLength) => {
+	it.each([0, 1001, 1.5, "55", null, true])("rejects invalid custom summary length %j", (customSummaryLength) => {
 		expect(() => parseSettingsCenterSettings({
 			...SETTINGS_CENTER_TEST_SETTINGS,
 			general: { ...SETTINGS_CENTER_TEST_SETTINGS.general, summaryMode: "custom", customSummaryLength },

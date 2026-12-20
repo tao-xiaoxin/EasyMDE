@@ -2079,7 +2079,7 @@ msgid "Summary Length"
 msgstr ""
 
 #: src/Admin/SettingsCenterStrings.php:83
-msgid "Extract 1 to 160 characters from the beginning of the content."
+msgid "Extract 1 to 1000 characters from the beginning of the content."
 msgstr ""
 
 #: src/Admin/SettingsCenterStrings.php:84

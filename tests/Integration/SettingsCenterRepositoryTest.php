@@ -32,7 +32,7 @@ final class SettingsCenterRepositoryTest extends WP_UnitTestCase
         $this->assertSame(120, $settings['general']['customSummaryLength']);
         $this->assertSame($stored, get_option(Options::EDITOR_SETTINGS));
 
-        $settings['general']['customSummaryLength'] = 161;
+        $settings['general']['customSummaryLength'] = 1001;
         $this->assertWPError($repository->update_settings($settings));
         $this->assertSame($stored, get_option(Options::EDITOR_SETTINGS));
         $settings['general']['customSummaryLength'] = 73;

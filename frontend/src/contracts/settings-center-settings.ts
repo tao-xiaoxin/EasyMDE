@@ -1,6 +1,6 @@
 export const SUMMARY_MODES = ["auto-55", "auto-120", "custom", "manual"] as const;
 export type SummaryMode = (typeof SUMMARY_MODES)[number];
-export const PUBLISH_EXCERPT_LIMIT = 160;
+export const PUBLISH_EXCERPT_LIMIT = 1000;
 export const DEFAULT_CUSTOM_SUMMARY_LENGTH = 120;
 
 export function isSummaryLength(value: unknown): value is number {

@@ -110,6 +110,7 @@ function SettingsSection({
 }
 
 export function GeneralSettingsPage({
+	draftGeneration,
 	embedded = false,
 	onChange,
 	query,
@@ -117,6 +118,7 @@ export function GeneralSettingsPage({
 	settings,
 	strings: s,
 }: {
+	draftGeneration?: number;
 	embedded?: boolean;
 	onChange?: (settings: Draft) => void;
 	query: string;
@@ -305,6 +307,7 @@ export function GeneralSettingsPage({
 						query={normalizedQuery}
 					>
 						<SettingsNumberInput
+							key={draftGeneration}
 							label={s.customSummaryLength}
 							min={1}
 							max={PUBLISH_EXCERPT_LIMIT}

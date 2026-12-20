@@ -624,6 +624,10 @@ describe("SettingsCenterRoot Transfer section", () => {
 		if (!(overlayRoot instanceof HTMLElement))
 			throw new Error("settings-center-overlay-missing");
 
+		const sizeControl = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: "maximumImageSize" });
+		await user.clear(sizeControl());
+		await user.type(sizeControl(), "11");
+		expect(sizeControl().validity.rangeOverflow).toBe(true);
 		const resetTrigger = screen.getByRole("button", {
 			name: /transferResetCurrentConfiguration/,
 		});
@@ -635,6 +639,8 @@ describe("SettingsCenterRoot Transfer section", () => {
 		await user.click(
 			within(resetDialog).getByRole("button", { name: "transferConfirmReset" }),
 		);
+		expect(sizeControl().value).toBe("5");
+		expect(sizeControl().validity.valid).toBe(true);
 		expect(
 			screen.getByRole<HTMLButtonElement>("button", { name: "saveSettings" })
 				.disabled,
@@ -760,8 +766,13 @@ describe("SettingsCenterRoot persistence", () => {
 			await user.click(screen.getByRole("option", { name: "summaryCustom" }));
 			const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "customSummaryLength" });
 			await user.clear(input);
-			await user.type(input, "161");
+			await user.type(input, "1001");
+			const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "searchSettings" });
+			await user.type(search, "summary");
+			expect(input.closest(".is-search-hidden")).not.toBeNull();
 			await user.click(screen.getByRole("button", { name: "saveSettings" }));
+			expect(search.value).toBe("");
+			expect(input.closest(".is-search-hidden")).toBeNull();
 			expect(fetch).not.toHaveBeenCalled();
 			expect(input.validity.rangeOverflow).toBe(true);
 		} finally {

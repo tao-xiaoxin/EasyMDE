@@ -80,7 +80,7 @@ final class SettingsCenterStrings {
 			'summary120'                                   => __( 'Automatically Extract (First 120 Characters)', 'easymde' ),
 			'summaryCustom'                                => __( 'Custom Length', 'easymde' ),
 			'customSummaryLength'                          => __( 'Summary Length', 'easymde' ),
-			'customSummaryLengthDescription'               => __( 'Extract 1 to 160 characters from the beginning of the content.', 'easymde' ),
+			'customSummaryLengthDescription'               => __( 'Extract 1 to 1000 characters from the beginning of the content.', 'easymde' ),
 			'manualSummary'                                => __( 'Enter Manually', 'easymde' ),
 			'commonShortcuts'                              => __( 'Common Shortcuts', 'easymde' ),
 			'headingAndFormatting'                         => __( 'Headings and Formatting', 'easymde' ),

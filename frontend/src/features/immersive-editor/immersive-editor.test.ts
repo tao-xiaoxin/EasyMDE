@@ -15,8 +15,8 @@ const automatic120 = { summaryMode: 'auto-120', customSummaryLength: 17 } as con
 const manual = { summaryMode: 'manual', customSummaryLength: 17 } as const;
 
 describe('immersive editor model', () => {
-  it.each([1, 73, 160])('extracts %i visible code points in custom mode', (customSummaryLength) => {
-    const text = '😀文'.repeat(90);
+  it.each([1, 73, 161, 1000])('extracts %i visible code points in custom mode', (customSummaryLength) => {
+    const text = '😀文'.repeat(501);
     const markdown = `![alt](image.png)[${text}](https://example.test)`;
     expect(derivePublishExcerpt(markdown, { summaryMode: 'custom', customSummaryLength })).toBe(
       Array.from(text).slice(0, customSummaryLength).join('')

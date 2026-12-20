@@ -89,6 +89,7 @@ const UPLOAD_FORMAT_OPTIONS: ReadonlyArray<
 ];
 
 export function ImagesSettingsPage({
+	draftGeneration,
 	verificationInvalidationTokens = DEFAULT_VERIFICATION_INVALIDATION_TOKENS,
 	uploadVerificationDisabled = false,
 	uploadVerificationPort,
@@ -102,6 +103,7 @@ export function ImagesSettingsPage({
 	secretRevealPort,
 	uploadLimits,
 }: {
+	draftGeneration?: number;
 	brandMarkUrl: string;
 	verificationInvalidationTokens?: VerificationInvalidationTokens;
 	uploadVerificationDisabled?: boolean;
@@ -438,6 +440,7 @@ export function ImagesSettingsPage({
 									description={strings.uploadRetryCountDescription}
 								>
 									<SettingsNumberInput
+										key={draftGeneration}
 										label={strings.uploadRetryCount}
 										min={0}
 										max={5}
@@ -651,6 +654,7 @@ export function ImagesSettingsPage({
 						>
 							<div>
 								<SettingsNumberInput
+									key={draftGeneration}
 									label={strings.maximumImageSize}
 									min={1}
 									max={10}

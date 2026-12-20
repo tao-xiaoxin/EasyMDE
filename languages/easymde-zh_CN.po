@@ -2093,8 +2093,8 @@ msgid "Summary Length"
 msgstr "摘要长度"
 
 #: src/Admin/SettingsCenterStrings.php:83
-msgid "Extract 1 to 160 characters from the beginning of the content."
-msgstr "从正文开头提取 1–160 个字符。"
+msgid "Extract 1 to 1000 characters from the beginning of the content."
+msgstr "从正文开头提取 1–1000 个字符。"
 
 #: src/Admin/SettingsCenterStrings.php:84
 msgid "Enter Manually"

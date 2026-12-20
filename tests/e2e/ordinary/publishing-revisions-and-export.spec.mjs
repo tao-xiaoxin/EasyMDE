@@ -308,16 +308,16 @@ JSON text: {"path":"C:\\Temp\\file","quote":"\"value\""}
   test('persists and publishes a custom Unicode excerpt through WordPress', async ({ page }, testInfo) => {
     testInfo.easymdeOriginalSummarySettings = summarySettings();
     await login(page, testInfo.easymdeUser);
-    await selectSummaryMode(page, /自定义|custom length/i, 73);
+    await selectSummaryMode(page, /自定义|custom length/i, 1000);
     await page.reload();
-    await expect(page.getByRole('spinbutton', { name: /摘要长度|summary length/i })).toHaveValue('73');
-    const text = '😀文'.repeat(90);
+    await expect(page.getByRole('spinbutton', { name: /摘要长度|summary length/i })).toHaveValue('1000');
+    const text = '文😀'.repeat(501);
     const postId = await publishExcerpt(page, {
       title: `Custom excerpt ${testSlug(testInfo)}`,
       markdown: `**摘要**${text}`,
-      expectedDraft: `摘要${Array.from(text).slice(0, 71).join('')}`
+      expectedDraft: `摘要${Array.from(text).slice(0, 998).join('')}`
     });
-    expect(postExcerpt(postId)).toBe(`摘要${'😀文'.repeat(35)}😀`);
+    expect(postExcerpt(postId)).toBe(`摘要${'文😀'.repeat(499)}`);
   });
 
   test('preserves and submits the manual WordPress excerpt', async ({ page }, testInfo) => {

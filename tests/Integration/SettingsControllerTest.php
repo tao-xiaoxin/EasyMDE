@@ -119,7 +119,7 @@ final class SettingsControllerTest extends WP_UnitTestCase {
 	}
 
 	public function test_invalid_stored_summary_length_reports_a_configuration_error_without_writing() {
-		foreach ( array( 0, 161, '73', null ) as $length ) {
+		foreach ( array( 0, 1001, '73', null ) as $length ) {
 			$stored = array( 'settings_center' => array( 'general' => array( 'customSummaryLength' => $length ) ) );
 			update_option( Options::EDITOR_SETTINGS, $stored );
 			$response = rest_do_request( new WP_REST_Request( 'GET', '/easymde/v1/settings' ) );
@@ -133,7 +133,7 @@ final class SettingsControllerTest extends WP_UnitTestCase {
 		$settings = $this->current_settings();
 		$this->assertSame( 'auto-55', $settings['general']['summaryMode'] );
 		$this->assertSame( 120, $settings['general']['customSummaryLength'] );
-		foreach ( array( 1, 73, 160 ) as $length ) {
+		foreach ( array( 1, 73, 161, 1000 ) as $length ) {
 			$settings['general']['summaryMode']         = 'custom';
 			$settings['general']['customSummaryLength'] = $length;
 			$response = $this->post_json( array( 'settings' => $settings ) );
@@ -143,7 +143,7 @@ final class SettingsControllerTest extends WP_UnitTestCase {
 			$this->assertSame( $length, $settings['general']['customSummaryLength'] );
 		}
 		$before = get_option( Options::EDITOR_SETTINGS );
-		foreach ( array( 0, 161, 1.5, '55', true, null ) as $invalid ) {
+		foreach ( array( 0, 1001, 1.5, '55', true, null ) as $invalid ) {
 			$settings['general']['customSummaryLength'] = $invalid;
 			$response = $this->post_json( array( 'settings' => $settings ) );
 			$this->assertSame( 400, $response->get_status() );

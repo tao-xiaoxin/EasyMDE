@@ -460,7 +460,7 @@ export function setImageHostingEnabledSetting(value) {
 
 function assertSummarySettings({ summaryMode, customSummaryLength }) {
   if (!['auto-55', 'auto-120', 'custom', 'manual'].includes(summaryMode)
-    || !Number.isInteger(customSummaryLength) || customSummaryLength < 1 || customSummaryLength > 160) {
+    || !Number.isInteger(customSummaryLength) || customSummaryLength < 1 || customSummaryLength > 1000) {
     throw new Error('summary-settings-invalid');
   }
 }

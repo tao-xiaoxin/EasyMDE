@@ -112,7 +112,7 @@ final class SettingsCenterSanitizer {
 	}
 
 	public static function is_valid_summary_length( $value ) {
-		return is_int( $value ) && $value >= 1 && $value <= 160;
+		return is_int( $value ) && $value >= 1 && $value <= 1000;
 	}
 
 	public function sanitize_settings(

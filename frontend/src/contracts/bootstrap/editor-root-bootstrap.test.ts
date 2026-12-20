@@ -397,7 +397,7 @@ function validBootstrap() {
 }
 
 describe('parseEditorRootBootstrap', () => {
-  it.each([0, 161, 1.5, '55', null, true])('rejects invalid custom summary length %j', (length) => {
+  it.each([0, 1001, 1.5, '55', null, true])('rejects invalid custom summary length %j', (length) => {
     const value = validBootstrap();
     Object.assign(value.settings.general, { summaryMode: 'custom', customSummaryLength: length });
     expect(() => parseEditorRootBootstrap(value)).toThrowError(

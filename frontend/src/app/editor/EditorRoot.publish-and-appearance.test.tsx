@@ -141,12 +141,12 @@ describe('EditorRoot publish and appearance', () => {
   it.each([
     ['auto-55', 55],
     ['auto-120', 120],
-    ['custom', 73]
+    ['custom', 1000]
   ] as const)(
     'derives the %s publish excerpt from the current Markdown without writing before confirmation',
     async (summaryMode, characterLimit) => {
       const props = fixture();
-      const markdown = '摘😀'.repeat(81);
+      const markdown = '摘😀'.repeat(501);
       const expected = Array.from(markdown).slice(0, characterLimit).join('');
       props.submissionField.value = markdown;
       props.submissionField.defaultValue = markdown;
@@ -158,7 +158,7 @@ describe('EditorRoot publish and appearance', () => {
         <EditorRoot
           {...props}
           settings={{
-            general: { ...props.settings.general, summaryMode, customSummaryLength: 73 },
+            general: { ...props.settings.general, summaryMode, customSummaryLength: 1000 },
             markdown: props.settings.markdown
           }}
         />
@@ -177,7 +177,7 @@ describe('EditorRoot publish and appearance', () => {
         ).value
       ).toBe(expected);
       expect(
-        within(dialog).getByText(`${characterLimit} / 160`)
+        within(dialog).getByText(`${characterLimit} / 1000`)
       ).not.toBeNull();
       expect(props.nativePublishPort.apply).not.toHaveBeenCalled();
       expect(props.publishPost).not.toHaveBeenCalled();
@@ -234,10 +234,10 @@ describe('EditorRoot publish and appearance', () => {
     );
   });
 
-  it('limits manual publish excerpts to 160 Unicode code points before submission', async () => {
+  it('limits manual publish excerpts to 1000 Unicode code points before submission', async () => {
     const props = fixture();
-    const entered = '摘😀'.repeat(100);
-    const expected = Array.from(entered).slice(0, 160).join('');
+    const entered = '摘😀'.repeat(501);
+    const expected = Array.from(entered).slice(0, 1000).join('');
     const view = render(
       <EditorRoot
         {...props}
@@ -257,8 +257,8 @@ describe('EditorRoot publish and appearance', () => {
 
     fireEvent.change(excerpt, { target: { value: entered } });
     expect(excerpt.value).toBe(expected);
-    expect(Array.from(excerpt.value)).toHaveLength(160);
-    expect(within(dialog).getByText('160 / 160')).not.toBeNull();
+    expect(Array.from(excerpt.value)).toHaveLength(1000);
+    expect(within(dialog).getByText('1000 / 1000')).not.toBeNull();
 
     fireEvent.click(within(dialog).getByRole('button', { name: '更新文章' }));
     expect(props.nativePublishPort.apply).toHaveBeenCalledWith(

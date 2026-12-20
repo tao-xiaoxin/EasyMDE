@@ -406,6 +406,7 @@ export function SettingsNumberInput({
 	value: number;
 }) {
 	const [invalidText, setInvalidText] = useState<string | null>(null);
+	const valueBeforeEdit = useRef(value);
 	const commit = (next: number) => {
 		setInvalidText(null);
 		onChange(next);
@@ -431,12 +432,17 @@ export function SettingsNumberInput({
 					required
 					aria-invalid={invalidText !== null}
 					value={invalidText ?? value}
+					onFocus={() => {
+						valueBeforeEdit.current = value;
+					}}
 					onChange={(event) => {
 						const input = event.currentTarget;
 						if (input.validity.valid) {
 							commit(input.valueAsNumber);
 						} else if (input.matches(":focus")) {
+							// A valid prefix of an invalid edit must not survive hiding the field.
 							setInvalidText(input.value);
+							if (value !== valueBeforeEdit.current) onChange(valueBeforeEdit.current);
 						}
 					}}
 				/>

@@ -669,6 +669,12 @@ test.describe('Editor context menu production surfaces', () => {
     });
     await assertSourceExactValue(source, markdown, 'ordinary-source-complete');
 
+    const workspace = page.locator('.easymde-workspace').filter({ has: sourceEditor });
+    const ordinaryBounds = () => workspace.evaluate((element) => {
+      const { left, width } = element.getBoundingClientRect();
+      return { left, width };
+    });
+    const beforeImmersive = await ordinaryBounds();
     const strings = await enterImmersive(page);
     await page.getByRole('button', { name: strings.split, exact: true }).last().click();
     await expect(page.locator('[data-easymde-editor-owner="react"].easymde-editor.is-immersive.is-immersive-split')).toBeVisible();
@@ -686,6 +692,9 @@ test.describe('Editor context menu production surfaces', () => {
 
     await page.getByRole('button', { name: strings.exit, exact: true }).click();
     await expect(page.locator('[data-easymde-editor-owner="react"].easymde-editor.is-immersive')).toHaveCount(0);
+
+    // Restoring the WordPress gutters can scroll the source and dismiss an open menu.
+    await expect.poll(ordinaryBounds).toEqual(beforeImmersive);
 
     const finalExpected = imageScaleSource(markdown, imageMarkdown, 200);
     const ordinarySourceEditor = page.locator('.easymde-source-react .cm-content');

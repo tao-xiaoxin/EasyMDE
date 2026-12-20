@@ -316,7 +316,7 @@ export function consolidateShardSummaries(summaryDir, canonicalShards) {
   const reportPaths = new Map(expected.map(({ id }) => [`e2e-shard-summary-${id}.json`, []]));
   let unreadable = false;
   let unexpected = 0;
-  function collect(dirPath, atRoot = false) {
+  function collect(dirPath, atRoot = false, expectedName = null) {
     let entries;
     try {
       entries = readdirSync(dirPath, { withFileTypes: true });
@@ -324,17 +324,30 @@ export function consolidateShardSummaries(summaryDir, canonicalShards) {
       if (!atRoot || error.code !== 'ENOENT') unreadable = true;
       return;
     }
+    // Choose each shard's latest upload before reading its contents. An empty
+    // or broken rerun must never fall back to an earlier successful report.
+    const latest = new Map();
     for (const entry of entries) {
       const fullPath = join(dirPath, entry.name);
-      if (entry.isDirectory()) {
-        collect(fullPath);
-      } else if (reportPaths.has(entry.name)) {
+      const match = atRoot && /^(e2e-shard-summary-.+)-attempt-([1-9]\d*)$/.exec(entry.name);
+      if (match) {
+        const name = `${match[1]}.json`;
+        const attempt = Number(match[2]);
+        if (!entry.isDirectory() || !reportPaths.has(name) || !Number.isSafeInteger(attempt)) {
+          unexpected += 1;
+        } else if (attempt > (latest.get(name)?.attempt ?? 0)) {
+          latest.set(name, { attempt, fullPath });
+        }
+      } else if (entry.isDirectory()) {
+        collect(fullPath, false, expectedName);
+      } else if (reportPaths.has(entry.name) && (!expectedName || entry.name === expectedName)) {
         // Count aliases/non-files too, but never read a symlink target.
         reportPaths.get(entry.name).push(entry.isFile() ? fullPath : null);
       } else if (/^e2e-shard-summary-.+\.json$/.test(entry.name)) {
         unexpected += 1;
       }
     }
+    for (const [name, { fullPath }] of latest) collect(fullPath, false, name);
   }
   if (expected.length) collect(resolve(summaryDir), true);
 

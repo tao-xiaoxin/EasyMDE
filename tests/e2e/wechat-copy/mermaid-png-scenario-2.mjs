@@ -35,6 +35,9 @@ export async function runMermaidPngScenario2({ baseURL, context, login, page, te
     testInfo.wechatHeartbeatRequests = [];
     await installPngWorkerLifecycleProbe(page);
     await login(page, testInfo.wechatUser, baseURL);
+    // Mermaid positions the Gantt today line from Date on each page load.
+    // Compare the same instant across viewports while real timers keep running.
+    await page.clock.setFixedTime(new Date());
     const origin = new URL(page.url()).origin;
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     await installClipboardInstrumentation(page);

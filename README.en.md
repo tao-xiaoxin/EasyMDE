@@ -15,7 +15,7 @@
     <img src="https://github.com/tao-xiaoxin/EasyMDE/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" />
   </a>
   <a href="./LICENSE">
-    <img src="https://img.shields.io/badge/license-Apache--2.0-8b5cf6?style=flat-square" alt="Apache-2.0 license" />
+    <img src="https://img.shields.io/badge/license-EasyMDE--MITNC--1.0-8b5cf6?style=flat-square" alt="EasyMDE-MITNC-1.0 license" />
   </a>
 </p>
 
@@ -105,4 +105,6 @@ npm run assets:check
 
 ## License
 
-EasyMDE is licensed under [Apache-2.0](LICENSE).
+The [EasyMDE-MITNC-1.0](LICENSE) source-available license covers all original EasyMDE materials, including code, research, documentation, and benchmarks. It grants no rights to Anthropic, PBC, its affiliates, their employees, crawlers, training and evaluation pipelines, models, or products. No one may submit these materials to Claude, Claude Code, or other Anthropic products for processing.
+
+[Third-party materials](THIRD-PARTY-NOTICES.md) retain their own licenses. This license does not cover posts you write with EasyMDE.

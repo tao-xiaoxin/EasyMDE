@@ -161,7 +161,7 @@ test('E2E shards Chromium execution across semantic module shards behind the Pla
   assert.doesNotMatch(e2eShardJob, /tests\/e2e\/[^\s]+\.spec\.mjs/);
   assert.match(
     e2eShardJob,
-    /if:\s+always\(\)\s*\n\s+uses:\s+actions\/upload-artifact@v4[\s\S]*name:\s+e2e-shard-summary-\$\{\{ matrix\.id \}\}[\s\S]*path:\s+test-results\/e2e-shard-summary-\$\{\{ matrix\.id \}\}\.json/
+    /if:\s+always\(\)\s*\n\s+uses:\s+actions\/upload-artifact@v4[\s\S]*name:\s+e2e-shard-summary-\$\{\{ matrix\.id \}\}-attempt-\$\{\{ github\.run_attempt \}\}[\s\S]*path:\s+test-results\/e2e-shard-summary-\$\{\{ matrix\.id \}\}\.json\s+if-no-files-found:\s+error/
   );
   assert.match(
     e2eShardJob,
@@ -179,7 +179,7 @@ test('E2E shards Chromium execution across semantic module shards behind the Pla
   const summaryIndex = gateSteps.findIndex((step) => step.includes('--aggregate-summaries'));
   const resultIndex = gateSteps.findIndex((step) => step.includes('needs.e2e-shard.result'));
   assert.ok(downloadIndex >= 0 && downloadIndex < summaryIndex && summaryIndex < resultIndex);
-  assert.match(gateSteps[downloadIndex], /continue-on-error: true/);
+  assert.doesNotMatch(gateSteps[downloadIndex], /continue-on-error: true/);
   assert.doesNotMatch(gateSteps[downloadIndex], /merge-multiple: true/);
   for (const step of [gateSteps[summaryIndex], gateSteps[resultIndex]]) {
     assert.match(step, /if: always\(\)/);
@@ -671,6 +671,25 @@ test('aggregate CLI gates on unique, consistent evidence and publishes a redacte
   assert.match(failed.markdown, /❌ Failed/);
   assert.doesNotMatch(failed.markdown, /⚠️ Invalid/);
   assert.match(failed.markdown, new RegExp(`Shards Reported\\*\\*: ${shards.length}/${shards.length}`));
+
+  // Partial reruns keep earlier results for untouched shards. A higher attempt
+  // wins even when the artifact ID or lexical order would put it first.
+  rmSync(reportPath(shard));
+  const attempt = (n) => `e2e-shard-summary-${shard.id}-attempt-${n}`;
+  writeReport(shard, buildShardSummary(shard, [], 1), attempt(9));
+  writeReport(shard, report(shard), attempt(10));
+  assert.equal(runAggregate().exit, 0);
+  for (const [latest, status] of [
+    [buildShardSummary(shard, [], 1), /❌ Failed/],
+    [{}, /⚠️ Invalid/],
+    [null, /⚠️ Missing/]
+  ]) {
+    if (latest) writeReport(shard, latest, attempt(11));
+    else rmSync(reportPath(shard, attempt(11)));
+    const result = runAggregate();
+    assert.equal(result.exit, 1);
+    assert.match(result.markdown, status);
+  }
 
   mkdirSync(join(work, 'scripts'));
   mkdirSync(join(work, 'tests/e2e'), { recursive: true });

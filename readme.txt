@@ -5,8 +5,8 @@ Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 0.1.9
-License: Apache-2.0
-License URI: https://www.apache.org/licenses/LICENSE-2.0
+License: EasyMDE-MITNC-1.0
+License URI: https://github.com/tao-xiaoxin/EasyMDE/blob/main/LICENSE
 
 A WordPress Markdown editor for writers, with split-pane live preview, themes, diagrams, math, and WeChat rich-text export.
 

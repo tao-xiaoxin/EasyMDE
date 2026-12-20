@@ -68,6 +68,28 @@ test('compiled Markdown parser packages have explicit notice ownership', () => {
   assert.ok(Object.hasOwn(bundledFrontendPackages, 'mermaid'));
 });
 
+test('project license agrees across WordPress, Composer and npm', () => {
+  const read = (path) => readFileSync(join(repoRoot, path), 'utf8');
+  const name = 'EasyMDE-MITNC-1.0';
+  const id = `LicenseRef-${name}`;
+  assert.ok(read('LICENSE').includes(`SPDX-License-Identifier: ${id}\n`));
+  assert.equal(JSON.parse(read('composer.json')).license, id);
+  for (const file of ['easymde.php', 'readme.txt']) {
+    assert.ok(read(file).includes(`License: ${name}\n`), file);
+    assert.ok(read(file).includes('License URI: https://github.com/tao-xiaoxin/EasyMDE/blob/main/LICENSE\n'), file);
+  }
+  assert.equal(JSON.parse(read('package.json')).license, 'SEE LICENSE IN LICENSE');
+  assert.equal(JSON.parse(read('package-lock.json')).packages[''].license, 'SEE LICENSE IN LICENSE');
+});
+
+test('notices preserve the Mdmdt and upstream MITNC licenses separately from the project grant', () => {
+  const notices = renderNotices(repoRoot);
+  for (const name of ['mdmdt', 'mitnc']) {
+    const text = readFileSync(join(repoRoot, `scripts/vendor-licenses/${name}-LICENSE`), 'utf8');
+    assert.ok(notices.includes(text.trim()), name);
+  }
+});
+
 test('generated Unicode case-fold data retains its license in compiled runtime notices', () => {
   const notices = renderNotices(repoRoot);
   const license = readFileSync(join(repoRoot, 'scripts/vendor-licenses/unicode-LICENSE'), 'utf8').trim();

@@ -826,7 +826,7 @@ function makeJsPot(root, output) {
 function potHeader(version) {
 	return [
 		"# Copyright (C) Tao Xiaoxin",
-		"# This file is distributed under the Apache-2.0 license.",
+		"# This file is distributed under the EasyMDE-MITNC-1.0 license.",
 		'msgid ""',
 		'msgstr ""',
 		`"Project-Id-Version: EasyMDE ${version}\\n"`,

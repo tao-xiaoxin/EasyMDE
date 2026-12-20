@@ -9,7 +9,6 @@ import {
   editorThemeCatalog,
   expectRenderedFixture,
   fillMarkdownAndWaitForPreview,
-  fullCapabilityImage,
   fullCapabilityMarkdown,
   hexToRgbCss,
   login,
@@ -48,13 +47,6 @@ const fullCapabilityFixtureEvidence = {
     && !fullCapabilityMarkdown.endsWith('\r\n')
     && !fullCapabilityMarkdown.endsWith('\n\n')
 };
-
-function canonicalMarkdownForSite(pluginAssetUrl) {
-  return fullCapabilityMarkdown.replace(
-    /https:\/\/raw\.githubusercontent\.com\/tao-xiaoxin\/EasyMDE\/main\/docs\/assets\/easymde-logo-rounded\.png/g,
-    pluginAssetUrl
-  );
-}
 
 test.describe('EasyMDE editor workflows', () => {
   registerEditorWorkflowHooks();
@@ -1356,12 +1348,6 @@ test.describe('EasyMDE editor workflows', () => {
     const viewportWidth = viewport.width;
     test(`keeps Crimson Focus native task markers bounded at ${viewportWidth}px`, async ({ page }, testInfo) => {
       test.setTimeout(180_000);
-      const browserMonitor = attachPrivacySafeBrowserMonitor(page, {
-        baseURL: testInfo.project.use.baseURL
-      });
-      const geometryEvidence = [];
-      try {
-
       const readTaskGeometry = async (preview, phase) => {
         const evidence = await preview.evaluate((root, currentPhase) => {
           const number = (value) => {
@@ -1735,23 +1721,18 @@ test.describe('EasyMDE editor workflows', () => {
         return labels;
       };
 
-      await login(page, testInfo.easymdeUser);
-      await page.setViewportSize(viewport);
-      await openEasyMdeNewPost(page);
-      const fixtureImageUrl = new URL(
-        '/easymde-e2e-fixtures/markdown-full-capability-image.png',
-        page.url()
-      ).href;
-      await page.route(fixtureImageUrl, (route) => route.fulfill({
-        status: 200,
-        contentType: 'image/png',
-        body: fullCapabilityImage
-      }));
-      const markdown = canonicalMarkdownForSite(fixtureImageUrl);
-      expect(fullCapabilityFixtureEvidence.sha256)
-        .toBe('ee40a02e3bc8d10f1ad0f6452ad1f97a2eedb0fc7c3ca507e9334bab44ec7dfb');
-
+      const browserMonitor = attachPrivacySafeBrowserMonitor(page, {
+        baseURL: testInfo.project.use.baseURL
+      });
+      const geometryEvidence = [];
       try {
+        await login(page, testInfo.easymdeUser);
+        await page.setViewportSize(viewport);
+        await openEasyMdeNewPost(page);
+        const markdown = await canonicalMarkdownForPage(page);
+        expect(fullCapabilityFixtureEvidence.sha256)
+          .toBe('ee40a02e3bc8d10f1ad0f6452ad1f97a2eedb0fc7c3ca507e9334bab44ec7dfb');
+
         const width = viewportWidth;
         const labels = await assertCrimsonTheme();
         const source = page.locator('#easymde-source');
@@ -1805,20 +1786,17 @@ test.describe('EasyMDE editor workflows', () => {
 
         await page.getByRole('button', { name: labels.exit, exact: true }).click();
         await expect(page.getByRole('region', { name: labels.immersive })).toHaveCount(0);
-      } finally {
-        await page.unroute(fixtureImageUrl);
-      }
 
-      await testInfo.attach('crimson-focus-task-marker-geometry.json', {
-        body: JSON.stringify({
-          browserFailures: browserMonitor.failures,
-          browserMonitorCounts: browserMonitor.counts,
-          fixture: fullCapabilityFixtureEvidence,
-          geometryEvidence
-        }, null, 2),
-        contentType: 'application/json'
-      });
-      browserMonitor.assertClean();
+        await testInfo.attach('crimson-focus-task-marker-geometry.json', {
+          body: JSON.stringify({
+            browserFailures: browserMonitor.failures,
+            browserMonitorCounts: browserMonitor.counts,
+            fixture: fullCapabilityFixtureEvidence,
+            geometryEvidence
+          }, null, 2),
+          contentType: 'application/json'
+        });
+        browserMonitor.assertClean();
       } finally {
         browserMonitor.dispose();
       }

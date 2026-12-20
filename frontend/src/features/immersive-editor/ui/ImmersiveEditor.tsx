@@ -16,6 +16,7 @@ import type {
 import type {
   NativeFeaturedImage,
   NativePublishDraft,
+  PublishExcerptSource,
   NativePublishSnapshot
 } from '../../../contracts/ports/native-publish-port';
 import type { RevisionPort } from '../../../contracts/ports/revision-port';
@@ -78,7 +79,7 @@ type Props = Readonly<{
   onConfirmPublish: (
     draft: NativePublishDraft,
     original: NativePublishSnapshot,
-    generated: boolean
+    excerptSource: PublishExcerptSource
   ) => boolean;
   onSelectFeaturedImage: () => Promise<NativeFeaturedImage | null>;
   onViewModeChange: (mode: ImmersiveViewMode) => void;

@@ -5,6 +5,7 @@ import type {
   NativeFeaturedImage,
   NativePublishCategory,
   NativePublishDraft,
+  PublishExcerptSource,
   NativePublishSnapshot,
   NativePublishVisibility
 } from '../../../contracts/ports/native-publish-port';
@@ -269,7 +270,7 @@ export function ImmersivePublishDialog({
   environment: ImmersiveEnvironmentPort;
   markdown: string;
   onClose: () => void;
-  onConfirm: (draft: NativePublishDraft, original: NativePublishSnapshot, generated: boolean) => boolean;
+  onConfirm: (draft: NativePublishDraft, original: NativePublishSnapshot, excerptSource: PublishExcerptSource) => boolean;
   onSelectFeaturedImage: () => Promise<NativeFeaturedImage | null>;
   snapshot: NativePublishSnapshot;
   strings: ImmersiveStrings;
@@ -282,7 +283,10 @@ export function ImmersivePublishDialog({
   const [draft, setDraft] = useState(() =>
     cloneDraft(snapshot, defaults, generatedExcerpt)
   );
-  const isGenerated = !!generatedExcerpt && generatedExcerpt === draft.excerpt;
+  const [excerptSource, setExcerptSource] = useState<PublishExcerptSource>(
+    generatedExcerpt ? 'generated' : 'native'
+  );
+  const isGenerated = excerptSource === 'generated';
   const excerptLength = Array.from(draft.excerpt).length;
   const [tagInput, setTagInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -341,7 +345,7 @@ export function ImmersivePublishDialog({
     }
     setSubmitFailed(false);
     setSubmitting(true);
-    if (!onConfirm(draft, snapshot, isGenerated)) {
+    if (!onConfirm(draft, snapshot, excerptSource)) {
       setSubmitFailed(true);
       setSubmitting(false);
     }
@@ -445,9 +449,12 @@ export function ImmersivePublishDialog({
                   value={draft.excerpt}
                   disabled={submitting}
                   placeholder={strings.excerptPlaceholder}
-                  onChange={(event) => update({
-                    excerpt: limitExcerptEdit(event.currentTarget, draft.excerpt, excerptLength)
-                  })}
+                  onChange={(event) => {
+                    const excerpt = limitExcerptEdit(event.currentTarget, draft.excerpt, excerptLength);
+                    if (excerpt === draft.excerpt) return;
+                    setExcerptSource('manual');
+                    update({ excerpt });
+                  }}
                 />
               </section>
             ) : null}

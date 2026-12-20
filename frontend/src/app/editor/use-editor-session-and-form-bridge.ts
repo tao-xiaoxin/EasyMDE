@@ -14,6 +14,7 @@ import type {
 import { protectedEditorOperationError } from '../../contracts/ports/editor-session-port';
 import type {
   NativePublishDraft,
+  PublishExcerptSource,
   NativePublishPort,
   NativePublishSnapshot
 } from '../../contracts/ports/native-publish-port';
@@ -255,7 +256,7 @@ export function useEditorSessionAndFormBridge({
   );
 
   const publish = useCallback(
-    (draft: NativePublishDraft, original: NativePublishSnapshot, generated: boolean): boolean => {
+    (draft: NativePublishDraft, original: NativePublishSnapshot, excerptSource: PublishExcerptSource): boolean => {
       if (!documentSession)
         throw new Error('immersive-publish-session-unavailable');
       const sessionError = protectedOperationError('post-write');
@@ -264,7 +265,8 @@ export function useEditorSessionAndFormBridge({
       try {
         // A theme may fill the native field while the dialog is open.
         excerpt = nativePublishPort.readExcerpt();
-        const keepNative = draft.excerpt === original.excerpt || (generated && excerpt.trim() !== '');
+        const keepNative = excerptSource === 'native' ||
+          (excerptSource === 'generated' && excerpt.trim() !== '');
         nativePublishPort.apply(keepNative ? { ...draft, excerpt } : draft);
       } catch {
         reportFailure('immersive-publish-native-owner-unavailable');

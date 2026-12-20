@@ -361,20 +361,26 @@ JSON text: {"path":"C:\\Temp\\file","quote":"\"value\""}
     expect(post.post_excerpt).toBe('');
   });
 
-  test('preserves a theme excerpt supplied after the publish dialog opens', async ({ page }, testInfo) => {
-    testInfo.easymdeOriginalSummarySettings = summarySettings();
-    await login(page, testInfo.easymdeUser);
-    await selectSummaryMode(page, excerptLabels.short);
-    const markdown = '正文已生成候选摘要。';
-    const lateExcerpt = '主题提供的文章摘要';
-    const postId = await publishExcerpt(page, {
-      title: `Theme excerpt ${testSlug(testInfo)}`,
-      markdown,
-      expectedDraft: markdown,
-      lateExcerpt
+  for (const [scenario, editedDraft] of [
+    ['preserves a theme excerpt supplied after the publish dialog opens', undefined],
+    ['honors an explicit clear despite a late theme excerpt', '']
+  ]) {
+    test(scenario, async ({ page }, testInfo) => {
+      testInfo.easymdeOriginalSummarySettings = summarySettings();
+      await login(page, testInfo.easymdeUser);
+      await selectSummaryMode(page, excerptLabels.short);
+      const markdown = '正文已生成候选摘要。';
+      const lateExcerpt = '主题提供的文章摘要';
+      const postId = await publishExcerpt(page, {
+        title: `Theme excerpt ${testSlug(testInfo)}`,
+        markdown,
+        expectedDraft: markdown,
+        lateExcerpt,
+        editedDraft
+      });
+      expect(postExcerpt(postId)).toBe(editedDraft ?? lateExcerpt);
     });
-    expect(postExcerpt(postId)).toBe(lateExcerpt);
-  });
+  }
 
   test('saves a manual excerpt while disabled and preserves it on update after opt-in', async ({ page }, testInfo) => {
     const nativeExcerpt = '合成原生摘要';

@@ -280,7 +280,7 @@ describe('EditorRoot publish and appearance', () => {
     expect(props.nativePublishPort.apply).toHaveBeenCalledWith(expect.objectContaining({ excerpt }));
   });
 
-  it('allows editing and clearing a generated excerpt without regenerating on submit', async () => {
+  it('honors an explicit clear even when a theme fills the native excerpt before submit', async () => {
     const props = fixture();
     const view = render(
       <EditorRoot {...props} settings={{
@@ -297,6 +297,9 @@ describe('EditorRoot publish and appearance', () => {
     expect(dialog.queryByText('自动生成')).toBeNull();
     expect(dialog.getByRole('textbox', { name: '摘要', description: '1 / 1000 个字符' })).toBe(field);
     fireEvent.change(field, { target: { value: '' } });
+    vi.mocked(props.nativePublishPort.read).mockReturnValue({
+      ...props.nativePublishPort.read(), excerpt: 'Late theme excerpt'
+    });
     fireEvent.click(dialog.getByRole('button', { name: '更新文章' }));
     expect(props.nativePublishPort.apply).toHaveBeenCalledWith(expect.objectContaining({ excerpt: '' }));
   });

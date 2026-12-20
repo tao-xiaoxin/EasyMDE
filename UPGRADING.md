@@ -23,6 +23,18 @@ EasyMDE metadata now describes document state, not editor admission. Existing po
 
 Opening an ordinary existing supported post imports current `post_content` into Markdown in memory for the editor. It does not write metadata, rewrite `post_content`, or create revisions. Legacy posts and ordinary supported posts are lazily marked with `_easymde_enabled = 1` only during the next legitimate EasyMDE save.
 
+## Automatic Excerpts
+
+Automatic excerpts are off by default, including after an upgrade. Enable
+**Automatically generate excerpts** in General Settings to choose a length.
+Reload any Settings Center tabs that were open during the upgrade.
+
+Before rolling back, export your settings. Older versions ignore the switch
+and can overwrite excerpts when you publish in the immersive editor. Select
+**Enter Manually** in the older version before publishing. Saving any settings
+there can discard the new preferences. After upgrading again, import the saved
+export or reselect your excerpt preferences.
+
 ## Storage Path And File Name Rule
 
 Image Hosting now exposes two settings: **Storage Path** and **File Name Rule**.

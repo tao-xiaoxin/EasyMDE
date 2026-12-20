@@ -5,10 +5,11 @@ import type {
   NativeFeaturedImage,
   NativePublishCategory,
   NativePublishDraft,
+  PublishExcerptSource,
   NativePublishSnapshot,
   NativePublishVisibility
 } from '../../../contracts/ports/native-publish-port';
-import type { GeneralSettings } from '../../../contracts/settings-center-settings';
+import { type GeneralSettings, PUBLISH_EXCERPT_LIMIT } from '../../../contracts/settings-center-settings';
 import {
   CalendarCheck,
   Check,
@@ -25,11 +26,9 @@ import {
 import { derivePublishExcerpt } from '../immersive-editor';
 import type { ImmersiveStrings } from './immersive-editor-ui-types';
 
-const PUBLISH_EXCERPT_LIMIT = 160;
-
 type PublishDefaults = Pick<
   GeneralSettings,
-  'openPreviewAfterPublish' | 'publishVisibility' | 'summaryMode'
+  'openPreviewAfterPublish' | 'publishVisibility' | 'autoGenerateSummary' | 'summaryMode' | 'customSummaryLength'
 >;
 
 function format(template: string, value: string | number): string {
@@ -40,18 +39,36 @@ function normalizeTag(value: string): string {
   return value.replace(/\s+/gu, ' ').trim();
 }
 
-function excerptCodePoints(value: string): ReadonlyArray<string> {
-  return Array.from(value);
+function limitExcerptEdit(input: HTMLTextAreaElement, previous: string, previousLength: number): string {
+  const { value, selectionEnd } = input;
+  const points = Array.from(value);
+  const length = points.length;
+  if (length <= PUBLISH_EXCERPT_LIMIT) return value;
+  if (previousLength > PUBLISH_EXCERPT_LIMIT) {
+    // Preserve unchanged text on both sides of a legacy excerpt edit.
+    const old = Array.from(previous);
+    let start = 0;
+    while (start < length && points[start] === old[start]) start++;
+    let tail = 0;
+    while (
+      start + tail < Math.min(length, previousLength) &&
+      points[length - tail - 1] === old[previousLength - tail - 1]
+    ) tail++;
+    if (start + tail === length) return value; // Deletion only.
+    if (start + tail >= PUBLISH_EXCERPT_LIMIT) return previous;
+    return points.slice(0, PUBLISH_EXCERPT_LIMIT - tail).join('') + points.slice(length - tail).join('');
+  }
+
+  // Discard only the excess before the caret, preserving text after an insertion.
+  const prefix = Array.from(value.slice(0, selectionEnd));
+  return prefix.slice(0, PUBLISH_EXCERPT_LIMIT - length).join('') + value.slice(selectionEnd);
 }
 
 function cloneDraft(
   snapshot: NativePublishSnapshot,
   defaults: PublishDefaults,
-  markdown: string
+  generatedExcerpt: string | null
 ): NativePublishDraft {
-  const generatedExcerpt = snapshot.availableFields.excerpt
-    ? derivePublishExcerpt(markdown, defaults.summaryMode)
-    : null;
   return {
     categoryIds: [...snapshot.categoryIds],
     excerpt: generatedExcerpt ?? snapshot.excerpt,
@@ -253,14 +270,24 @@ export function ImmersivePublishDialog({
   environment: ImmersiveEnvironmentPort;
   markdown: string;
   onClose: () => void;
-  onConfirm: (draft: NativePublishDraft, original: NativePublishSnapshot) => boolean;
+  onConfirm: (draft: NativePublishDraft, original: NativePublishSnapshot, excerptSource: PublishExcerptSource) => boolean;
   onSelectFeaturedImage: () => Promise<NativeFeaturedImage | null>;
   snapshot: NativePublishSnapshot;
   strings: ImmersiveStrings;
 }>) {
-  const [draft, setDraft] = useState(() =>
-    cloneDraft(snapshot, defaults, markdown)
+  const [generatedExcerpt] = useState(() =>
+    snapshot.availableFields.excerpt && !snapshot.excerpt.trim()
+      ? derivePublishExcerpt(markdown, defaults)
+      : null
   );
+  const [draft, setDraft] = useState(() =>
+    cloneDraft(snapshot, defaults, generatedExcerpt)
+  );
+  const [excerptSource, setExcerptSource] = useState<PublishExcerptSource>(
+    generatedExcerpt ? 'generated' : 'native'
+  );
+  const isGenerated = excerptSource === 'generated';
+  const excerptLength = Array.from(draft.excerpt).length;
   const [tagInput, setTagInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitFailed, setSubmitFailed] = useState(false);
@@ -318,7 +345,7 @@ export function ImmersivePublishDialog({
     }
     setSubmitFailed(false);
     setSubmitting(true);
-    if (!onConfirm(draft, snapshot)) {
+    if (!onConfirm(draft, snapshot, excerptSource)) {
       setSubmitFailed(true);
       setSubmitting(false);
     }
@@ -395,10 +422,42 @@ export function ImmersivePublishDialog({
               </div>
             </section> : null}
 
-            {snapshot.availableFields.excerpt ? <section className="easymde-publish-field is-excerpt">
-              <div className="easymde-publish-field-heading"><h3><FileText size={15} strokeWidth={2.2} />{strings.excerpt}</h3><span>{excerptCodePoints(draft.excerpt).length} / {PUBLISH_EXCERPT_LIMIT}</span></div>
-              <textarea value={draft.excerpt} disabled={submitting} placeholder={strings.excerptPlaceholder} onChange={(event) => update({ excerpt: excerptCodePoints(event.currentTarget.value).slice(0, PUBLISH_EXCERPT_LIMIT).join('') })} />
-            </section> : null}
+            {snapshot.availableFields.excerpt ? (
+              <section className="easymde-publish-field is-excerpt">
+                <div className="easymde-publish-field-heading">
+                  <h3>
+                    <FileText size={15} strokeWidth={2.2} aria-hidden="true" />
+                    <label htmlFor="easymde-publish-excerpt">{strings.excerpt}</label>
+                  </h3>
+                  {isGenerated ? (
+                    <span id="easymde-publish-excerpt-source">{strings.excerptGenerated}</span>
+                  ) : null}
+                  <span className="easymde-publish-excerpt-count" aria-hidden="true" dir="ltr">
+                    {excerptLength} / {PUBLISH_EXCERPT_LIMIT}
+                  </span>
+                  <span id="easymde-publish-excerpt-count" className="screen-reader-text">
+                    {strings.excerptCharacterCount
+                      .replace('%1$d', String(excerptLength))
+                      .replace('%2$d', String(PUBLISH_EXCERPT_LIMIT))}
+                  </span>
+                </div>
+                <textarea
+                  id="easymde-publish-excerpt"
+                  aria-describedby={isGenerated
+                    ? 'easymde-publish-excerpt-source easymde-publish-excerpt-count'
+                    : 'easymde-publish-excerpt-count'}
+                  value={draft.excerpt}
+                  disabled={submitting}
+                  placeholder={strings.excerptPlaceholder}
+                  onChange={(event) => {
+                    const excerpt = limitExcerptEdit(event.currentTarget, draft.excerpt, excerptLength);
+                    if (excerpt === draft.excerpt) return;
+                    setExcerptSource('manual');
+                    update({ excerpt });
+                  }}
+                />
+              </section>
+            ) : null}
 
             {snapshot.availableFields.categories ? <section className="easymde-publish-field is-categories">
               <div className="easymde-publish-field-heading"><h3><ListChecks size={15} strokeWidth={2.2} />{strings.categories}</h3><span className="is-count">{format(strings.categoriesSelected, draft.categoryIds.length)}</span></div>

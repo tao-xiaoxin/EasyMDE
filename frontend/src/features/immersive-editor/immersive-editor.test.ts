@@ -10,17 +10,39 @@ import {
   tableMarkdown
 } from './immersive-editor';
 
-describe('immersive editor model', () => {
-  it('derives automatic publish excerpts by Unicode code point', () => {
-    const markdown = '摘😀'.repeat(60);
+const automatic55 = { autoGenerateSummary: true, summaryMode: 'auto-55', customSummaryLength: 17 } as const;
+const automatic120 = { ...automatic55, summaryMode: 'auto-120' } as const;
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+describe('immersive editor model', () => {
+  it.each([false, undefined, 1, 'true', 'false'])('skips generation for autoGenerateSummary=%s', (value) => {
+    const settings = { ...automatic55, autoGenerateSummary: value as boolean };
+    expect(derivePublishExcerpt('正文', settings)).toBeNull();
+  });
+
+  it.each([1, 73, 161, 1000])('extracts %i visible code points in custom mode', (customSummaryLength) => {
+    const text = '😀文'.repeat(501);
+    const markdown = `![alt](image.png)[${text}](https://example.test)`;
+    expect(derivePublishExcerpt(markdown, { ...automatic55, summaryMode: 'custom', customSummaryLength })).toBe(
+      Array.from(text).slice(0, customSummaryLength).join('')
+    );
+  });
+
+  it.each([1, 2])('skips whitespace left by a cover image before extracting %i characters', (customSummaryLength) => {
+    const markdown = '\n![cover](cover.png)\n\n😀文\n正文';
+    expect(derivePublishExcerpt(markdown, { ...automatic55, summaryMode: 'custom', customSummaryLength })).toBe(
+      customSummaryLength === 1 ? '😀' : '😀文'
+    );
+  });
+
+  it('derives automatic publish excerpts by Unicode code point', () => {
+    const markdown = '摘😀'.repeat(81);
+
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(markdown).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(markdown).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(markdown).slice(0, 120).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'manual')).toBeNull();
   });
 
   it('removes Markdown images and keeps only visible link text before truncating', () => {
@@ -31,13 +53,12 @@ describe('immersive editor model', () => {
     ].join('');
     const plainText = `开头可见链接文字${'摘😀'.repeat(60)}`;
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(plainText).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(plainText).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(plainText).slice(0, 120).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'manual')).toBeNull();
   });
 
   it('removes every non-visible link target and reference definition', () => {
@@ -64,11 +85,11 @@ describe('immersive editor model', () => {
       '尾'.repeat(80)
     ].join('\n');
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(plainText).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(plainText).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(plainText).slice(0, 120).join('')
     );
   });
 
@@ -86,11 +107,11 @@ describe('immersive editor model', () => {
       '尾😀'.repeat(80)
     ].join('\n');
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(plainText).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(plainText).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(plainText).slice(0, 120).join('')
     );
   });
 
@@ -122,11 +143,11 @@ describe('immersive editor model', () => {
       '尾'.repeat(120)
     ].join('\n');
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(plainText).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(plainText).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(plainText).slice(0, 120).join('')
     );
   });
 
@@ -164,11 +185,11 @@ describe('immersive editor model', () => {
       '尾😀'.repeat(80)
     ].join('\n');
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(plainText).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(plainText).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(plainText).slice(0, 120).join('')
     );
   });
 
@@ -186,11 +207,11 @@ describe('immersive editor model', () => {
     ].join('\n');
     const plainText = `开始中间结束\n\n\n\n\n\n${'尾😀'.repeat(80)}`;
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(plainText).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(plainText).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(plainText).slice(0, 120).join('')
     );
   });
 
@@ -212,11 +233,11 @@ describe('immersive editor model', () => {
       '尾😀'.repeat(80)
     ].join('\n');
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(plainText).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(plainText).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(plainText).slice(0, 120).join('')
     );
   });
 
@@ -233,11 +254,11 @@ describe('immersive editor model', () => {
     ].join('\n');
     const plainText = `行内 E=mc^2 与 a_b+c^d\n\n\n\\frac{1}{2}\n\n\n\\sum_{i=1}^n i\n${'尾😀'.repeat(80)}`;
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(plainText).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(plainText).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(plainText).slice(0, 120).join('')
     );
   });
 
@@ -257,11 +278,11 @@ describe('immersive editor model', () => {
       '尾😀'.repeat(80)
     ].join('\n');
 
-    expect(derivePublishExcerpt(markdown, 'auto-55')).toBe(
+    expect(derivePublishExcerpt(markdown, automatic55)).toBe(
       Array.from(plainText).slice(0, 55).join('')
     );
-    expect(derivePublishExcerpt(markdown, 'auto-100')).toBe(
-      Array.from(plainText).slice(0, 100).join('')
+    expect(derivePublishExcerpt(markdown, automatic120)).toBe(
+      Array.from(plainText).slice(0, 120).join('')
     );
   });
 
@@ -269,17 +290,17 @@ describe('immersive editor model', () => {
     expect(
       derivePublishExcerpt(
         '$[visible](https://example.test/$tail)',
-        'auto-55'
+        automatic55
       )
     ).toBe('$visible');
     expect(
       derivePublishExcerpt(
         '[visible](https://example.test/$hidden$)尾',
-        'auto-55'
+        automatic55
       )
     ).toBe('visible尾');
     expect(
-      derivePublishExcerpt('$[visible](hidden)$尾', 'auto-55')
+      derivePublishExcerpt('$[visible](hidden)$尾', automatic55)
     ).toBe('[visible](hidden)尾');
   });
 
@@ -288,7 +309,7 @@ describe('immersive editor model', () => {
     () => {
       const markdown = '[x](y)'.repeat(30_000);
 
-      expect(derivePublishExcerpt(markdown, 'auto-100')).toBe('x'.repeat(100));
+      expect(derivePublishExcerpt(markdown, automatic120)).toBe('x'.repeat(120));
     },
     10_000
   );

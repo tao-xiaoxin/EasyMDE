@@ -363,22 +363,22 @@ test("Settings Center preserves reference Help geometry until the mobile layout"
 	);
 });
 
-test("image number inputs use one horizontal stepper without native vertical controls", () => {
-	const stepper = cssRuleBody(".easymde-settings-center__image-number-stepper");
+test("settings number inputs use one horizontal stepper without native vertical controls", () => {
+	const stepper = cssRuleBody(".easymde-settings-center__number-stepper");
 	const input = cssRuleBody(
-		".easymde-settings-center .easymde-settings-center__image-number-input",
+		".easymde-settings-center .easymde-settings-center__number-input",
 	);
 	const value = cssRuleBody(
-		".easymde-settings-center__image-number-value",
+		".easymde-settings-center__number-value",
 	);
 	const unit = cssRuleBody(
-		".easymde-settings-center__image-number-value > span",
+		".easymde-settings-center__number-value > span",
 	);
 	const warning = cssRuleBody(
 		".easymde-settings-center__image-size-warning",
 	);
 	const webkitSpinner = cssRuleBody(
-		".easymde-settings-center__image-number-input::-webkit-inner-spin-button",
+		".easymde-settings-center__number-input::-webkit-inner-spin-button",
 	);
 
 	assert.match(stepper, /display:\s*grid;/);
@@ -578,7 +578,7 @@ test("Settings Center section dividers and footer space match the reference", ()
 	);
 });
 
-test("Settings Center General offsets remain stable through unavailable fieldsets", () => {
+test("Settings Center General offsets target the three visible sections", () => {
 	assert.match(
 		cssRuleBody(
 			".easymde-settings-center__general-settings > .easymde-settings-center__section:first-child .easymde-settings-center__row-label",
@@ -599,7 +599,7 @@ test("Settings Center General offsets remain stable through unavailable fieldset
 	);
 	assert.match(
 		cssRuleBody(
-			".easymde-settings-center__general-settings > .easymde-settings-center__unavailable-fields:nth-child(3) > .easymde-settings-center__section > h2 svg",
+			".easymde-settings-center__general-settings > .easymde-settings-center__section:nth-child(3) > h2 svg",
 		),
 		/\bmargin-left:\s*-1px;/,
 	);

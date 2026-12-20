@@ -32,7 +32,6 @@ import {
 	ImageBehaviorRow,
 	ImageField,
 	ImageHostingProviderFields,
-	ImageNumberInput,
 	type SelectOption,
 } from "./ImageHostingProviderFields";
 import {
@@ -47,7 +46,7 @@ import {
 	type VerificationState,
 	verificationFingerprint,
 } from "./ImageUploadVerification";
-import { SettingsRow, SettingsToggle } from "./SettingsControls";
+import { SettingsNumberInput, SettingsRow, SettingsToggle } from "./SettingsControls";
 import { ImageLibraryIcon, SlidersIcon } from "./settings-center-icons";
 
 export {
@@ -90,6 +89,7 @@ const UPLOAD_FORMAT_OPTIONS: ReadonlyArray<
 ];
 
 export function ImagesSettingsPage({
+	draftGeneration,
 	verificationInvalidationTokens = DEFAULT_VERIFICATION_INVALIDATION_TOKENS,
 	uploadVerificationDisabled = false,
 	uploadVerificationPort,
@@ -103,6 +103,7 @@ export function ImagesSettingsPage({
 	secretRevealPort,
 	uploadLimits,
 }: {
+	draftGeneration?: number;
 	brandMarkUrl: string;
 	verificationInvalidationTokens?: VerificationInvalidationTokens;
 	uploadVerificationDisabled?: boolean;
@@ -438,7 +439,8 @@ export function ImagesSettingsPage({
 									label={strings.uploadRetryCount}
 									description={strings.uploadRetryCountDescription}
 								>
-									<ImageNumberInput
+									<SettingsNumberInput
+										key={draftGeneration}
 										label={strings.uploadRetryCount}
 										min={0}
 										max={5}
@@ -651,7 +653,8 @@ export function ImagesSettingsPage({
 							description={strings.maximumImageSizeDescription}
 						>
 							<div>
-								<ImageNumberInput
+								<SettingsNumberInput
+									key={draftGeneration}
 									label={strings.maximumImageSize}
 									min={1}
 									max={10}

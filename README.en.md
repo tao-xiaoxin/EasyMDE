@@ -7,7 +7,7 @@
 <p align="center">The best Markdown editing plugin built for WordPress, delivering an ultimate immersive writing experience.</p>
 <p align="center">
   <a href="https://github.com/tao-xiaoxin/EasyMDE/releases">
-    <img src="https://img.shields.io/badge/version-0.1.9-2563eb?style=flat-square&logo=github&logoColor=white" alt="Version 0.1.9" />
+    <img src="https://img.shields.io/badge/version-0.1.10-2563eb?style=flat-square&logo=github&logoColor=white" alt="Version 0.1.10" />
   </a>
   <img src="https://img.shields.io/badge/WordPress-6.7%2B-21759b?style=flat-square&logo=wordpress&logoColor=white" alt="Requires WordPress 6.7+" />
   <img src="https://img.shields.io/badge/PHP-7.4%2B-777BB4?style=flat-square&logo=php&logoColor=white" alt="Requires PHP 7.4+" />
@@ -65,6 +65,7 @@ A next-generation WordPress Markdown editor built for content creators, with liv
 - ✅ **Customizable shortcuts:** configure toolbar shortcuts separately for Windows/Linux and macOS, with automatic conflict detection.
 - ✅ **Markdown preferences:** word wrap, GitHub-flavored Markdown, smart punctuation, table alignment, code line numbers, and paste as Markdown.
 - ✅ **General preferences:** auto-save interval, applying the editor theme to the frontend, and published code-copy buttons.
+- ✅ **Automatic excerpts:** off by default. Enable this to fill an empty excerpt in the immersive publish dialog with the first 55, 120, or a custom 1–1,000 characters. Existing excerpts are preserved.
 - ✅ **Settings transfer:** import and export all preferences for easy migration and backup.
 
 ### 🎨 Personal appearance

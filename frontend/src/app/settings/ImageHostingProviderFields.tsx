@@ -4,7 +4,6 @@ import type { SettingsCenterBootstrap } from "../../contracts/bootstrap/settings
 import type { ImageHostingSecretRevealPort } from "../../contracts/ports/image-hosting-secret-reveal-port";
 import type { ImageHostingTarget } from "../../contracts/ports/image-hosting-verification-port";
 import type { ImageSettings } from "../../contracts/settings-center-settings";
-import { Minus, Plus } from "../../generated/lucide-icons";
 import { SecretCredentialInput } from "./SecretCredentialInput";
 import { SettingsRow, SettingsSelect } from "./SettingsControls";
 
@@ -65,64 +64,6 @@ export function ImageTextInput({
 			value={value}
 			onChange={(event) => onChange(event.target.value)}
 		/>
-	);
-}
-
-export function ImageNumberInput({
-	label,
-	max,
-	min,
-	onChange,
-	unit,
-	value,
-}: {
-	label: string;
-	max: number;
-	min: number;
-	onChange: (value: number) => void;
-	unit?: string;
-	value: number;
-}) {
-	return (
-		<div className="easymde-settings-center__image-number-stepper">
-			<button
-				type="button"
-				aria-label={`${label} - 1`}
-				disabled={value === min}
-				onClick={() => onChange(value - 1)}
-			>
-				<Minus size={16} />
-			</button>
-			<span className="easymde-settings-center__image-number-value">
-				<input
-					className="easymde-settings-center__image-number-input"
-					type="number"
-					min={min}
-					max={max}
-					step={1}
-					aria-label={label}
-					value={value}
-					onChange={(event) => {
-						const input = event.currentTarget;
-						const next = input.valueAsNumber;
-						if (Number.isInteger(next) && next >= min && next <= max) {
-							onChange(next);
-							return;
-						}
-						input.value = String(value);
-					}}
-				/>
-				{unit ? <span aria-hidden="true">{unit}</span> : null}
-			</span>
-			<button
-				type="button"
-				aria-label={`${label} + 1`}
-				disabled={value === max}
-				onClick={() => onChange(value + 1)}
-			>
-				<Plus size={16} />
-			</button>
-		</div>
 	);
 }
 

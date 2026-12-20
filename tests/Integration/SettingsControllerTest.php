@@ -118,6 +118,74 @@ final class SettingsControllerTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_invalid_stored_summary_length_reports_a_configuration_error_without_writing() {
+		foreach ( array( 0, 1001, '73', null ) as $length ) {
+			$stored = array( 'settings_center' => array( 'general' => array( 'customSummaryLength' => $length ) ) );
+			update_option( Options::EDITOR_SETTINGS, $stored );
+			$response = rest_do_request( new WP_REST_Request( 'GET', '/easymde/v1/settings' ) );
+			$this->assertSame( 500, $response->get_status() );
+			$this->assertSame( 'easymde_settings_configuration_invalid', $response->as_error()->get_error_code() );
+			$this->assertSame( $stored, get_option( Options::EDITOR_SETTINGS ) );
+		}
+	}
+
+	public function test_summary_generation_toggle_preserves_custom_length_and_rejects_invalid_payloads() {
+		$settings = $this->current_settings();
+		$this->assertFalse( $settings['general']['autoGenerateSummary'] );
+		$settings['general']['summaryMode']         = 'custom';
+		$settings['general']['customSummaryLength'] = 73;
+		foreach ( array( true, false, true ) as $enabled ) {
+			$settings['general']['autoGenerateSummary'] = $enabled;
+			$response = $this->post_json( array( 'settings' => $settings ) );
+			$this->assertSame( 200, $response->get_status() );
+			$settings = $this->current_settings();
+			$this->assertSame( $enabled, $settings['general']['autoGenerateSummary'] );
+			$this->assertSame( 'custom', $settings['general']['summaryMode'] );
+			$this->assertSame( 73, $settings['general']['customSummaryLength'] );
+		}
+
+		$before = get_option( Options::EDITOR_SETTINGS );
+		unset( $settings['general']['autoGenerateSummary'] );
+		$response = $this->post_json( array( 'settings' => $settings ) );
+		$this->assertSame( 400, $response->get_status() );
+		foreach ( array( 'true', 'false', 1, 0, null, array() ) as $invalid ) {
+			$settings['general']['autoGenerateSummary'] = $invalid;
+			$response = $this->post_json( array( 'settings' => $settings ) );
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'easymde_settings_invalid_payload', $response->as_error()->get_error_code() );
+		}
+		$settings['general']['autoGenerateSummary'] = false;
+		foreach ( array( 'manual', 'auto-100' ) as $legacy_mode ) {
+			$settings['general']['summaryMode'] = $legacy_mode;
+			$response = $this->post_json( array( 'settings' => $settings ) );
+			$this->assertSame( 400, $response->get_status() );
+		}
+		$this->assertSame( $before, get_option( Options::EDITOR_SETTINGS ) );
+	}
+
+	public function test_summary_length_round_trips_and_invalid_lengths_do_not_write() {
+		$settings = $this->current_settings();
+		$this->assertSame( 'auto-55', $settings['general']['summaryMode'] );
+		$this->assertSame( 120, $settings['general']['customSummaryLength'] );
+		foreach ( array( 1, 73, 161, 1000 ) as $length ) {
+			$settings['general']['summaryMode']         = 'custom';
+			$settings['general']['customSummaryLength'] = $length;
+			$response = $this->post_json( array( 'settings' => $settings ) );
+			$this->assertSame( 200, $response->get_status() );
+			$settings = $this->current_settings();
+			$this->assertSame( 'custom', $settings['general']['summaryMode'] );
+			$this->assertSame( $length, $settings['general']['customSummaryLength'] );
+		}
+		$before = get_option( Options::EDITOR_SETTINGS );
+		foreach ( array( 0, 1001, 1.5, '55', true, null ) as $invalid ) {
+			$settings['general']['customSummaryLength'] = $invalid;
+			$response = $this->post_json( array( 'settings' => $settings ) );
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'easymde_settings_invalid_payload', $response->as_error()->get_error_code() );
+		}
+		$this->assertSame( $before, get_option( Options::EDITOR_SETTINGS ) );
+	}
+
 	public function test_post_rejects_removed_image_host_fields_as_unknown_contract_keys() {
 		foreach ( array( 'destination', 'accountId', 'region', 'backupRegion', 'fallbackDomain', 'backupSameObjectKey', 'backupFailureMode', 'retryCount', 'backupRetryCount', 'insertMarkdown', 'preserveFileName', 'copyUrl', 'maxImageSize', 'insertFormat', 'altSource', 'captionMode', 'featuredPlaceholder' ) as $removed_key ) {
 			$settings = $this->current_settings();

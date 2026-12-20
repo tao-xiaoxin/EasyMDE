@@ -4,7 +4,7 @@ Tags: markdown, editor, writing, preview, wechat
 Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.1.9
+Stable tag: 0.1.10
 License: EasyMDE-MITNC-1.0
 License URI: https://github.com/tao-xiaoxin/EasyMDE/blob/main/LICENSE
 
@@ -184,6 +184,11 @@ Published posts retain their rendered WordPress HTML. EasyMDE Markdown source an
 See `SECURITY.md`, `UPGRADING.md`, and `THIRD-PARTY-NOTICES.md` in the release package.
 
 == Changelog ==
+
+= 0.1.10 =
+
+* Automatic excerpts are off by default. Turn them on to fill empty excerpts in the immersive publish dialog with 55, 120, or a custom 1 to 1000 characters. Existing excerpts are preserved. The 120-character preset replaces 100.
+* Match code theme swatches to the rendered background and text colors, and restore WeChat copy on WordPress 7.2.
 
 = 0.1.9 =
 

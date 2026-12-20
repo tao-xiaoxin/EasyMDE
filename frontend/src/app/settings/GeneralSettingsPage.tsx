@@ -1,13 +1,16 @@
 import { createElement, useState } from "@wordpress/element";
 import type { ReactNode } from "react";
 import type { SettingsCenterBootstrap } from "../../contracts/bootstrap/settings-center-bootstrap";
-import type {
-	GeneralSettings,
-	StatusBarMode,
-	SummaryMode,
+import {
+	DEFAULT_CUSTOM_SUMMARY_LENGTH,
+	type GeneralSettings,
+	PUBLISH_EXCERPT_LIMIT,
+	type StatusBarMode,
+	type SummaryMode,
 } from "../../contracts/settings-center-settings";
 import {
 	matchesSettingsQuery,
+	SettingsNumberInput,
 	SettingsRow,
 	SettingsSelect,
 	SettingsToggle,
@@ -35,7 +38,9 @@ const DEFAULT_DRAFT: Draft = {
 	openPreviewAfterPublish: true,
 	applyEditorThemeToFrontend: true,
 	showPublishedCodeCopyButton: true,
+	autoGenerateSummary: false,
 	summaryMode: "auto-55",
+	customSummaryLength: DEFAULT_CUSTOM_SUMMARY_LENGTH,
 };
 
 function NativeSelect({
@@ -62,12 +67,12 @@ function NativeSelect({
 	);
 }
 
-export function matchesGeneralSettingsQuery(
+function matchesGeneralSettingsQuery(
 	query: string,
 	s: Strings,
+	draft: Draft,
 ): boolean {
-	const normalizedQuery = query.trim().toLowerCase();
-	const searchFields: ReadonlyArray<ReadonlyArray<string | undefined>> = [
+	const searchFields = [
 		[s.defaultEditingMode],
 		[s.showLineNumbers, s.showLineNumbersDescription],
 		[s.statusBarDisplay],
@@ -77,12 +82,25 @@ export function matchesGeneralSettingsQuery(
 		[s.defaultVisibility],
 		[s.openPreviewAfterPublish, s.openPreviewAfterPublishDescription],
 		[s.showPublishedCodeCopyButton, s.showPublishedCodeCopyButtonDescription],
-		[s.summaryMode, s.summaryModeDescription],
+		[s.autoGenerateSummary, s.autoGenerateSummaryDescription],
 	];
+	if (draft.autoGenerateSummary) {
+		searchFields.push([
+			s.summaryMode,
+			s.summaryModeDescription,
+			s.summary55,
+			s.summary120,
+			s.summaryCustom,
+		]);
+		if (draft.summaryMode === "custom") {
+			searchFields.push([
+				s.customSummaryLength,
+				s.customSummaryLengthDescription,
+			]);
+		}
+	}
 
-	return searchFields.some((field) =>
-		matchesSettingsQuery(normalizedQuery, field),
-	);
+	return searchFields.some((field) => matchesSettingsQuery(query, field));
 }
 
 function SettingsSection({
@@ -106,6 +124,7 @@ function SettingsSection({
 }
 
 export function GeneralSettingsPage({
+	draftGeneration,
 	embedded = false,
 	onChange,
 	query,
@@ -113,6 +132,7 @@ export function GeneralSettingsPage({
 	settings,
 	strings: s,
 }: {
+	draftGeneration?: number;
 	embedded?: boolean;
 	onChange?: (settings: Draft) => void;
 	query: string;
@@ -129,7 +149,7 @@ export function GeneralSettingsPage({
 		else setLocalDraft(next);
 	};
 
-	if (normalizedQuery && !matchesGeneralSettingsQuery(normalizedQuery, s)) {
+	if (normalizedQuery && !matchesGeneralSettingsQuery(normalizedQuery, s, draft)) {
 		return (
 			<section
 				className="easymde-settings-center__no-results"
@@ -277,21 +297,53 @@ export function GeneralSettingsPage({
 					/>
 				</SettingsRow>
 				<SettingsRow
-					label={s.summaryMode}
-					description={s.summaryModeDescription}
+					label={s.autoGenerateSummary}
+					description={s.autoGenerateSummaryDescription}
 					query={normalizedQuery}
 				>
-					<NativeSelect
-						label={s.summaryMode}
-						value={draft.summaryMode}
-						onChange={(value) => setValue("summaryMode", value as SummaryMode)}
-						options={[
-							["auto-55", s.summary55],
-							["auto-100", s.summary100],
-							["manual", s.manualSummary],
-						]}
+					<SettingsToggle
+						label={s.autoGenerateSummary}
+						checked={draft.autoGenerateSummary}
+						onChange={() =>
+							setValue("autoGenerateSummary", !draft.autoGenerateSummary)
+						}
 					/>
 				</SettingsRow>
+				{draft.autoGenerateSummary && (
+					<SettingsRow
+						label={s.summaryMode}
+						description={s.summaryModeDescription}
+						searchableText={`${s.summary55} ${s.summary120} ${s.summaryCustom}`}
+						query={normalizedQuery}
+					>
+						<NativeSelect
+							label={s.summaryMode}
+							value={draft.summaryMode}
+							onChange={(value) => setValue("summaryMode", value as SummaryMode)}
+							options={[
+								["auto-55", s.summary55],
+								["auto-120", s.summary120],
+								["custom", s.summaryCustom],
+							]}
+						/>
+					</SettingsRow>
+				)}
+				{draft.autoGenerateSummary && draft.summaryMode === "custom" && (
+					<SettingsRow
+						label={s.customSummaryLength}
+						description={s.customSummaryLengthDescription}
+						query={normalizedQuery}
+					>
+						<SettingsNumberInput
+							key={draftGeneration}
+							label={s.customSummaryLength}
+							min={1}
+							max={PUBLISH_EXCERPT_LIMIT}
+							value={draft.customSummaryLength}
+							onChange={(value) => setValue("customSummaryLength", value)}
+						/>
+					</SettingsRow>
+				)}
 			</SettingsSection>
 		</div>
 	);

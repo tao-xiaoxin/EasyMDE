@@ -12,6 +12,8 @@ export type NativeFeaturedImage = Readonly<{
   url: string;
 }>;
 
+export type PublishExcerptSource = 'native' | 'generated' | 'manual';
+
 export type NativePublishDraft = Readonly<{
   categoryIds: ReadonlyArray<string>;
   excerpt: string;
@@ -41,4 +43,5 @@ export type NativePublishSnapshot = NativePublishDraft & Readonly<{
 export interface NativePublishPort {
   apply(draft: NativePublishDraft): void;
   read(): NativePublishSnapshot;
+  readExcerpt(): string;
 }

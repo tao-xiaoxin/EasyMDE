@@ -4,7 +4,7 @@
  * Plugin URI: https://github.com/tao-xiaoxin/EasyMDE
  * Update URI: https://github.com/tao-xiaoxin/EasyMDE
  * Description: A standalone WordPress Markdown editor with split-pane live preview.
- * Version: 0.1.9
+ * Version: 0.1.10
  * Author: Tao Xiaoxin
  * Requires at least: 6.7
  * Requires PHP: 7.4
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'EASYMDE_VERSION', '0.1.9' );
+define( 'EASYMDE_VERSION', '0.1.10' );
 define( 'EASYMDE_PLUGIN_FILE', __FILE__ );
 define( 'EASYMDE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'EASYMDE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

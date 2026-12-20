@@ -818,6 +818,8 @@ export function fixture(): EditorRootProps &
       collapse: '收起',
       continueAddingTags: '继续添加...',
       excerpt: '摘要',
+      excerptGenerated: '自动生成',
+      excerptCharacterCount: '%1$d / %2$d 个字符',
       excerptPlaceholder: '撰写摘要...',
       featuredImage: '特色图片',
       imageRecommendation: '建议使用横向图片',
@@ -987,6 +989,7 @@ export function fixture(): EditorRootProps &
     nativeForm,
     nativePublishPort: {
       apply: vi.fn(),
+      readExcerpt() { return this.read().excerpt; },
       read: vi.fn(() => ({
         availableFields: {
           categories: true,
@@ -1086,7 +1089,9 @@ export function fixture(): EditorRootProps &
         publishVisibility: 'public',
         showLineNumbers: true,
         statusBarMode: 'detailed',
+        autoGenerateSummary: false,
         summaryMode: 'auto-55',
+        customSummaryLength: 120,
         syncScroll: true
       },
       markdown: { wordWrap: true }

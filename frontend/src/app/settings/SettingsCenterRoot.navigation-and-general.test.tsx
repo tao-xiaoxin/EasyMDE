@@ -51,6 +51,29 @@ describe("SettingsCenterRoot global search", () => {
 		).not.toBeNull();
 	});
 
+	it("indexes only visible excerpt controls as generation changes", async () => {
+		const user = userEvent.setup();
+		render(<SettingsCenterRoot bootstrap={bootstrap()} />);
+		const search = screen.getByRole("searchbox", { name: "searchSettings" });
+		const toggle = screen.getByRole("switch", { name: "autoGenerateSummary" });
+		const results = () => within(screen.getByText("searchResults").closest("[aria-live]") as HTMLElement)
+			.getAllByRole("button", { name: /summary/i })
+			.map((result) => result.querySelector("strong")?.textContent);
+
+		await user.type(search, "summary");
+		expect(results()).toEqual(["autoGenerateSummary"]);
+		await user.clear(search);
+		await user.click(toggle);
+		await user.click(screen.getByRole("combobox", { name: "summaryMode" }));
+		await user.click(screen.getByRole("option", { name: "summaryCustom" }));
+		await user.type(search, "summary");
+		expect(results()).toEqual(["autoGenerateSummary", "summaryMode", "customSummaryLength"]);
+		await user.clear(search);
+		await user.click(toggle);
+		await user.type(search, "summary");
+		expect(results()).toEqual(["autoGenerateSummary"]);
+	});
+
 	it("renders only the six implemented navigation items and sections", () => {
 		const { container } = render(
 			<SettingsCenterRoot bootstrap={bootstrap()} />,

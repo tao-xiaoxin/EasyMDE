@@ -1,6 +1,7 @@
 import {
 	createElement,
 	createPortal,
+	flushSync,
 	memo,
 	useEffect,
 	useMemo,
@@ -77,6 +78,7 @@ export function SettingsCenterRoot({
 	const strings = bootstrap.strings;
 	const {
 		clearSaveFeedback,
+		draftGeneration,
 		duplicateSaveTrigger,
 		imageDraft,
 		imageHostingSecretRevealPort,
@@ -295,6 +297,14 @@ export function SettingsCenterRoot({
 								if (saveConflict) {
 									void reloadLatestSettings();
 								} else {
+									const invalid = scrollContainerRef.current?.querySelector<HTMLInputElement>(
+										'input[type="number"]:invalid',
+									);
+									if (invalid) {
+										if (normalizedQuery) flushSync(() => setQuery(""));
+										invalid.reportValidity();
+										return;
+									}
 									void saveSettings(event.currentTarget);
 								}
 							}}
@@ -332,6 +342,7 @@ export function SettingsCenterRoot({
 									className="easymde-settings-center__settings-section"
 								>
 									<MemoizedGeneralSettingsPage
+										draftGeneration={draftGeneration}
 										embedded
 										query=""
 										searchEmptyIllustrationUrl={
@@ -367,6 +378,7 @@ export function SettingsCenterRoot({
 									className="easymde-settings-center__settings-section"
 								>
 									<MemoizedImagesSettingsPage
+										draftGeneration={draftGeneration}
 										brandMarkUrl={bootstrap.assets.brandMarkUrl}
 										verificationInvalidationTokens={
 											verificationInvalidationTokens

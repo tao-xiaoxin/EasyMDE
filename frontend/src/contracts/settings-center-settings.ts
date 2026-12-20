@@ -1,4 +1,12 @@
-export type SummaryMode = "auto-55" | "auto-100" | "manual";
+export const SUMMARY_MODES = ["auto-55", "auto-120", "custom"] as const;
+export type SummaryMode = (typeof SUMMARY_MODES)[number];
+export const PUBLISH_EXCERPT_LIMIT = 1000;
+export const DEFAULT_CUSTOM_SUMMARY_LENGTH = 120;
+
+export function isSummaryLength(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= PUBLISH_EXCERPT_LIMIT;
+}
+
 export type StatusBarMode = "detailed" | "compact" | "hidden";
 
 export type GeneralSettings = Readonly<{
@@ -14,7 +22,9 @@ export type GeneralSettings = Readonly<{
 	openPreviewAfterPublish: boolean;
 	applyEditorThemeToFrontend: boolean;
 	showPublishedCodeCopyButton: boolean;
+	autoGenerateSummary: boolean;
 	summaryMode: SummaryMode;
+	customSummaryLength: number;
 }>;
 
 export const IMAGE_UPLOAD_EXTENSIONS = [

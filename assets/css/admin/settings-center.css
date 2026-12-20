@@ -929,7 +929,7 @@
 	margin-left: -2px;
 }
 
-.easymde-settings-center__general-settings > .easymde-settings-center__unavailable-fields:nth-child(3) > .easymde-settings-center__section > h2 svg {
+.easymde-settings-center__general-settings > .easymde-settings-center__section:nth-child(3) > h2 svg {
 	margin-left: -1px;
 }
 
@@ -1484,7 +1484,7 @@
 	border-color: #2e77ff;
 }
 
-.easymde-settings-center__image-number-stepper {
+.easymde-settings-center__number-stepper {
 	display: grid;
 	grid-template-columns: 39px minmax(0, 1fr) 39px;
 	width: 132px;
@@ -1497,12 +1497,12 @@
 	transition: border-color 150ms, box-shadow 150ms;
 }
 
-.easymde-settings-center__image-number-stepper:focus-within {
+.easymde-settings-center__number-stepper:focus-within {
 	border-color: #2e77ff;
 	box-shadow: 0 0 0 2px rgba(46, 119, 255, .14);
 }
 
-.easymde-settings-center .easymde-settings-center__image-number-stepper > button {
+.easymde-settings-center .easymde-settings-center__number-stepper > button {
 	display: grid;
 	width: 39px;
 	height: 37px;
@@ -1516,38 +1516,38 @@
 	transition: background-color 120ms, color 120ms;
 }
 
-.easymde-settings-center__image-number-stepper > button:first-child {
+.easymde-settings-center__number-stepper > button:first-child {
 	border-right: 1px solid #e2e7ef;
 }
 
-.easymde-settings-center__image-number-stepper > button:last-child {
+.easymde-settings-center__number-stepper > button:last-child {
 	border-left: 1px solid #e2e7ef;
 }
 
-.easymde-settings-center__image-number-stepper > button:hover:not(:disabled) {
+.easymde-settings-center__number-stepper > button:hover:not(:disabled) {
 	background: #edf4ff;
 	color: #0867f4;
 }
 
-.easymde-settings-center__image-number-stepper > button:active:not(:disabled) {
+.easymde-settings-center__number-stepper > button:active:not(:disabled) {
 	background: #dfeaff;
 }
 
-.easymde-settings-center__image-number-stepper > button:focus-visible {
+.easymde-settings-center__number-stepper > button:focus-visible {
 	position: relative;
 	z-index: 1;
 	outline: 2px solid #79a9ff;
 	outline-offset: -3px;
 }
 
-.easymde-settings-center__image-number-stepper > button:disabled {
+.easymde-settings-center__number-stepper > button:disabled {
 	background: #f8fafc;
 	color: #aeb9ca;
 	cursor: not-allowed;
 	opacity: 1;
 }
 
-.easymde-settings-center__image-number-value {
+.easymde-settings-center__number-value {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	min-width: 0;
@@ -1556,7 +1556,7 @@
 	background: #fff;
 }
 
-.easymde-settings-center__image-number-value > span {
+.easymde-settings-center__number-value > span {
 	padding-right: 6px;
 	color: #56698e;
 	font-size: 15px;
@@ -1579,7 +1579,7 @@
 	margin-top: 1px;
 }
 
-.easymde-settings-center .easymde-settings-center__image-number-input {
+.easymde-settings-center .easymde-settings-center__number-input {
 	appearance: textfield;
 	width: 100%;
 	min-width: 0;
@@ -1597,12 +1597,16 @@
 	text-align: center;
 }
 
-.easymde-settings-center__image-number-input::-webkit-inner-spin-button {
+.easymde-settings-center__number-stepper:has(input:invalid) {
+	border-color: #b42318;
+}
+
+.easymde-settings-center__number-input::-webkit-inner-spin-button {
 	appearance: none;
 	margin: 0;
 }
 
-.easymde-settings-center__image-number-input::-webkit-outer-spin-button {
+.easymde-settings-center__number-input::-webkit-outer-spin-button {
 	appearance: none;
 	margin: 0;
 }

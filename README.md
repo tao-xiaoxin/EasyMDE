@@ -7,7 +7,7 @@
 <p align="center"> 专为 WordPress 打造的最好的 Markdown 编辑插件，获得极致沉浸的写作体验</p>
 <p align="center">
   <a href="https://github.com/tao-xiaoxin/EasyMDE/releases">
-    <img src="https://img.shields.io/badge/version-0.1.9-2563eb?style=flat-square&logo=github&logoColor=white" alt="版本 0.1.9" />
+    <img src="https://img.shields.io/badge/version-0.1.10-2563eb?style=flat-square&logo=github&logoColor=white" alt="版本 0.1.10" />
   </a>
   <img src="https://img.shields.io/badge/WordPress-6.7%2B-21759b?style=flat-square&logo=wordpress&logoColor=white" alt="需要 WordPress 6.7+" />
   <img src="https://img.shields.io/badge/PHP-7.4%2B-777BB4?style=flat-square&logo=php&logoColor=white" alt="需要 PHP 7.4+" />
@@ -65,6 +65,7 @@
 - ✅ **支持快捷键自定义：** 工具栏快捷键可分别配置 Windows/Linux 与 macOS，自动检测冲突。
 - ✅ **支持 Markdown 偏好：** 自动换行、GFM、智能标点、表格对齐、代码行号、粘贴为 Markdown。
 - ✅ **支持通用偏好：** 自动保存间隔、编辑器主题应用到前台、已发布代码块复制按钮。
+- ✅ **自动生成摘要：** 默认关闭。开启后，沉浸式发布弹窗只为留空的摘要提取正文前 55、120 或自定义的 1–1000 个字符。已有摘要会保留。
 - ✅ **支持设置导入导出：** 一键迁移与备份全部偏好设置。
 
 ### 🎨 个性外观

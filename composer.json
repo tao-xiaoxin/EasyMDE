@@ -2,7 +2,7 @@
   "name": "tao-xiaoxin/easymde",
   "description": "A standalone WordPress Markdown editor with split-pane live preview.",
   "type": "wordpress-plugin",
-  "license": "Apache-2.0",
+  "license": "LicenseRef-EasyMDE-MITNC-1.0",
   "require": {
     "php": ">=7.4",
     "ext-dom": "*",

@@ -1,5 +1,5 @@
 # Copyright (C) Tao Xiaoxin
-# This file is distributed under the Apache-2.0 license.
+# This file is distributed under the EasyMDE-MITNC-1.0 license.
 msgid ""
 msgstr ""
 "Project-Id-Version: EasyMDE 0.1.10\n"
@@ -3256,7 +3256,7 @@ msgid "GitHub Repository"
 msgstr ""
 
 #: src/Admin/SettingsCenterStrings.php:377
-msgid "Open Source License"
+msgid "License"
 msgstr ""
 
 #: src/Admin/SettingsCenterStrings.php:378

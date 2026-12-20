@@ -252,6 +252,10 @@ function createFrontendAssetSources(root) {
     'scripts/vendor-licenses/unicode-LICENSE',
     'Unicode License\n\nCopyright fixture for unicode data files\n'
   );
+  for (const name of ['mdmdt', 'mitnc']) {
+    const path = `scripts/vendor-licenses/${name}-LICENSE`;
+    cpSync(join(repoRoot, path), join(root, path));
+  }
   writeFileSync(packageJsonPath, JSON.stringify(packageJson));
   writeText(
     root,

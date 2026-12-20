@@ -1,6 +1,7 @@
 {
   "name": "easymde-wordpress-assets",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "version": "0.1.10",
   "description": "Local frontend assets for the EasyMDE WordPress plugin.",
   "engines": {

@@ -374,7 +374,7 @@ final class SettingsCenterStrings {
 			'aboutChangelog'                               => __( 'Changelog', 'easymde' ),
 			'aboutIssueFeedback'                           => __( 'Issue Feedback', 'easymde' ),
 			'aboutGithubRepository'                        => __( 'GitHub Repository', 'easymde' ),
-			'aboutOpenSourceLicense'                       => __( 'Open Source License', 'easymde' ),
+			'aboutLicense'                                 => __( 'License', 'easymde' ),
 			'aboutSupportNote'                             => __( 'Feedback is welcome. Help EasyMDE continue improving the writing experience.', 'easymde' ),
 			'aboutPluginIntroduction'                      => __( 'Plugin Introduction', 'easymde' ),
 			'aboutPluginIntroductionDescription'           => __( 'EasyMDE is a Markdown editor plugin built for WordPress. It provides Markdown source editing, split-pane live Preview, local runtime assets, and WordPress-native media, revisions, permissions, saving, and publishing.', 'easymde' ),

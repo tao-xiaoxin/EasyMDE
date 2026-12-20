@@ -32,7 +32,6 @@ import {
 	ImageBehaviorRow,
 	ImageField,
 	ImageHostingProviderFields,
-	ImageNumberInput,
 	type SelectOption,
 } from "./ImageHostingProviderFields";
 import {
@@ -47,7 +46,7 @@ import {
 	type VerificationState,
 	verificationFingerprint,
 } from "./ImageUploadVerification";
-import { SettingsRow, SettingsToggle } from "./SettingsControls";
+import { SettingsNumberInput, SettingsRow, SettingsToggle } from "./SettingsControls";
 import { ImageLibraryIcon, SlidersIcon } from "./settings-center-icons";
 
 export {
@@ -438,7 +437,7 @@ export function ImagesSettingsPage({
 									label={strings.uploadRetryCount}
 									description={strings.uploadRetryCountDescription}
 								>
-									<ImageNumberInput
+									<SettingsNumberInput
 										label={strings.uploadRetryCount}
 										min={0}
 										max={5}
@@ -651,7 +650,7 @@ export function ImagesSettingsPage({
 							description={strings.maximumImageSizeDescription}
 						>
 							<div>
-								<ImageNumberInput
+								<SettingsNumberInput
 									label={strings.maximumImageSize}
 									min={1}
 									max={10}

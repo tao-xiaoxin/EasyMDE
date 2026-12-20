@@ -15,6 +15,7 @@ export const SETTINGS_CENTER_TEST_SETTINGS: SettingsCenterSettings = {
 		applyEditorThemeToFrontend: true,
 		showPublishedCodeCopyButton: true,
 		summaryMode: "auto-55",
+		customSummaryLength: 120,
 	},
 	images: {
 		imageHostingEnabled: false,

@@ -363,22 +363,22 @@ test("Settings Center preserves reference Help geometry until the mobile layout"
 	);
 });
 
-test("image number inputs use one horizontal stepper without native vertical controls", () => {
-	const stepper = cssRuleBody(".easymde-settings-center__image-number-stepper");
+test("settings number inputs use one horizontal stepper without native vertical controls", () => {
+	const stepper = cssRuleBody(".easymde-settings-center__number-stepper");
 	const input = cssRuleBody(
-		".easymde-settings-center .easymde-settings-center__image-number-input",
+		".easymde-settings-center .easymde-settings-center__number-input",
 	);
 	const value = cssRuleBody(
-		".easymde-settings-center__image-number-value",
+		".easymde-settings-center__number-value",
 	);
 	const unit = cssRuleBody(
-		".easymde-settings-center__image-number-value > span",
+		".easymde-settings-center__number-value > span",
 	);
 	const warning = cssRuleBody(
 		".easymde-settings-center__image-size-warning",
 	);
 	const webkitSpinner = cssRuleBody(
-		".easymde-settings-center__image-number-input::-webkit-inner-spin-button",
+		".easymde-settings-center__number-input::-webkit-inner-spin-button",
 	);
 
 	assert.match(stepper, /display:\s*grid;/);

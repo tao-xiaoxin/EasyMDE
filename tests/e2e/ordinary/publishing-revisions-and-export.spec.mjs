@@ -29,7 +29,7 @@ import {
   revealNativeMetaBox,
   runWp,
   setMarkdownPresentationSettings,
-  summaryModeSetting,
+  summarySettings,
   testSlug,
   triggerNativeAutosave
 } from '../helpers/editor-e2e-helpers.mjs';
@@ -190,7 +190,7 @@ JSON text: {"path":"C:\\Temp\\file","quote":"\"value\""}
     await expect(page.locator('#easymde-source')).toHaveValue(markdown);
   });
 
-  const selectSummaryMode = async (page, targetIndex) => {
+  const selectSummaryMode = async (page, optionName, customLength) => {
     await page.goto('/wp-admin/admin.php?page=easymde&route=/general_setting');
     await expect(page.locator('.easymde-settings-center')).toBeVisible();
     const trigger = page.getByRole('combobox', {
@@ -202,20 +202,18 @@ JSON text: {"path":"C:\\Temp\\file","quote":"\"value\""}
     const listbox = page.getByRole('listbox', {
       name: /默认摘要同步方式|default summary sync method/i
     });
-    const options = listbox.getByRole('option');
-    const selectedIndex = await options.evaluateAll((items) =>
-      items.findIndex((item) => 'true' === item.getAttribute('aria-selected'))
-    );
-    if (selectedIndex < 0) throw new Error('summary-mode-selected-option-missing');
-    if (selectedIndex === targetIndex) {
-      await trigger.press('Escape');
-      return;
-    }
-    await trigger.press('Home');
-    for (let index = 0; index < targetIndex; index += 1) {
-      await trigger.press('ArrowDown');
-    }
-    await trigger.press('Enter');
+    const option = listbox.getByRole('option', { name: optionName });
+    const selected = await option.getAttribute('aria-selected') === 'true';
+    if (selected) await trigger.press('Escape');
+    else await option.click();
+    if (customLength !== undefined) {
+      const input = page.getByRole('spinbutton', { name: /摘要长度|summary length/i });
+      if (selected && await input.inputValue() === String(customLength)) return;
+      await input.clear();
+      await expect(input).toHaveValue('');
+      await input.pressSequentially(String(customLength));
+      await expect(input).toHaveValue(String(customLength));
+    } else if (selected) return;
     const saveButton = page.locator('.easymde-settings-center__save-bar > button');
     await expect(saveButton).toBeEnabled();
     await saveButton.click();
@@ -271,9 +269,9 @@ JSON text: {"path":"C:\\Temp\\file","quote":"\"value\""}
     const visibleText = `合成摘要开头\n\n${linkText}加粗正文${'后续可见内容'.repeat(18)}`;
     const summaryMarkdown = `# 合成摘要开头\n\n[${linkText}](${linkUrl})![${imageAlt}](${imageUrl})**加粗正文**${'后续可见内容'.repeat(18)}`;
 
-    testInfo.easymdeOriginalSummaryMode = summaryModeSetting();
+    testInfo.easymdeOriginalSummarySettings = summarySettings();
     await login(page, testInfo.easymdeUser);
-    await selectSummaryMode(page, 0);
+    await selectSummaryMode(page, /前 55 个字符|first 55 characters/i);
     const articleTemplate = await canonicalMarkdownForPage(page);
     const expectedExcerpt = Array.from(visibleText).slice(0, 55).join('');
     const postId = await publishExcerpt(page, {
@@ -290,30 +288,45 @@ JSON text: {"path":"C:\\Temp\\file","quote":"\"value\""}
     expect(storedExcerpt).not.toContain(imageUrl);
   });
 
-  test('syncs the automatic 100-character plain-text excerpt through WordPress', async ({ page }, testInfo) => {
+  test('syncs the automatic 120-character plain-text excerpt through WordPress', async ({ page }, testInfo) => {
     const linkText = '合成链接文字';
     const visibleText = `合成摘要开头\n\n${linkText}加粗正文${'后续可见内容'.repeat(18)}`;
     const markdown = `# 合成摘要开头\n\n[${linkText}](https://example.test/synthetic-summary-link)![不应进入摘要的图片替代文字](https://example.test/synthetic-summary-image.png)**加粗正文**${'后续可见内容'.repeat(18)}`;
 
-    testInfo.easymdeOriginalSummaryMode = summaryModeSetting();
+    testInfo.easymdeOriginalSummarySettings = summarySettings();
     await login(page, testInfo.easymdeUser);
-    await selectSummaryMode(page, 1);
-    const expectedExcerpt = Array.from(visibleText).slice(0, 100).join('');
+    await selectSummaryMode(page, /前 120 个字符|first 120 characters/i);
+    const expectedExcerpt = Array.from(visibleText).slice(0, 120).join('');
     const postId = await publishExcerpt(page, {
-      title: `Synthetic automatic 100 summary ${testSlug(testInfo)}`,
+      title: `Synthetic automatic 120 summary ${testSlug(testInfo)}`,
       markdown,
       expectedDraft: expectedExcerpt
     });
     expect(normalizeMarkdown(postExcerpt(postId))).toBe(expectedExcerpt);
   });
 
+  test('persists and publishes a custom Unicode excerpt through WordPress', async ({ page }, testInfo) => {
+    testInfo.easymdeOriginalSummarySettings = summarySettings();
+    await login(page, testInfo.easymdeUser);
+    await selectSummaryMode(page, /自定义|custom length/i, 73);
+    await page.reload();
+    await expect(page.getByRole('spinbutton', { name: /摘要长度|summary length/i })).toHaveValue('73');
+    const text = '😀文'.repeat(90);
+    const postId = await publishExcerpt(page, {
+      title: `Custom excerpt ${testSlug(testInfo)}`,
+      markdown: `**摘要**${text}`,
+      expectedDraft: `摘要${Array.from(text).slice(0, 71).join('')}`
+    });
+    expect(postExcerpt(postId)).toBe(`摘要${'😀文'.repeat(35)}😀`);
+  });
+
   test('preserves and submits the manual WordPress excerpt', async ({ page }, testInfo) => {
     const nativeExcerpt = '合成原生摘要';
     const editedExcerpt = '合成手工修改摘要';
 
-    testInfo.easymdeOriginalSummaryMode = summaryModeSetting();
+    testInfo.easymdeOriginalSummarySettings = summarySettings();
     await login(page, testInfo.easymdeUser);
-    await selectSummaryMode(page, 2);
+    await selectSummaryMode(page, /手动输入|enter manually/i);
     const postId = await publishExcerpt(page, {
       title: `Synthetic manual summary ${testSlug(testInfo)}`,
       markdown: '手工模式正文不应替换原生摘要。',

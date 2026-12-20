@@ -1,6 +1,6 @@
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { decodeHTMLStrict } from 'entities';
-import type { SummaryMode } from '../../contracts/settings-center-settings';
+import type { GeneralSettings } from '../../contracts/settings-center-settings';
 
 /**
  * Publish-excerpt derivation for the immersive publish dialog. The Lezer
@@ -387,9 +387,9 @@ function summarySource(markdown: string): string {
 
 export function derivePublishExcerpt(
   markdown: string,
-  mode: SummaryMode
+  { summaryMode, customSummaryLength }: Pick<GeneralSettings, 'summaryMode' | 'customSummaryLength'>
 ): string | null {
-  if ('manual' === mode) return null;
-  const limit = 'auto-55' === mode ? 55 : 100;
-  return Array.from(summarySource(markdown)).slice(0, limit).join('');
+  if ('manual' === summaryMode) return null;
+  const limit = 'custom' === summaryMode ? customSummaryLength : 'auto-55' === summaryMode ? 55 : 120;
+  return Array.from(summarySource(markdown).trimStart()).slice(0, limit).join('');
 }

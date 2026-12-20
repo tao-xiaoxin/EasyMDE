@@ -22,6 +22,24 @@ final class SettingsCenterRepositoryTest extends WP_UnitTestCase
         parent::tear_down();
     }
 
+    public function test_long_summary_preset_is_replaced_without_writing_on_read()
+    {
+        $stored = array('settings_center' => array('general' => array('summaryMode' => 'auto-100')));
+        update_option(Options::EDITOR_SETTINGS, $stored);
+        $repository = new SettingsCenterRepository(new Options(), new ToolbarRegistry());
+        $settings = $repository->get_settings();
+        $this->assertSame('auto-120', $settings['general']['summaryMode']);
+        $this->assertSame(120, $settings['general']['customSummaryLength']);
+        $this->assertSame($stored, get_option(Options::EDITOR_SETTINGS));
+
+        $settings['general']['customSummaryLength'] = 161;
+        $this->assertWPError($repository->update_settings($settings));
+        $this->assertSame($stored, get_option(Options::EDITOR_SETTINGS));
+        $settings['general']['customSummaryLength'] = 73;
+        $this->assertSame('auto-120', $repository->update_settings($settings)['general']['summaryMode']);
+        $this->assertSame('auto-120', get_option(Options::EDITOR_SETTINGS)['settings_center']['general']['summaryMode']);
+    }
+
     public function test_update_persists_settings_and_maps_shortcuts_to_editor_commands()
     {
         $repository = new SettingsCenterRepository(new Options(), new ToolbarRegistry());

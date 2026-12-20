@@ -1087,6 +1087,7 @@ export function fixture(): EditorRootProps &
         showLineNumbers: true,
         statusBarMode: 'detailed',
         summaryMode: 'auto-55',
+        customSummaryLength: 120,
         syncScroll: true
       },
       markdown: { wordWrap: true }

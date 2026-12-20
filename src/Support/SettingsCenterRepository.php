@@ -41,6 +41,11 @@ final class SettingsCenterRepository {
 		$settings = isset( $stored['settings_center'] ) && is_array( $stored['settings_center'] )
 			? $stored['settings_center']
 			: array();
+		$general  = $settings['general'] ?? null;
+		if ( is_array( $general ) && array_key_exists( 'customSummaryLength', $general ) && ! SettingsCenterSanitizer::is_valid_summary_length( $general['customSummaryLength'] ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Stable internal configuration code, not output.
+			throw new \RuntimeException( self::CONFIGURATION_ERROR_CODE );
+		}
 		$settings = $this->sanitizer->migrate_legacy_image_settings( $settings );
 		$this->sanitizer->assert_canonical_image_settings( $settings );
 
@@ -408,6 +413,7 @@ final class SettingsCenterRepository {
 				'applyEditorThemeToFrontend'  => true,
 				'showPublishedCodeCopyButton' => true,
 				'summaryMode'                 => 'auto-55',
+				'customSummaryLength'         => 120,
 			),
 			'images'    => array(
 				'imageHostingEnabled'    => false,

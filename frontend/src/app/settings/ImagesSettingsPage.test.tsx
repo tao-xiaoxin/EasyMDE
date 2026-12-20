@@ -809,7 +809,7 @@ describe("ImagesSettingsPage", () => {
 		const stepper = valueCell?.parentElement;
 		expect(
 			valueCell?.classList.contains(
-				"easymde-settings-center__image-number-value",
+				"easymde-settings-center__number-value",
 			),
 		).toBe(true);
 		expect(valueCell?.textContent).toBe("M");

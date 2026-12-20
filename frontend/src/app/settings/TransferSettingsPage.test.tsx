@@ -12,6 +12,18 @@ function configurationFile(schemaVersion: number, settings: unknown): File {
 }
 
 describe("readImportedSettings", () => {
+	it("reads the replaced preset from a previous export and keeps new custom lengths", async () => {
+		const { customSummaryLength: _length, ...general } = SETTINGS_CENTER_TEST_SETTINGS.general;
+		const previous = await readImportedSettings(configurationFile(12, {
+			...SETTINGS_CENTER_TEST_SETTINGS, general: { ...general, summaryMode: "auto-100" },
+		}));
+		expect(previous.general).toMatchObject({ summaryMode: "auto-120", customSummaryLength: 120 });
+		const current = await readImportedSettings(configurationFile(13, {
+			...SETTINGS_CENTER_TEST_SETTINGS, general: { ...general, summaryMode: "custom", customSummaryLength: 73 },
+		}));
+		expect(current.general).toMatchObject({ summaryMode: "custom", customSummaryLength: 73 });
+	});
+
 	it("splits a legacy complete object key and removes its terminal suffix for schema 1 through 11", async () => {
 		const legacySettings = structuredClone(
 			SETTINGS_CENTER_TEST_SETTINGS,

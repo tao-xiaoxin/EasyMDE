@@ -527,7 +527,7 @@ describe("SettingsCenterRoot Transfer section", () => {
 				schemaVersion: number;
 				settings: SettingsCenterSettings;
 			};
-		expect(exported.schemaVersion).toBe(12);
+		expect(exported.schemaVersion).toBe(13);
 			expect(exported.settings.images.wechatPngExportEnabled).toBe(false);
 			expect(exported.settings.general).not.toHaveProperty("autoFocusEditor");
 			expect(exported.settings.images.accessKey).toBe("");
@@ -751,6 +751,24 @@ describe("SettingsCenterRoot Transfer section", () => {
 });
 
 describe("SettingsCenterRoot persistence", () => {
+	it("blocks a partially typed custom length from being saved", async () => {
+		const user = userEvent.setup();
+		const fetch = vi.spyOn(globalThis, "fetch");
+		try {
+			render(<SettingsCenterRoot bootstrap={bootstrap()} />);
+			await user.click(screen.getByRole("combobox", { name: "summaryMode" }));
+			await user.click(screen.getByRole("option", { name: "summaryCustom" }));
+			const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "customSummaryLength" });
+			await user.clear(input);
+			await user.type(input, "161");
+			await user.click(screen.getByRole("button", { name: "saveSettings" }));
+			expect(fetch).not.toHaveBeenCalled();
+			expect(input.validity.rangeOverflow).toBe(true);
+		} finally {
+			fetch.mockRestore();
+		}
+	});
+
 	it("blocks saving an identical primary and backup host and restores focus after dismissal", async () => {
 		const user = userEvent.setup();
 		const fetch = vi.spyOn(window, "fetch");
@@ -836,7 +854,7 @@ describe("SettingsCenterRoot persistence", () => {
 							revision: bootstrap().settings.revision + 1,
 							general: {
 								...bootstrap().settings.general,
-								summaryMode: "auto-100",
+								summaryMode: "auto-120",
 							},
 						},
 						credentialStatus: {
@@ -849,13 +867,13 @@ describe("SettingsCenterRoot persistence", () => {
 		render(<SettingsCenterRoot bootstrap={bootstrap()} />);
 
 		await user.click(screen.getByRole("combobox", { name: "summaryMode" }));
-		await user.click(screen.getByRole("option", { name: "summary100" }));
+		await user.click(screen.getByRole("option", { name: "summary120" }));
 		await user.click(screen.getByRole("button", { name: "saveSettings" }));
 
 		await waitFor(() =>
 			expect(screen.getByText("settingsSaved")).not.toBeNull(),
 		);
-		expect(requestBody.current?.settings.general.summaryMode).toBe("auto-100");
+		expect(requestBody.current?.settings.general.summaryMode).toBe("auto-120");
 		fetch.mockRestore();
 	});
 

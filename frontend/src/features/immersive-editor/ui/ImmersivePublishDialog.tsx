@@ -8,7 +8,7 @@ import type {
   NativePublishSnapshot,
   NativePublishVisibility
 } from '../../../contracts/ports/native-publish-port';
-import type { GeneralSettings } from '../../../contracts/settings-center-settings';
+import { type GeneralSettings, PUBLISH_EXCERPT_LIMIT } from '../../../contracts/settings-center-settings';
 import {
   CalendarCheck,
   Check,
@@ -25,11 +25,9 @@ import {
 import { derivePublishExcerpt } from '../immersive-editor';
 import type { ImmersiveStrings } from './immersive-editor-ui-types';
 
-const PUBLISH_EXCERPT_LIMIT = 160;
-
 type PublishDefaults = Pick<
   GeneralSettings,
-  'openPreviewAfterPublish' | 'publishVisibility' | 'summaryMode'
+  'openPreviewAfterPublish' | 'publishVisibility' | 'summaryMode' | 'customSummaryLength'
 >;
 
 function format(template: string, value: string | number): string {
@@ -50,7 +48,7 @@ function cloneDraft(
   markdown: string
 ): NativePublishDraft {
   const generatedExcerpt = snapshot.availableFields.excerpt
-    ? derivePublishExcerpt(markdown, defaults.summaryMode)
+    ? derivePublishExcerpt(markdown, defaults)
     : null;
   return {
     categoryIds: [...snapshot.categoryIds],

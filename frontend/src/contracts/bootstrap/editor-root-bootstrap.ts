@@ -9,11 +9,13 @@ import {
   type SafePreviewHtml
 } from '../ports/preview-request';
 import type { NativePublishCategory } from '../ports/native-publish-port';
-import type {
-  GeneralSettings,
-  MarkdownSettings,
-  StatusBarMode,
-  SummaryMode
+import {
+  type GeneralSettings,
+  isSummaryLength,
+  type MarkdownSettings,
+  type StatusBarMode,
+  SUMMARY_MODES,
+  type SummaryMode
 } from '../settings-center-settings';
 import {
   parseAppearanceBootstrap,
@@ -621,7 +623,7 @@ export function parseEditorRootBootstrap(value: unknown): EditorRootBootstrap {
       interfaceLanguage: new Set(['zh-CN', 'zh-TW', 'en-US']),
       publishVisibility: new Set(['public', 'private', 'password']),
       statusBarMode: new Set(['detailed', 'compact', 'hidden']),
-      summaryMode: new Set(['auto-55', 'auto-100', 'manual'])
+      summaryMode: new Set(SUMMARY_MODES)
     };
     const removedGeneralFields = [
       'autoFocusEditor',
@@ -637,6 +639,7 @@ export function parseEditorRootBootstrap(value: unknown): EditorRootBootstrap {
       ) ||
       stringFields.some((key) => 'string' !== typeof general[key]) ||
       booleanFields.some((key) => 'boolean' !== typeof general[key]) ||
+      !isSummaryLength(general.customSummaryLength) ||
       'boolean' !== typeof markdown.wordWrap ||
       stringFields.some(
         (key) => !allowedValues[key]?.has(general[key] as string)
@@ -659,6 +662,7 @@ export function parseEditorRootBootstrap(value: unknown): EditorRootBootstrap {
         showLineNumbers: general.showLineNumbers as boolean,
         statusBarMode: general.statusBarMode as StatusBarMode,
         summaryMode: general.summaryMode as SummaryMode,
+        customSummaryLength: general.customSummaryLength,
         syncScroll: general.syncScroll as boolean
       } satisfies GeneralSettings,
       markdown: { wordWrap: markdown.wordWrap }

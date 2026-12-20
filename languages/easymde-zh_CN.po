@@ -2,7 +2,7 @@
 # This file is distributed under the Apache-2.0 license.
 msgid ""
 msgstr ""
-"Project-Id-Version: EasyMDE 0.1.9\n"
+"Project-Id-Version: EasyMDE 0.1.10\n"
 "Report-Msgid-Bugs-To: https://github.com/tao-xiaoxin/EasyMDE/issues\n"
 "PO-Revision-Date: 2026-07-02 00:00+0000\n"
 "Last-Translator: EasyMDE contributors <noreply@example.com>\n"
@@ -2078,13 +2078,25 @@ msgstr "密码保护"
 
 #: src/Admin/SettingsCenterStrings.php:79
 msgid "Automatically Extract (First 55 Characters)"
-msgstr "自动提取（前 55 字）"
+msgstr "自动提取（前 55 个字符）"
 
 #: src/Admin/SettingsCenterStrings.php:80
-msgid "Automatically Extract (First 100 Characters)"
-msgstr "自动提取（前 100 个字符）"
+msgid "Automatically Extract (First 120 Characters)"
+msgstr "自动提取（前 120 个字符）"
 
 #: src/Admin/SettingsCenterStrings.php:81
+msgid "Custom Length"
+msgstr "自定义"
+
+#: src/Admin/SettingsCenterStrings.php:82
+msgid "Summary Length"
+msgstr "摘要长度"
+
+#: src/Admin/SettingsCenterStrings.php:83
+msgid "Extract 1 to 160 characters from the beginning of the content."
+msgstr "从正文开头提取 1–160 个字符。"
+
+#: src/Admin/SettingsCenterStrings.php:84
 msgid "Enter Manually"
 msgstr "手动输入"
 

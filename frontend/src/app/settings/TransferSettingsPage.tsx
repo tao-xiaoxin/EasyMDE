@@ -13,6 +13,7 @@ import {
 } from "../../contracts/bootstrap/settings-center-bootstrap";
 import type { SettingsCenterSettings } from "../../contracts/settings-center-settings";
 import {
+	DEFAULT_CUSTOM_SUMMARY_LENGTH,
 	migrateLegacyImageUploadFormats,
 	splitLegacyImageFileNameRule,
 	stripLegacyImageFileNameRule,
@@ -34,6 +35,8 @@ import {
 	formatSinglePlaceholder,
 	useDialogFocusTrap,
 } from "./settings-center-utils";
+
+const TRANSFER_SCHEMA_VERSION = 13;
 
 type Strings = SettingsCenterBootstrap["strings"];
 type DialogKind = "reset" | "clear-cache" | "directory" | "status";
@@ -104,52 +107,34 @@ function redactImageSecrets(
 	};
 }
 
+function importRecord(value: unknown): Record<string, unknown> {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		throw new Error("settings-center-transfer-import-invalid");
+	}
+	return value as Record<string, unknown>;
+}
+
 export async function readImportedSettings(
 	file: File,
 ): Promise<SettingsCenterSettings> {
 	if (file.size > 1024 * 1024)
 		throw new Error("settings-center-transfer-import-too-large");
-	const parsed: unknown = JSON.parse(await file.text());
-	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-		throw new Error("settings-center-transfer-import-invalid");
-	}
-	const payload = parsed as Record<string, unknown>;
+	const payload = importRecord(JSON.parse(await file.text()));
+	const { schemaVersion } = payload;
 	if (
-		payload.schemaVersion !== 1 &&
-		payload.schemaVersion !== 2 &&
-		payload.schemaVersion !== 3 &&
-		payload.schemaVersion !== 4 &&
-		payload.schemaVersion !== 5 &&
-		payload.schemaVersion !== 6 &&
-		payload.schemaVersion !== 7 &&
-		payload.schemaVersion !== 8 &&
-		payload.schemaVersion !== 9 &&
-		payload.schemaVersion !== 10 &&
-		payload.schemaVersion !== 11 &&
-		payload.schemaVersion !== 12
+		typeof schemaVersion !== "number" ||
+		!Number.isInteger(schemaVersion) ||
+		schemaVersion < 1 ||
+		schemaVersion > TRANSFER_SCHEMA_VERSION
 	) {
 		throw new Error("settings-center-transfer-import-version-invalid");
 	}
-	let importedSettings = payload.settings;
-	if (payload.schemaVersion < 8) {
-		if (
-			!importedSettings ||
-			typeof importedSettings !== "object" ||
-			Array.isArray(importedSettings)
-		) {
-			throw new Error("settings-center-transfer-import-invalid");
-		}
-		const legacy = structuredClone(importedSettings) as Record<string, unknown>;
-		const markdown = legacy.markdown as Record<string, unknown> | undefined;
-		if (!markdown || Array.isArray(markdown)) {
-			throw new Error("settings-center-transfer-import-invalid");
-		}
+	const settings = importRecord(payload.settings);
+	const general = importRecord(settings.general);
+	if (schemaVersion < 8) {
+		const markdown = importRecord(settings.markdown);
 		delete markdown.editorTheme;
 		delete markdown.htmlRendering;
-		const general = legacy.general as Record<string, unknown> | undefined;
-		if (!general || Array.isArray(general)) {
-			throw new Error("settings-center-transfer-import-invalid");
-		}
 		delete general.featuredImagePlaceholder;
 		delete general.autoFocusEditor;
 		if (general.statusBarMode === "words-reading-time") {
@@ -157,20 +142,17 @@ export async function readImportedSettings(
 		} else if (general.statusBarMode === "words") {
 			general.statusBarMode = "compact";
 		}
-		if (payload.schemaVersion < 4) {
+		if (schemaVersion < 4) {
 			if (!("applyEditorThemeToFrontend" in general)) {
 				general.applyEditorThemeToFrontend = true;
 			}
 			if (!("showPublishedCodeCopyButton" in general)) {
 				general.showPublishedCodeCopyButton = true;
 			}
-			if (payload.schemaVersion < 3) {
+			if (schemaVersion < 3) {
 				delete markdown.lineNumbers;
-				if (payload.schemaVersion === 1) {
-					const images = legacy.images as Record<string, unknown> | undefined;
-					if (!images || Array.isArray(images)) {
-						throw new Error("settings-center-transfer-import-invalid");
-					}
+				if (schemaVersion === 1) {
+					const images = importRecord(settings.images);
 					images.maxImageSizeMb = 5;
 					images.titleDisplay =
 						images.captionMode === "filename" ? "filename" : "none";
@@ -197,45 +179,10 @@ export async function readImportedSettings(
 				}
 			}
 		}
-		importedSettings = legacy;
 	}
-	if (payload.schemaVersion < 10) {
-		if (
-			!importedSettings ||
-			typeof importedSettings !== "object" ||
-			Array.isArray(importedSettings)
-		) {
-			throw new Error("settings-center-transfer-import-invalid");
-		}
-		const migrated = structuredClone(importedSettings) as Record<
-			string,
-			unknown
-		>;
-		const images = migrated.images;
-		if (!images || typeof images !== "object" || Array.isArray(images)) {
-			throw new Error("settings-center-transfer-import-invalid");
-		}
-		(images as Record<string, unknown>).wechatPngExportEnabled = false;
-		importedSettings = migrated;
-	}
-	const isLegacyTransfer = payload.schemaVersion < 12;
-	if (isLegacyTransfer) {
-		if (
-			!importedSettings ||
-			typeof importedSettings !== "object" ||
-			Array.isArray(importedSettings)
-		) {
-			throw new Error("settings-center-transfer-import-invalid");
-		}
-		const migrated = structuredClone(importedSettings) as Record<
-			string,
-			unknown
-		>;
-		const images = migrated.images;
-		if (!images || typeof images !== "object" || Array.isArray(images)) {
-			throw new Error("settings-center-transfer-import-invalid");
-		}
-		const imageSettings = images as Record<string, unknown>;
+	if (schemaVersion < 12) {
+		const imageSettings = importRecord(settings.images);
+		if (schemaVersion < 10) imageSettings.wechatPngExportEnabled = false;
 		if ("uploadFormats" in imageSettings) {
 			imageSettings.uploadFormats = migrateLegacyImageUploadFormats(
 				imageSettings.uploadFormats,
@@ -259,9 +206,14 @@ export async function readImportedSettings(
 				imageSettings.fileNameRule,
 			);
 		}
-		importedSettings = migrated;
 	}
-	return redactImageSecrets(parseSettingsCenterSettings(importedSettings));
+	if (schemaVersion < 13) {
+		if (!("customSummaryLength" in general)) {
+			general.customSummaryLength = DEFAULT_CUSTOM_SUMMARY_LENGTH;
+		}
+		if (general.summaryMode === "auto-100") general.summaryMode = "auto-120";
+	}
+	return redactImageSecrets(parseSettingsCenterSettings(settings));
 }
 
 function TransferDialog({
@@ -497,7 +449,7 @@ export function TransferSettingsPage({
 			const blob = new Blob(
 				[
 					JSON.stringify(
-						{ schemaVersion: 12, settings: redactImageSecrets(settings) },
+						{ schemaVersion: TRANSFER_SCHEMA_VERSION, settings: redactImageSecrets(settings) },
 						null,
 						2,
 					),

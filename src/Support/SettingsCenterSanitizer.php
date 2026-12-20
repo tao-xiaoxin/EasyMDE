@@ -111,6 +111,10 @@ final class SettingsCenterSanitizer {
 		return $result;
 	}
 
+	public static function is_valid_summary_length( $value ) {
+		return is_int( $value ) && $value >= 1 && $value <= 160;
+	}
+
 	public function sanitize_settings(
 		array $input,
 		array $defaults,
@@ -119,6 +123,9 @@ final class SettingsCenterSanitizer {
 		SettingsCenterShortcuts $shortcuts
 	) {
 		if ( isset( $input['general'] ) && is_array( $input['general'] ) ) {
+			if ( array_key_exists( 'customSummaryLength', $input['general'] ) && ! self::is_valid_summary_length( $input['general']['customSummaryLength'] ) ) {
+				return $this->invalid_payload_error();
+			}
 			foreach ( array( 'applyEditorThemeToFrontend', 'showPublishedCodeCopyButton' ) as $boolean_field ) {
 				if ( array_key_exists( $boolean_field, $input['general'] ) && ! is_bool( $input['general'][ $boolean_field ] ) ) {
 					return $this->invalid_payload_error();
@@ -188,7 +195,7 @@ final class SettingsCenterSanitizer {
 		}
 
 		foreach ( $settings['general'] as $key => $value ) {
-			$settings['general'][ $key ] = is_bool( $value ) ? $value : $this->bounded_text( $value, 80 );
+			$settings['general'][ $key ] = is_bool( $value ) || is_int( $value ) ? $value : $this->bounded_text( $value, 80 );
 		}
 		foreach ( $settings['markdown'] as $key => $value ) {
 			$settings['markdown'][ $key ] = is_bool( $value ) ? $value : $this->bounded_text( $value, 120 );
@@ -293,7 +300,9 @@ final class SettingsCenterSanitizer {
 				),
 				'summaryMode'       => array(
 					'auto-55'  => 'auto-55',
-					'auto-100' => 'auto-100',
+					'auto-100' => 'auto-120',
+					'auto-120' => 'auto-120',
+					'custom'   => 'custom',
 					'manual'   => 'manual',
 				),
 			),

@@ -149,6 +149,7 @@ function createImmersiveEditorFixture(initial: string, viewportWidth = 1280) {
     showPublishedCodeCopyButton: false,
     statusBarMode: 'compact',
     summaryMode: 'manual',
+    customSummaryLength: 120,
     syncScroll: true
   } satisfies GeneralSettings;
   const strings = new Proxy(

@@ -1,13 +1,16 @@
 import { createElement, useState } from "@wordpress/element";
 import type { ReactNode } from "react";
 import type { SettingsCenterBootstrap } from "../../contracts/bootstrap/settings-center-bootstrap";
-import type {
-	GeneralSettings,
-	StatusBarMode,
-	SummaryMode,
+import {
+	DEFAULT_CUSTOM_SUMMARY_LENGTH,
+	type GeneralSettings,
+	PUBLISH_EXCERPT_LIMIT,
+	type StatusBarMode,
+	type SummaryMode,
 } from "../../contracts/settings-center-settings";
 import {
 	matchesSettingsQuery,
+	SettingsNumberInput,
 	SettingsRow,
 	SettingsSelect,
 	SettingsToggle,
@@ -36,6 +39,7 @@ const DEFAULT_DRAFT: Draft = {
 	applyEditorThemeToFrontend: true,
 	showPublishedCodeCopyButton: true,
 	summaryMode: "auto-55",
+	customSummaryLength: DEFAULT_CUSTOM_SUMMARY_LENGTH,
 };
 
 function NativeSelect({
@@ -77,7 +81,7 @@ export function matchesGeneralSettingsQuery(
 		[s.defaultVisibility],
 		[s.openPreviewAfterPublish, s.openPreviewAfterPublishDescription],
 		[s.showPublishedCodeCopyButton, s.showPublishedCodeCopyButtonDescription],
-		[s.summaryMode, s.summaryModeDescription],
+		[s.summaryMode, s.summaryModeDescription, s.summaryCustom, s.customSummaryLength],
 	];
 
 	return searchFields.some((field) =>
@@ -279,6 +283,7 @@ export function GeneralSettingsPage({
 				<SettingsRow
 					label={s.summaryMode}
 					description={s.summaryModeDescription}
+					searchableText={`${s.summaryCustom} ${s.customSummaryLength}`}
 					query={normalizedQuery}
 				>
 					<NativeSelect
@@ -287,11 +292,27 @@ export function GeneralSettingsPage({
 						onChange={(value) => setValue("summaryMode", value as SummaryMode)}
 						options={[
 							["auto-55", s.summary55],
-							["auto-100", s.summary100],
+							["auto-120", s.summary120],
+							["custom", s.summaryCustom],
 							["manual", s.manualSummary],
 						]}
 					/>
 				</SettingsRow>
+				{draft.summaryMode === "custom" && (
+					<SettingsRow
+						label={s.customSummaryLength}
+						description={s.customSummaryLengthDescription}
+						query={normalizedQuery}
+					>
+						<SettingsNumberInput
+							label={s.customSummaryLength}
+							min={1}
+							max={PUBLISH_EXCERPT_LIMIT}
+							value={draft.customSummaryLength}
+							onChange={(value) => setValue("customSummaryLength", value)}
+						/>
+					</SettingsRow>
+				)}
 			</SettingsSection>
 		</div>
 	);

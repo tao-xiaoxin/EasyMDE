@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "@wordpress/element";
 import { describe, expect, it, vi } from "vitest";
@@ -137,12 +137,48 @@ describe("GeneralSettingsPage", () => {
 		await user.click(select);
 		expect(
 			screen.getAllByRole("option").map((option) => option.textContent),
-		).toEqual(["summary55", "summary100", "manualSummary"]);
+		).toEqual(["summary55", "summary120", "summaryCustom", "manualSummary"]);
 		await user.click(screen.getByRole("option", { name: "manualSummary" }));
 		expect(onChange).toHaveBeenLastCalledWith({
 			...SETTINGS_CENTER_TEST_SETTINGS.general,
 			summaryMode: "manual",
 		});
+	});
+
+	it("shows a bounded length control only for custom automatic summaries", async () => {
+		const user = userEvent.setup();
+		render(<GeneralSettingsPage query="" searchEmptyIllustrationUrl="/plugin/search-empty.png" strings={strings} />);
+		const mode = screen.getByRole("combobox", { name: "summaryMode" });
+		const length = () => screen.queryByRole<HTMLInputElement>("spinbutton", { name: "customSummaryLength" });
+		expect(length()).toBeNull();
+		await user.click(mode);
+		await user.click(screen.getByRole("option", { name: "summaryCustom" }));
+		const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "customSummaryLength" });
+		expect(input.min).toBe("1");
+		expect(input.max).toBe("160");
+		expect(input.value).toBe("120");
+		await user.clear(input);
+		expect(input.value).toBe("");
+		await user.type(input, "73");
+		expect(input.value).toBe("73");
+		await user.clear(input);
+		await user.type(input, "161");
+		await user.tab();
+		expect(input.value).toBe("161");
+		expect(input.validity.rangeOverflow).toBe(true);
+		await user.clear(input);
+		await user.type(input, "73");
+		await user.tab();
+		for (const value of ["0", "161", "1.5"]) {
+			fireEvent.change(input, { target: { value } });
+			expect(input.value).toBe("73");
+		}
+		await user.click(mode);
+		await user.click(screen.getByRole("option", { name: "manualSummary" }));
+		expect(length()).toBeNull();
+		await user.click(mode);
+		await user.click(screen.getByRole("option", { name: "summaryCustom" }));
+		expect(length()?.value).toBe("73");
 	});
 
 	it("places status-bar display immediately after the default editing mode", () => {

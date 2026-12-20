@@ -597,7 +597,7 @@ test("persists the default summary sync method selected with the keyboard", asyn
 		await summaryMode.press("ArrowDown");
 		await summaryMode.press("Enter");
 		await expect(summaryMode).toContainText(
-			/前 100 个字符|first 100 characters/i,
+			/前 120 个字符|first 120 characters/i,
 		);
 
 		await expect(saveButton).toBeEnabled();
@@ -606,7 +606,7 @@ test("persists the default summary sync method selected with the keyboard", asyn
 		await page.reload();
 		await expect(page.locator(".easymde-settings-center")).toBeVisible();
 		await expect(summaryMode).toContainText(
-			/前 100 个字符|first 100 characters/i,
+			/前 120 个字符|first 120 characters/i,
 		);
 	} finally {
 		if (initialOptionName) {

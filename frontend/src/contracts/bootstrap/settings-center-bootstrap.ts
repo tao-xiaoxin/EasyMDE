@@ -6,7 +6,9 @@ import type {
 } from "../settings-center-settings";
 import {
 	IMAGE_UPLOAD_EXTENSIONS,
+	isSummaryLength,
 	SHORTCUT_IDS,
+	SUMMARY_MODES,
 } from "../settings-center-settings";
 import {
 	assertCombinedImageObjectKeyTemplate,
@@ -195,16 +197,19 @@ export function parseSettingsCenterSettings(
 	parseSettingsBooleanFields(general, "general", generalBooleans);
 	assertExactKeys(
 		general,
-		[...Object.keys(generalStrings), ...generalBooleans],
+		[...Object.keys(generalStrings), ...generalBooleans, "customSummaryLength"],
 		"settings-center-general-settings-invalid",
 	);
+	if (!isSummaryLength(general.customSummaryLength)) {
+		throw new Error("settings-center-general-customSummaryLength-invalid");
+	}
 	assertEnumFields(general, "general", {
 		interfaceLanguage: ["zh-CN", "zh-TW", "en-US"],
 		editingMode: ["live-preview", "source", "preview"],
 		statusBarMode: ["detailed", "compact", "hidden"],
 		autoSaveInterval: ["5", "30", "60", "120", "300"],
 		publishVisibility: ["public", "private", "password"],
-		summaryMode: ["auto-55", "auto-100", "manual"],
+		summaryMode: SUMMARY_MODES,
 	});
 
 	const imageStrings = {

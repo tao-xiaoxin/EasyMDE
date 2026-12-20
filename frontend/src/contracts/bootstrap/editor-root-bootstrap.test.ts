@@ -114,6 +114,7 @@ function validBootstrap() {
         showLineNumbers: true,
         statusBarMode: 'detailed',
         summaryMode: 'auto-55',
+        customSummaryLength: 120,
         syncScroll: true
       },
       markdown: { wordWrap: true }
@@ -396,6 +397,14 @@ function validBootstrap() {
 }
 
 describe('parseEditorRootBootstrap', () => {
+  it.each([0, 161, 1.5, '55', null, true])('rejects invalid custom summary length %j', (length) => {
+    const value = validBootstrap();
+    Object.assign(value.settings.general, { summaryMode: 'custom', customSummaryLength: length });
+    expect(() => parseEditorRootBootstrap(value)).toThrowError(
+      expect.objectContaining({ code: 'editor-root-settings-invalid' })
+    );
+  });
+
   it.each([11, 13, 14, 16, 17, 'unsupported'] as const)(
     'accepts the explicit reference label case-fold profile %s',
     (profile) => {

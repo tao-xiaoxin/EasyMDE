@@ -7,7 +7,7 @@ import {
 	useState,
 } from "@wordpress/element";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
-import { Check, ChevronDown } from "../../generated/lucide-icons";
+import { Check, ChevronDown, Minus, Plus } from "../../generated/lucide-icons";
 
 type SearchField = ReadonlyArray<string | undefined>;
 
@@ -390,6 +390,70 @@ export function UnavailableSettingsNotice({
 	);
 }
 
+export function SettingsNumberInput({
+	label,
+	max,
+	min,
+	onChange,
+	unit,
+	value,
+}: {
+	label: string;
+	max: number;
+	min: number;
+	onChange: (value: number) => void;
+	unit?: string;
+	value: number;
+}) {
+	const [invalidText, setInvalidText] = useState<string | null>(null);
+	const commit = (next: number) => {
+		setInvalidText(null);
+		onChange(next);
+	};
+	return (
+		<div className="easymde-settings-center__number-stepper">
+			<button
+				type="button"
+				aria-label={`${label} - 1`}
+				disabled={value === min}
+				onClick={() => commit(value - 1)}
+			>
+				<Minus size={16} />
+			</button>
+			<span className="easymde-settings-center__number-value">
+				<input
+					className="easymde-settings-center__number-input"
+					type="number"
+					min={min}
+					max={max}
+					step={1}
+					aria-label={label}
+					required
+					aria-invalid={invalidText !== null}
+					value={invalidText ?? value}
+					onChange={(event) => {
+						const input = event.currentTarget;
+						if (input.validity.valid) {
+							commit(input.valueAsNumber);
+						} else if (input.matches(":focus")) {
+							setInvalidText(input.value);
+						}
+					}}
+				/>
+				{unit ? <span aria-hidden="true">{unit}</span> : null}
+			</span>
+			<button
+				type="button"
+				aria-label={`${label} + 1`}
+				disabled={value === max}
+				onClick={() => commit(value + 1)}
+			>
+				<Plus size={16} />
+			</button>
+		</div>
+	);
+}
+
 export function SettingsRow({
 	children,
 	description,
@@ -407,7 +471,7 @@ export function SettingsRow({
 	searchableText?: string;
 	searchGroup?: string;
 }) {
-	if (!matchesSettingsQuery(query, [label, description])) return null;
+	if (!matchesSettingsQuery(query, [label, description, searchableText])) return null;
 
 	const className = [
 		"easymde-settings-center__row",

@@ -458,29 +458,27 @@ export function setImageHostingEnabledSetting(value) {
   ]);
 }
 
-const summaryModes = new Set(['auto-55', 'auto-100', 'manual']);
-
-export function summaryModeSetting() {
-  const value = runWp([
-    'eval',
-    '$repository = new \\EasyMDE\\Support\\SettingsCenterRepository( new \\EasyMDE\\Support\\Options(), new \\EasyMDE\\Support\\ToolbarRegistry() ); $settings = $repository->get_settings(); echo $settings["general"]["summaryMode"];'
-  ]);
-
-  if (!summaryModes.has(value)) {
-    throw new Error('summary-mode-setting-invalid');
+function assertSummarySettings({ summaryMode, customSummaryLength }) {
+  if (!['auto-55', 'auto-120', 'custom', 'manual'].includes(summaryMode)
+    || !Number.isInteger(customSummaryLength) || customSummaryLength < 1 || customSummaryLength > 160) {
+    throw new Error('summary-settings-invalid');
   }
+}
 
+export function summarySettings() {
+  const value = JSON.parse(runWp([
+    'eval',
+    '$repository = new \\EasyMDE\\Support\\SettingsCenterRepository( new \\EasyMDE\\Support\\Options(), new \\EasyMDE\\Support\\ToolbarRegistry() ); $general = $repository->get_settings()["general"]; echo wp_json_encode( array_intersect_key( $general, array_flip( array( "summaryMode", "customSummaryLength" ) ) ) );'
+  ]));
+  assertSummarySettings(value);
   return value;
 }
 
-function setSummaryModeSetting(value) {
-  if (!summaryModes.has(value)) {
-    throw new Error('summary-mode-setting-invalid');
-  }
-
+function restoreSummarySettings(value) {
+  assertSummarySettings(value);
   runWp([
     'eval',
-    `$repository = new \\EasyMDE\\Support\\SettingsCenterRepository( new \\EasyMDE\\Support\\Options(), new \\EasyMDE\\Support\\ToolbarRegistry() ); $settings = $repository->get_settings(); $settings["general"]["summaryMode"] = ${JSON.stringify(value)}; $result = $repository->update_settings( $settings ); if ( is_wp_error( $result ) ) { fwrite( STDERR, $result->get_error_code() ); exit( 1 ); }`
+    `$repository = new \\EasyMDE\\Support\\SettingsCenterRepository( new \\EasyMDE\\Support\\Options(), new \\EasyMDE\\Support\\ToolbarRegistry() ); $settings = $repository->get_settings(); $settings["general"]["summaryMode"] = ${JSON.stringify(value.summaryMode)}; $settings["general"]["customSummaryLength"] = ${value.customSummaryLength}; $result = $repository->update_settings( $settings ); if ( is_wp_error( $result ) ) { fwrite( STDERR, $result->get_error_code() ); exit( 1 ); }`
   ]);
 }
 
@@ -1016,8 +1014,8 @@ export function registerEditorWorkflowHooks() {
         ...(Number.isSafeInteger(testInfo.easymdeOriginalImageSizeMb)
           ? [() => setImageSizeSettingMb(testInfo.easymdeOriginalImageSizeMb)]
           : []),
-        ...(summaryModes.has(testInfo.easymdeOriginalSummaryMode)
-          ? [() => setSummaryModeSetting(testInfo.easymdeOriginalSummaryMode)]
+        ...(testInfo.easymdeOriginalSummarySettings
+          ? [() => restoreSummarySettings(testInfo.easymdeOriginalSummarySettings)]
           : []),
         ...(testInfo.easymdeOriginalEditorDisplaySettings
           ? [() => setEditorDisplaySettings(

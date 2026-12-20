@@ -295,6 +295,13 @@ export function SettingsCenterRoot({
 								if (saveConflict) {
 									void reloadLatestSettings();
 								} else {
+									const invalid = scrollContainerRef.current?.querySelector<HTMLInputElement>(
+										'input[type="number"]:invalid',
+									);
+									if (invalid) {
+										invalid.reportValidity();
+										return;
+									}
 									void saveSettings(event.currentTarget);
 								}
 							}}

@@ -140,12 +140,13 @@ describe('EditorRoot publish and appearance', () => {
 
   it.each([
     ['auto-55', 55],
-    ['auto-100', 100]
+    ['auto-120', 120],
+    ['custom', 73]
   ] as const)(
     'derives the %s publish excerpt from the current Markdown without writing before confirmation',
     async (summaryMode, characterLimit) => {
       const props = fixture();
-      const markdown = '摘😀'.repeat(60);
+      const markdown = '摘😀'.repeat(81);
       const expected = Array.from(markdown).slice(0, characterLimit).join('');
       props.submissionField.value = markdown;
       props.submissionField.defaultValue = markdown;
@@ -157,7 +158,7 @@ describe('EditorRoot publish and appearance', () => {
         <EditorRoot
           {...props}
           settings={{
-            general: { ...props.settings.general, summaryMode },
+            general: { ...props.settings.general, summaryMode, customSummaryLength: 73 },
             markdown: props.settings.markdown
           }}
         />

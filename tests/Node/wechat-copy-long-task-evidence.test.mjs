@@ -110,3 +110,13 @@ test('the JUnit attachment points to a file containing only relative copy timing
     longTasks: [{ startMs: 15, endMs: 79, overlaps: [overlap('before-clipboard-probe-arm', 15, 79)] }]
   });
 });
+
+test('an unwritable timing file reports the missing attachment without replacing the copy failure', async () => {
+  const annotations = [];
+  const original = new Error('copy failed');
+  await assert.rejects(async () => {
+    await attachCopyLongTaskWindow({ outputPath: () => tmpdir(), annotations }, { ...window, tasks: [] });
+    throw original;
+  }, (error) => error === original);
+  assert.deepEqual(annotations, [{ type: 'attachment-error', description: 'wechat-copy-long-task-window.json' }]);
+});

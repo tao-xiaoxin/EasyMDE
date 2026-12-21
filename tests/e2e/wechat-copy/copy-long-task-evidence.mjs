@@ -61,7 +61,13 @@ export function summarizeCopyLongTaskWindow({
 // The CI JUnit reporter only links attachments backed by files.
 export async function attachCopyLongTaskWindow(testInfo, observation) {
   const name = 'wechat-copy-long-task-window.json';
-  const path = testInfo.outputPath(name);
-  await writeFile(path, JSON.stringify(summarizeCopyLongTaskWindow(observation)), 'utf8');
-  await testInfo.attach(name, { path, contentType: 'application/json' });
+  const summary = JSON.stringify(summarizeCopyLongTaskWindow(observation));
+  try {
+    const path = testInfo.outputPath(name);
+    await writeFile(path, summary, 'utf8');
+    await testInfo.attach(name, { path, contentType: 'application/json' });
+  } catch {
+    // Keep the copy assertion primary and avoid exposing filesystem paths.
+    testInfo.annotations.push({ type: 'attachment-error', description: name });
+  }
 }

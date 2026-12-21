@@ -226,10 +226,14 @@ export async function runThemeProjectionScenario3({ baseURL, context, login, pag
       );
       await expect(immersivePreview).toBeVisible();
       await waitForPreviewVisualReadiness(page);
+      const actions = page.locator('.easymde-immersive-secondary-actions');
+      const copyButton = actions.getByRole('button', { name: labels.wechat, exact: true });
+      // The same button stays usable while showing feedback from the previous copy.
+      const repeatCopyButton = copyButton.or(actions.getByRole('button', { name: labels.wechatCopied, exact: true }));
       const splitSource = await readNativeCodeSurfaceEvidence(page);
       await copyMode({
         article,
-        button: page.getByRole('button', { name: labels.wechat, exact: true }),
+        button: copyButton,
         codeTheme,
         expectedSurfaces: null,
         label: codeTheme.id + '/' + article.id + '/split',
@@ -244,7 +248,7 @@ export async function runThemeProjectionScenario3({ baseURL, context, login, pag
       const previewSource = await readNativeCodeSurfaceEvidence(page);
       await copyMode({
         article,
-        button: page.getByRole('button', { name: labels.wechat, exact: true }),
+        button: repeatCopyButton,
         codeTheme,
         expectedSurfaces: null,
         label: codeTheme.id + '/' + article.id + '/preview',
@@ -258,7 +262,7 @@ export async function runThemeProjectionScenario3({ baseURL, context, login, pag
       const sourceBefore = await page.locator('#easymde-source').inputValue();
       await copyMode({
         article,
-        button: page.getByRole('button', { name: labels.wechat, exact: true }),
+        button: repeatCopyButton,
         codeTheme,
         expectedSurfaces: ordinarySurfaces,
         label: codeTheme.id + '/' + article.id + '/source',

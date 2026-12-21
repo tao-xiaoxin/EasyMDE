@@ -52,15 +52,23 @@ download_wordpress() {
 }
 
 download_tests() {
-	local tag
-	tag="tags/${WP_VERSION}"
+	local tag="${WP_VERSION}"
+	if [[ "${tag}" =~ ^[0-9]+\.[0-9]+$ ]]; then
+		tag="${tag}.0"
+	fi
+	local source="wordpress-develop-${tag}"
 
 	rm -rf "${WP_TESTS_DIR}"
 	mkdir -p "${WP_TESTS_DIR}"
 
-	svn export --quiet "https://develop.svn.wordpress.org/${tag}/tests/phpunit/includes" "${WP_TESTS_DIR}/includes"
-	svn export --quiet "https://develop.svn.wordpress.org/${tag}/tests/phpunit/data" "${WP_TESTS_DIR}/data"
-	svn export --quiet "https://develop.svn.wordpress.org/${tag}/wp-tests-config-sample.php" "${WP_TESTS_DIR}/wp-tests-config.php"
+	curl -fsSL "https://codeload.github.com/WordPress/wordpress-develop/tar.gz/refs/tags/${tag}" |
+		tar -xzf - --strip-components=1 -C "${WP_TESTS_DIR}" \
+			"${source}/tests/phpunit/includes" \
+			"${source}/tests/phpunit/data" \
+			"${source}/wp-tests-config-sample.php"
+	mv "${WP_TESTS_DIR}/tests/phpunit/"{includes,data} "${WP_TESTS_DIR}/"
+	rmdir "${WP_TESTS_DIR}/tests/phpunit" "${WP_TESTS_DIR}/tests"
+	mv "${WP_TESTS_DIR}/wp-tests-config-sample.php" "${WP_TESTS_DIR}/wp-tests-config.php"
 }
 
 create_database() {

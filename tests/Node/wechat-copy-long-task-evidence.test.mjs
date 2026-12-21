@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { assertCopyLongTaskWindows, readCopyOperationWindow, summarizeCopyLongTaskWindow } from '../e2e/wechat-copy/copy-long-task-evidence.mjs';
+import { assertCopyLongTaskWindows, attachCopyLongTaskWindow, readCopyOperationWindow, summarizeCopyLongTaskWindow } from '../e2e/wechat-copy/copy-long-task-evidence.mjs';
 
 const window = { startedAt: 100, stoppedAt: 200, armedAt: 110, clickAt: 120, writeAt: 140, pendingAt: 160 };
 
@@ -88,4 +91,22 @@ test('the matrix gate rejects a Long Task after terminal status in the whole obs
     message: /^copy whole-window long tasks\b/u
   });
   assert.deepEqual(assertCopyLongTaskWindows({ ...observation, tasks: [] }, 'copy').longTasks, []);
+});
+
+test('the JUnit attachment points to a file containing only relative copy timings', async (t) => {
+  const output = await mkdtemp(join(tmpdir(), 'wechat-copy-evidence-'));
+  t.after(() => rm(output, { recursive: true }));
+  const name = 'wechat-copy-long-task-window.json';
+  const observation = { startedAt: 100, stoppedAt: 200, tasks: [[115, 64]], payload: 'not for the report' };
+  const attachments = [];
+  await attachCopyLongTaskWindow({
+    outputPath: (file) => join(output, file),
+    attach: (file, options) => attachments.push({ file, ...options })
+  }, observation);
+  const path = join(output, name);
+  assert.deepEqual(attachments, [{ file: name, path, contentType: 'application/json' }]);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {
+    phases: [overlap('before-clipboard-probe-arm', 0, 100)],
+    longTasks: [{ startMs: 15, endMs: 79, overlaps: [overlap('before-clipboard-probe-arm', 15, 79)] }]
+  });
 });

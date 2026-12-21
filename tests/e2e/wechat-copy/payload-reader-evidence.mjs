@@ -140,6 +140,8 @@ export async function readNativeCodeSurfaceEvidence(
       return characters;
     };
     const readPaintedLines = (code, documentRef) => {
+      // Live ranges add work to later DOM mutations. Only the measured rect needs to survive each glyph.
+      const range = documentRef.createRange();
       const lineTops = [];
       let lastRect = null;
       const walker = documentRef.createTreeWalker(code, NodeFilter.SHOW_TEXT);
@@ -149,7 +151,6 @@ export async function readNativeCodeSurfaceEvidence(
         for (let offset = 0; offset < value.length; offset += 1) {
           const character = value[offset];
           if (character === '\u2060' || /\s/u.test(character)) continue;
-          const range = documentRef.createRange();
           range.setStart(node, offset);
           range.setEnd(node, offset + 1);
           const rect = range.getBoundingClientRect();

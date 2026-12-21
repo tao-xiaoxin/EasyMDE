@@ -19,7 +19,7 @@ import { waitForPreviewVisualReadiness } from "./editor-session.mjs";
 import { assertNativeCodePayloadMatches } from "./payload-geometry-oracle.mjs";
 import { copyNativePayload } from "./copy-driver.mjs";
 import { beginCopyLongTaskProbe, stopCopyLongTaskProbe } from './copy-long-task-probe.mjs';
-import { assertCopyLongTaskWindows, summarizeCopyLongTaskWindow } from "./copy-long-task-evidence.mjs";
+import { assertCopyLongTaskWindows, attachCopyLongTaskWindow } from "./copy-long-task-evidence.mjs";
 
 export async function runThemeProjectionScenario3({ baseURL, context, login, page, test, testInfo }) {
 
@@ -141,12 +141,7 @@ export async function runThemeProjectionScenario3({ baseURL, context, login, pag
         expect(payload.metrics.writeActivation, label + ' activation').toBe(true);
         ({ operationWindow, longTasks } = assertCopyLongTaskWindows(observation, label));
       } catch (error) {
-        if (observation) {
-          await testInfo.attach('wechat-copy-long-task-window.json', {
-            body: JSON.stringify(summarizeCopyLongTaskWindow(observation)),
-            contentType: 'application/json'
-          });
-        }
+        if (observation) await attachCopyLongTaskWindow(testInfo, observation);
         throw error;
       }
       assertCodeText(payload, label);

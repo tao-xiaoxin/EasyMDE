@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 
 export function assertCopyLongTaskWindows(observation, label) {
   const operationWindow = readCopyOperationWindow(observation);
@@ -55,4 +56,12 @@ export function summarizeCopyLongTaskWindow({
     return { startMs, endMs, overlaps };
   });
   return { phases, longTasks };
+}
+
+// The CI JUnit reporter only links attachments backed by files.
+export async function attachCopyLongTaskWindow(testInfo, observation) {
+  const name = 'wechat-copy-long-task-window.json';
+  const path = testInfo.outputPath(name);
+  await writeFile(path, JSON.stringify(summarizeCopyLongTaskWindow(observation)), 'utf8');
+  await testInfo.attach(name, { path, contentType: 'application/json' });
 }

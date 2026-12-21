@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -38,66 +38,48 @@ function makeFakeBin(root, commands) {
   return bin;
 }
 
-function makeWordPressInstallerFakeBin(root) {
+function makeInstallerFixture(t, tag) {
+  const root = makeTempRoot('easymde-test-installer-');
+  const core = makeTempRoot('easymde-core-');
+  const tests = makeTempRoot('easymde-tests-lib-');
+  t.after(() => {
+    for (const dir of [root, core, tests]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const source = `wordpress-develop-${tag}`;
+  const phpunit = join(root, source, 'tests/phpunit');
+  writeFile(join(root, 'wordpress/wp-settings.php'), 'core');
+  writeFile(join(phpunit, 'includes/bootstrap.php'), 'bootstrap');
+  writeFile(join(phpunit, 'data/images/test.jpg'), 'image');
+  writeFile(join(phpunit, 'tests/unrelated.php'));
+  writeFile(join(root, source, 'wp-tests-config-sample.php'), [
+    '<?php',
+    "define( 'ABSPATH', dirname( __FILE__ ) . '/src/' );",
+    "define( 'DB_NAME', 'youremptytestdbnamehere' );",
+    "define( 'DB_USER', 'yourusernamehere' );",
+    "define( 'DB_PASSWORD', 'yourpasswordhere' );",
+    "define( 'DB_HOST', 'localhost' );"
+  ].join('\n'));
+
   const bin = join(root, 'bin');
-  mkdirSync(bin, { recursive: true });
+  const log = join(root, 'command.log');
+  writeFile(join(bin, 'curl'), [
+    '#!/usr/bin/env bash',
+    'set -e',
+    'url="${@: -1}"',
+    `echo "$url" >> "${log}"`,
+    'case "$url" in',
+    `  https://wordpress.org/*) tar -czf - -C "${root}" wordpress ;;`,
+    `  https://codeload.github.com/*) tar -czf - -C "${root}" "${source}"; exit "\${TEST_DOWNLOAD_STATUS:-0}" ;;`,
+    '  *) exit 1 ;;',
+    'esac'
+  ].join('\n'));
+  writeFile(join(bin, 'mysql'), `#!/usr/bin/env bash\necho mysql >> "${log}"\n`);
+  chmodSync(join(bin, 'curl'), 0o755);
+  chmodSync(join(bin, 'mysql'), 0o755);
 
-  writeFile(
-    join(bin, 'curl'),
-    [
-      '#!/usr/bin/env bash',
-      `echo "curl $*" >> "${join(root, 'command.log')}"`,
-      'printf ""'
-    ].join('\n')
-  );
-  writeFile(
-    join(bin, 'tar'),
-    [
-      '#!/usr/bin/env bash',
-      `echo "tar $*" >> "${join(root, 'command.log')}"`,
-      'target=""',
-      'while [ "$#" -gt 0 ]; do',
-      '  if [ "$1" = "-C" ]; then',
-      '    shift',
-      '    target="$1"',
-      '  fi',
-      '  shift || true',
-      'done',
-      '[ -n "$target" ] && mkdir -p "$target"'
-    ].join('\n')
-  );
-  writeFile(
-    join(bin, 'svn'),
-    [
-      '#!/usr/bin/env bash',
-      `echo "svn $*" >> "${join(root, 'command.log')}"`,
-      'destination="${@: -1}"',
-      'if [[ "$destination" == */wp-tests-config.php ]]; then',
-      '  mkdir -p "$(dirname "$destination")"',
-      '  cat > "$destination" <<\'CONFIG\'',
-      '<?php',
-      "define( 'ABSPATH', dirname( __FILE__ ) . '/src/' );",
-      "define( 'DB_NAME', 'youremptytestdbnamehere' );",
-      "define( 'DB_USER', 'yourusernamehere' );",
-      "define( 'DB_PASSWORD', 'yourpasswordhere' );",
-      "define( 'DB_HOST', 'localhost' );",
-      'CONFIG',
-      'else',
-      '  mkdir -p "$destination"',
-      'fi'
-    ].join('\n')
-  );
-  writeFile(
-    join(bin, 'mysql'),
-    [
-      '#!/usr/bin/env bash',
-      `echo "mysql $*" >> "${join(root, 'command.log')}"`
-    ].join('\n')
-  );
-
-  ['curl', 'tar', 'svn', 'mysql'].forEach((command) => chmodSync(join(bin, command), 0o755));
-
-  return bin;
+  const env = { PATH: `${bin}:${process.env.PATH}`, WP_CORE_DIR: core, WP_TESTS_DIR: tests };
+  return { core, tests, phpunit, log, env };
 }
 
 function runScript(script, args, options = {}) {
@@ -307,7 +289,7 @@ test('destructive script safety logic is shared instead of copied into setup scr
 test('WordPress test installer rejects unsafe core and tests paths before downloads', () => {
   const root = makeTempRoot('easymde-test-installer-');
   const sentinel = join(root, 'sentinel.txt');
-  const fakeBin = makeFakeBin(root, ['curl', 'svn', 'tar', 'mysql']);
+  const fakeBin = makeFakeBin(root, ['curl', 'tar', 'mysql']);
 
   try {
     writeFile(sentinel, 'keep me');
@@ -338,7 +320,7 @@ test('WordPress test installer rejects arbitrary absolute easymde paths before d
   const root = makeTempRoot('easymde-test-installer-');
   const unsafeCoreDir = join(repoRoot, 'easymde-review-core');
   const sentinel = join(unsafeCoreDir, 'sentinel.txt');
-  const fakeBin = makeFakeBin(root, ['curl', 'svn', 'tar', 'mysql']);
+  const fakeBin = makeFakeBin(root, ['curl', 'tar', 'mysql']);
 
   try {
     writeFile(sentinel, 'keep me');
@@ -367,7 +349,7 @@ test('WordPress test installer rejects arbitrary absolute easymde paths before d
 
 test('WordPress test installer rejects crafted database names before mysql', () => {
   const root = makeTempRoot('easymde-test-installer-');
-  const fakeBin = makeFakeBin(root, ['curl', 'svn', 'tar', 'mysql']);
+  const fakeBin = makeFakeBin(root, ['curl', 'tar', 'mysql']);
   const unsafeName = 'easymde_bad`; DROP DATABASE wordpress; --';
 
   try {
@@ -393,7 +375,7 @@ test('WordPress test installer rejects crafted database names before mysql', () 
 
 test('WordPress test installer rejects non-test EasyMDE database names before mysql', () => {
   const root = makeTempRoot('easymde-test-installer-');
-  const fakeBin = makeFakeBin(root, ['curl', 'svn', 'tar', 'mysql']);
+  const fakeBin = makeFakeBin(root, ['curl', 'tar', 'mysql']);
 
   try {
     const result = runScript(
@@ -416,38 +398,42 @@ test('WordPress test installer rejects non-test EasyMDE database names before my
   }
 });
 
-test('WordPress test installer escapes sed replacement values in generated config', () => {
-  const root = makeTempRoot('easymde-test-installer-');
-  const fakeBin = makeWordPressInstallerFakeBin(root);
-  const wpCoreDir = makeTempRoot('easymde-core-');
-  const wpTestsDir = makeTempRoot('easymde-tests-lib-');
-  const dbUser = 'user/with&slash\\name';
-  const dbPass = 'pa/ss&\\word';
-  const dbHost = '127.0.0.1:3306';
-
-  try {
-    const result = runScript(
-      'scripts/install-wp-tests.sh',
-      ['easymde_phpunit', dbUser, dbPass, dbHost, '6.7'],
-      {
-        env: {
-          PATH: `${fakeBin}:${process.env.PATH}`,
-          WP_CORE_DIR: wpCoreDir,
-          WP_TESTS_DIR: wpTestsDir
-        }
-      }
-    );
+for (const [version, tag] of [['6.7', '6.7.0'], ['6.7.2', '6.7.2']]) {
+  test(`WordPress test installer installs ${version} from one develop archive and escapes config values`, (t) => {
+    const { core, tests, log, env } = makeInstallerFixture(t, tag);
+    const dbUser = 'user/with&slash\\name';
+    const dbPass = 'pa/ss&\\word';
+    const dbHost = '127.0.0.1:3306';
+    const result = runScript('scripts/install-wp-tests.sh', ['easymde_phpunit', dbUser, dbPass, dbHost, version], { env });
 
     assert.equal(result.status, 0, result.stderr);
-
-    const config = readFileSync(join(wpTestsDir, 'wp-tests-config.php'), 'utf8');
-    assert.match(config, new RegExp(wpCoreDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
+      `https://wordpress.org/wordpress-${version}.tar.gz`,
+      `https://codeload.github.com/WordPress/wordpress-develop/tar.gz/refs/tags/${tag}`,
+      'mysql'
+    ]);
+    assert.equal(readFileSync(join(core, 'wp-settings.php'), 'utf8'), 'core');
+    assert.deepEqual(readdirSync(tests).sort(), ['data', 'includes', 'wp-tests-config.php']);
+    assert.equal(readFileSync(join(tests, 'includes/bootstrap.php'), 'utf8'), 'bootstrap');
+    assert.equal(readFileSync(join(tests, 'data/images/test.jpg'), 'utf8'), 'image');
+    const config = readFileSync(join(tests, 'wp-tests-config.php'), 'utf8');
+    assert.ok(config.includes(core), config);
     assert.ok(config.includes(dbUser), config);
     assert.ok(config.includes(dbPass), config);
     assert.ok(config.includes(dbHost), config);
-  } finally {
-    rmSync(wpCoreDir, { recursive: true, force: true });
-    rmSync(wpTestsDir, { recursive: true, force: true });
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  });
+}
+
+for (const failure of ['download', 'extraction']) {
+  test(`WordPress test installer stops before mysql on develop archive ${failure} failure`, (t) => {
+    const { phpunit, log, env } = makeInstallerFixture(t, '6.7.0');
+    if (failure === 'download') env.TEST_DOWNLOAD_STATUS = '22';
+    else rmSync(join(phpunit, 'data'), { recursive: true });
+
+    const result = runScript('scripts/install-wp-tests.sh', ['easymde_phpunit', 'root', 'root', '127.0.0.1', '6.7'], { env });
+    assert.notEqual(result.status, 0);
+    const commands = readFileSync(log, 'utf8');
+    assert.match(commands, /wordpress-develop/);
+    assert.doesNotMatch(commands, /mysql/);
+  });
+}

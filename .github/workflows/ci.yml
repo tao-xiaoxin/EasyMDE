@@ -150,8 +150,8 @@ jobs:
           restore-keys: |
             composer-${{ runner.os }}-
 
-      - name: Install test tools
-        run: sudo apt-get update && sudo apt-get install -y default-mysql-client subversion
+      - name: Install MySQL client
+        run: sudo apt-get update && sudo apt-get install -y default-mysql-client
 
       - name: Install PHP dependencies
         run: composer install --no-interaction --no-progress --prefer-dist

@@ -126,6 +126,10 @@ final class AdminAssets {
 			array(),
 			$this->get_static_asset_version( 'assets/css/admin/toolbar.css' )
 		);
+		$admin_color_css = AdminColorScheme::get_inline_css();
+		if ( '' !== $admin_color_css ) {
+			wp_add_inline_style( 'easymde-admin-toolbar', $admin_color_css );
+		}
 		wp_enqueue_style(
 			'easymde-admin-popover',
 			Asset::url( 'assets/css/admin/popover.css' ),

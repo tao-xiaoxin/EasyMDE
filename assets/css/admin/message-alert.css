@@ -128,7 +128,7 @@
 }
 
 .easymde-editor-message-alert__close:focus-visible {
-	outline: 2px solid #2271b1;
+	outline: 2px solid var(--easymde-admin-accent, #2271b1);
 	outline-offset: -2px;
 }
 

@@ -142,11 +142,11 @@ test('immersive Custom CSS tabs own their geometry and interaction states', () =
   );
   assert.match(
     css,
-    /\.easymde-immersive-custom-css-categories button:focus-visible,[\s\S]*?\.easymde-immersive-custom-css-targets button:focus-visible\s*\{[^}]*outline:\s*0;[^}]*box-shadow:\s*0 0 0 2px #cfe0ff;/s
+    /\.easymde-immersive-custom-css-categories button:focus-visible,[\s\S]*?\.easymde-immersive-custom-css-targets button:focus-visible\s*\{[^}]*outline:\s*0;[^}]*box-shadow:\s*0 0 0 2px var\(--easymde-admin-accent-border, #cfe0ff\);/s
   );
   assert.match(
     css,
-    /\.easymde-immersive-custom-css-categories button\[aria-selected="true"\]:focus-visible,[\s\S]*?\.easymde-immersive-custom-css-targets button\[aria-selected="true"\]:focus-visible\s*\{[^}]*box-shadow:\s*0 0 0 2px #cfe0ff,\s*0 1px 3px rgba\(38, 53, 78, \.1\);/s
+    /\.easymde-immersive-custom-css-categories button\[aria-selected="true"\]:focus-visible,[\s\S]*?\.easymde-immersive-custom-css-targets button\[aria-selected="true"\]:focus-visible\s*\{[^}]*box-shadow:\s*0 0 0 2px var\(--easymde-admin-accent-border, #cfe0ff\),\s*0 1px 3px rgba\(38, 53, 78, \.1\);/s
   );
 });
 
@@ -1040,7 +1040,7 @@ test('ordinary editor settings combines theme and font controls in one responsiv
   );
   assert.match(
     popover,
-    /\.easymde-ordinary-select-options \[role="option"\]\.is-active\s*\{[^}]*background:\s*#eef5fb;/s
+    /\.easymde-ordinary-select-options \[role="option"\]\.is-active\s*\{[^}]*background:\s*var\(--easymde-chrome-accent-soft, #eef5fb\);/s
   );
   assert.match(
     popover,
@@ -1159,7 +1159,7 @@ test('context menu CSS keeps system/CJK typography, compact items, and clipped t
   const glass = cssRule(css, '.easymde-editor-context-menu::before');
   assertDeclaration(viewport, '--easymde-context-menu-background', '#fff');
   assertDeclaration(viewport, '--easymde-context-menu-border', '#dfe4ea');
-  assertDeclaration(viewport, '--easymde-context-menu-focus', '#2271b1');
+  assertDeclaration(viewport, '--easymde-context-menu-focus', 'var(--easymde-admin-accent, #2271b1)');
   assertDeclaration(viewport, '--easymde-context-menu-foreground', '#1d2327');
   assertDeclaration(viewport, '--easymde-context-menu-muted', '#646970');
   assert.match(
@@ -1212,7 +1212,7 @@ test('context menu CSS keeps system/CJK typography, compact items, and clipped t
   assertDeclaration(submenu, 'max-inline-size', /min\(324px, calc\(100vw - 16px\)\)/);
   assertDeclaration(submenu, 'min-inline-size', /min\(198px, calc\(100vw - 16px\)\)/);
   assertDeclaration(frame, 'backdrop-filter', /blur\(18px\) saturate\(150%\)/);
-  assertDeclaration(submenu, '--easymde-context-menu-focus', '#2271b1');
+  assertDeclaration(submenu, '--easymde-context-menu-focus', 'var(--easymde-admin-accent, #2271b1)');
   assertDeclaration(submenu, '--easymde-context-menu-foreground', '#1d2327');
   assertDeclaration(submenu, '--easymde-context-menu-muted', '#646970');
   assertDeclaration(submenu, 'color', 'var(--easymde-context-menu-foreground)');
@@ -1353,11 +1353,37 @@ test('immersive publish CSS preserves reference geometry without hiding the pass
   );
   assert.match(
     css,
-    /\.easymde-publish-password input:focus\s*\{[^}]*border-color:\s*#e2e8f0;[^}]*box-shadow:\s*0 0 0 2px #dbeafe;[^}]*outline:\s*0;/s
+    /\.easymde-publish-password input:focus\s*\{[^}]*border-color:\s*#e2e8f0;[^}]*box-shadow:\s*0 0 0 2px var\(--easymde-admin-accent-border, #c5d9ed\);[^}]*outline:\s*0;/s
   );
   assert.match(
     css,
-    /\.easymde-publish-visibility > div\[role="radiogroup"\] input:focus-visible \+ span,[\s\S]*?\.easymde-publish-sticky input:focus-visible \+ span\s*\{[^}]*box-shadow:\s*0 0 0 3px rgba\(37, 99, 235, 0\.18\);/s
+    /\.easymde-publish-visibility > div\[role="radiogroup"\] input:focus-visible \+ span,[\s\S]*?\.easymde-publish-sticky input:focus-visible \+ span\s*\{[^}]*box-shadow:\s*0 0 0 3px rgba\(var\(--easymde-chrome-accent-rgb, 34, 113, 177\), 0\.18\);/s
+  );
+  assert.match(
+    css,
+    /\.easymde-publish-dialog\s*\{[^}]*border:\s*1px solid #eef0f4;[^}]*border-radius:\s*20px;/s,
+    'publish dialog keeps the restored pre-e654cba4 shell'
+  );
+  assert.match(
+    css,
+    /\.easymde-publish-header-hills\s*\{[^}]*height:\s*82px;/s
+  );
+  assert.match(
+    css,
+    /\.easymde-publish-heading-sparkle\s*\{[^}]*fill:\s*#ffb020;/s
+  );
+  assert.match(
+    css,
+    /\.easymde-publish-button-sparkles svg\s*\{[^}]*fill:\s*#fff;/s
+  );
+  assert.match(
+    css,
+    /\.easymde-publish-field > textarea\s*\{[^}]*height:\s*102px;[^}]*min-height:\s*82px;[^}]*max-height:\s*45vh;[^}]*resize:\s*vertical;[^}]*border-radius:\s*12px;/s,
+    'excerpt textarea keeps vertical resizing inside the restored style'
+  );
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.easymde-publish-header-sparkle\s*\{\s*animation:\s*none;/s
   );
   assert.match(
     css,

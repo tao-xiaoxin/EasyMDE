@@ -11,10 +11,14 @@
     --easymde-chrome-icon: #3c434a;
     --easymde-chrome-ink-secondary: #50575e;
     --easymde-chrome-ink-disabled: #9ca3af;
-    --easymde-chrome-accent: #2271b1;
-    --easymde-chrome-accent-hover: #135e96;
-    --easymde-chrome-accent-soft: #eef5fb;
-    --easymde-chrome-accent-border: #b8d4ea;
+    /* Accent tokens follow the WordPress Admin Color Scheme. AdminColorScheme
+     * prints --easymde-admin-* on :root; the fallbacks are the fresh scheme. */
+    --easymde-chrome-accent: var(--easymde-admin-accent, #2271b1);
+    --easymde-chrome-accent-rgb: var(--easymde-admin-accent-rgb, 34, 113, 177);
+    --easymde-chrome-accent-hover: var(--easymde-admin-accent-hover, #135e96);
+    --easymde-chrome-accent-active: var(--easymde-admin-accent-active, #0e4a76);
+    --easymde-chrome-accent-soft: var(--easymde-admin-accent-soft, #eef5fb);
+    --easymde-chrome-accent-border: var(--easymde-admin-accent-border, #b8d4ea);
     --easymde-chrome-wechat: #077a3d;
     --easymde-chrome-wechat-bg: #eef8f2;
     --easymde-chrome-wechat-bg-hover: #e1f3e8;

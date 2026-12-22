@@ -280,8 +280,8 @@
 }
 
 .easymde-ordinary-select-options [role="option"].is-active {
-    background: #eef5fb;
-    color: #135e96;
+    background: var(--easymde-chrome-accent-soft, #eef5fb);
+    color: var(--easymde-chrome-accent-hover, #135e96);
 }
 
 .easymde-ordinary-select-options [role="option"][aria-selected="true"] {
@@ -293,7 +293,7 @@
     width: 18px;
     height: 18px;
     place-items: center;
-    color: #2271b1;
+    color: var(--easymde-chrome-accent, #2271b1);
 }
 
 .easymde-editor-settings-section .easymde-toolbar-help {

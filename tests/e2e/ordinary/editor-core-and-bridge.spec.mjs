@@ -35,6 +35,25 @@ import {
   classifyReadonlyPostRequest
 } from '../helpers/privacy-safe-browser-monitor.mjs';
 
+// Expected EasyMDE chrome accent per WordPress admin color scheme. Kept as
+// independent literals (not read back from EasyMDE output) so a wrong icon
+// color still fails. Unsaved users get fresh on WP 6.7 and modern on newer WP.
+const ADMIN_SCHEME_ACCENT_RGBA = {
+  fresh: [34, 113, 177, 255],
+  modern: [56, 88, 233, 255]
+};
+
+// WordPress core prints body.admin-color-<scheme> from the same
+// get_user_option( 'admin_color' ) value EasyMDE follows.
+async function effectiveAdminColorScheme(page) {
+  const schemes = await page.evaluate(() => Array.from(document.body.classList)
+    .filter((name) => name.startsWith('admin-color-'))
+    .map((name) => name.slice('admin-color-'.length)));
+  expect(schemes, 'exactly one WordPress admin color scheme body class').toHaveLength(1);
+  expect(Object.keys(ADMIN_SCHEME_ACCENT_RGBA), 'known admin color scheme').toContain(schemes[0]);
+  return schemes[0];
+}
+
 test.use({
   trace: 'off',
   video: 'off'
@@ -131,7 +150,9 @@ test.describe('EasyMDE editor workflows', () => {
       };
     });
     expect(immersiveChromeMetrics.brandColor).toEqual([29, 35, 39, 255]);
-    expect(immersiveChromeMetrics.brandIconColor).toEqual([34, 113, 177, 255]);
+    expect(immersiveChromeMetrics.brandIconColor).toEqual(
+      ADMIN_SCHEME_ACCENT_RGBA[await effectiveAdminColorScheme(page)]
+    );
     expect(immersiveChromeMetrics.brandFontFamily).toMatch(/^"EasyMDE Inter",/);
     expect(immersiveChromeMetrics.brandFontSize).toBe('13px');
     expect(immersiveChromeMetrics.brandFontWeight).toBe('600');

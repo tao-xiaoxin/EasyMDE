@@ -133,7 +133,29 @@ final class AdminColorSchemeTest extends WP_UnitTestCase {
 	public function test_current_scheme_reads_the_user_option_without_writing() {
 		$user_id = self::factory()->user->create( array( 'role' => 'editor' ) );
 		wp_set_current_user( $user_id );
-		$this->assertSame( 'fresh', AdminColorScheme::current_scheme() );
+		$wp_default = get_user_option( 'admin_color' );
+		$expected   = is_string( $wp_default ) && '' !== sanitize_key( $wp_default ) ? sanitize_key( $wp_default ) : 'fresh';
+		$this->assertSame( $expected, AdminColorScheme::current_scheme(), 'unsaved users follow the WordPress default scheme' );
+
+		$modern_option = static function () {
+			return 'modern';
+		};
+		$empty_option  = static function () {
+			return '';
+		};
+		add_filter( 'get_user_option_admin_color', $modern_option );
+		try {
+			$this->assertSame( 'modern', AdminColorScheme::current_scheme(), 'a modern WordPress default is followed' );
+		} finally {
+			remove_filter( 'get_user_option_admin_color', $modern_option );
+		}
+		add_filter( 'get_user_option_admin_color', $empty_option );
+		try {
+			$this->assertSame( 'fresh', AdminColorScheme::current_scheme(), 'an empty option falls back to fresh' );
+			$this->assertSame( '', AdminColorScheme::get_inline_css() );
+		} finally {
+			remove_filter( 'get_user_option_admin_color', $empty_option );
+		}
 
 		update_user_meta( $user_id, 'admin_color', 'ocean' );
 		$this->assertSame( 'ocean', AdminColorScheme::current_scheme() );

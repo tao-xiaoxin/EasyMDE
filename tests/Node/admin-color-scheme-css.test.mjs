@@ -126,7 +126,10 @@ test('restored publish dialog keeps decoration, wrapping, resizing, and reduced-
   const publishSource = editorCss.slice(editorCss.indexOf('.easymde-publish-backdrop'));
   const reduced = publishSource.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/);
   assert.ok(reduced, 'missing publish reduced-motion block');
-  assert.match(reduced[1], /\.easymde-publish-header-sparkle\s*\{\s*animation:\s*none;/);
+  assert.match(
+    reduced[1],
+    /\.easymde-publish-header-sparkle\.is-large,\s*\.easymde-publish-header-sparkle\.is-small\s*\{\s*animation:\s*none;/
+  );
   assert.match(reduced[1], /\.easymde-publish-dialog-footer button\s*\{\s*transition:\s*none;/);
   assert.match(
     reduced[1],

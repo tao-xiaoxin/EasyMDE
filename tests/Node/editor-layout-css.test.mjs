@@ -69,6 +69,74 @@ function cssBlock(source, prelude, fromIndex = 0) {
   assert.fail(`Missing closing brace: ${prelude}`);
 }
 
+function selectorSpecificity(selector) {
+  const stripped = selector.replace(/::?[a-z-]+\([^)]*\)/gi, (match) => (match.startsWith('::') ? ' ::x' : ' :x'));
+  const ids = (stripped.match(/#[\w-]+/g) || []).length;
+  const classes = (stripped.match(/\.[\w-]+|\[[^\]]*\]|(?<!:):[\w-]+/g) || []).length;
+  const types = (stripped.replace(/\[[^\]]*\]/g, '').match(/(?:^|[\s>+~])[a-z][\w-]*/gi) || []).length
+    + (stripped.match(/::[\w-]+/g) || []).length;
+  return [ids, classes, types];
+}
+
+function compareSpecificity(left, right) {
+  for (let index = 0; index < 3; index += 1) {
+    if (left[index] !== right[index]) return left[index] - right[index];
+  }
+  return 0;
+}
+
+function assertPublishHeaderSparklesStopUnderReducedMotion() {
+  const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>');
+  const document = dom.window.document;
+  const style = document.createElement('style');
+  style.textContent = css;
+  document.head.append(style);
+  const rules = [...document.styleSheets[0].cssRules];
+
+  for (const variant of ['is-large', 'is-small']) {
+    document.body.innerHTML = `<svg class="easymde-publish-header-sparkle ${variant}"></svg>`;
+    const element = document.body.firstElementChild;
+    const matchingSpecificity = (rule) => rule.selectorText
+      .split(',')
+      .map((selector) => selector.trim())
+      .filter((selector) => element.matches(selector))
+      .map(selectorSpecificity)
+      .sort(compareSpecificity)
+      .pop();
+
+    const animated = [];
+    const reduced = [];
+    rules.forEach((rule, order) => {
+      if (rule.selectorText && rule.style.getPropertyValue('animation')) {
+        const specificity = matchingSpecificity(rule);
+        if (specificity) animated.push({ order, specificity, value: rule.style.getPropertyValue('animation') });
+      }
+      if (rule.media && /prefers-reduced-motion:\s*reduce/.test(rule.media.mediaText)) {
+        for (const inner of rule.cssRules) {
+          if (!inner.selectorText || 'none' !== inner.style.getPropertyValue('animation')) continue;
+          const specificity = matchingSpecificity(inner);
+          if (specificity) reduced.push({ order, specificity });
+        }
+      }
+    });
+
+    assert.ok(
+      animated.some(({ value }) => /infinite/.test(value)),
+      `${variant} sparkle keeps its normal infinite animation`
+    );
+    assert.ok(reduced.length > 0, `${variant} sparkle has a reduced-motion animation override`);
+    for (const normal of animated) {
+      assert.ok(
+        reduced.some((override) => {
+          const comparison = compareSpecificity(override.specificity, normal.specificity);
+          return comparison > 0 || (0 === comparison && override.order > normal.order);
+        }),
+        `${variant} reduced-motion override must win over animation rule at index ${normal.order}`
+      );
+    }
+  }
+}
+
 function assertDeclaration(rule, property, valuePattern) {
   const pattern = valuePattern instanceof RegExp
     ? valuePattern.source
@@ -1381,10 +1449,7 @@ test('immersive publish CSS preserves reference geometry without hiding the pass
     /\.easymde-publish-field > textarea\s*\{[^}]*height:\s*102px;[^}]*min-height:\s*82px;[^}]*max-height:\s*45vh;[^}]*resize:\s*vertical;[^}]*border-radius:\s*12px;/s,
     'excerpt textarea keeps vertical resizing inside the restored style'
   );
-  assert.match(
-    css,
-    /@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.easymde-publish-header-sparkle\s*\{\s*animation:\s*none;/s
-  );
+  assertPublishHeaderSparklesStopUnderReducedMotion();
   assert.match(
     css,
     /\.easymde-publish-checkbox\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;[^}]*flex:\s*0 0 18px;/s

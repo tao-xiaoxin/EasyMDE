@@ -2400,7 +2400,8 @@ body:has(.easymde-editor.is-immersive) .wrap {
 .easymde-publish-dialog button:disabled, .easymde-publish-dialog input:disabled, .easymde-publish-dialog textarea:disabled { cursor: not-allowed; opacity: .65; }
 @media (prefers-reduced-motion: reduce) {
     .easymde-publish-progress-spinner,
-    .easymde-publish-header-sparkle { animation: none; }
+    .easymde-publish-header-sparkle.is-large,
+    .easymde-publish-header-sparkle.is-small { animation: none; }
     .easymde-publish-dialog-close,
     .easymde-publish-tags-input,
     .easymde-publish-featured-empty,

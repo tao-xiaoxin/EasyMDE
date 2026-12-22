@@ -15,44 +15,44 @@ msgid ""
 "your site administrator."
 msgstr ""
 
-#: src/Admin/AdminAssets.php:195 templates/admin/editor-shell.php:28
+#: src/Admin/AdminAssets.php:199 templates/admin/editor-shell.php:28
 msgid ""
 "The EasyMDE editor could not start. Your WordPress fields remain available."
 msgstr ""
 
-#: src/Admin/AdminAssets.php:423
+#: src/Admin/AdminAssets.php:427
 msgid "Pasted image already uses the current image host."
 msgstr ""
 
-#: src/Admin/AdminAssets.php:424
+#: src/Admin/AdminAssets.php:428
 msgid "Checking pasted image..."
 msgstr ""
 
-#: src/Admin/AdminAssets.php:426
+#: src/Admin/AdminAssets.php:430
 msgid "Pasted image upload is disabled. Use Insert Image to upload a file."
 msgstr ""
 
-#: src/Admin/AdminAssets.php:523 src/Admin/AdminEditorStrings.php:329
+#: src/Admin/AdminAssets.php:527 src/Admin/AdminEditorStrings.php:329
 msgid "Preview"
 msgstr ""
 
-#: src/Admin/AdminAssets.php:524 src/Admin/AdminEditorStrings.php:325
+#: src/Admin/AdminAssets.php:528 src/Admin/AdminEditorStrings.php:325
 #: src/Admin/SettingsCenterStrings.php:382
 msgid "Markdown"
 msgstr ""
 
-#: src/Admin/AdminAssets.php:666
+#: src/Admin/AdminAssets.php:670
 msgid "Not saved yet."
 msgstr ""
 
 #. translators: 1: display name of the last editor, 2: localized post modified date and time.
-#: src/Admin/AdminAssets.php:690
+#: src/Admin/AdminAssets.php:694
 #, php-format
 msgid "Last edited by %1$s on %2$s"
 msgstr ""
 
 #. translators: %s: localized post modified date and time.
-#: src/Admin/AdminAssets.php:698
+#: src/Admin/AdminAssets.php:702
 #, php-format
 msgid "Last edited on %s"
 msgstr ""

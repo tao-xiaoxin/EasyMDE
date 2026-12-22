@@ -275,9 +275,77 @@
   .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
   .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
   .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) .hljs {
+  background: var(--easymde-typora-code-bg);
+  color: var(--easymde-typora-code-text);
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
 ) .hljs {
   background: var(--easymde-typora-code-bg);
   color: var(--easymde-typora-code-text);
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) .hljs-comment,
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) .hljs-quote {
+  color: var(--easymde-typora-code-muted);
+  font-style: italic;
 }
 
 :is(
@@ -343,9 +411,56 @@
   .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
   .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
   .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) :is(.hljs-keyword, .hljs-selector-tag, .hljs-subst, .hljs-name, .hljs-tag) {
+  color: var(--easymde-typora-code-keyword);
+  font-weight: var(--easymde-typora-code-keyword-weight);
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
 ) :is(.hljs-keyword, .hljs-selector-tag, .hljs-subst, .hljs-name, .hljs-tag) {
   color: var(--easymde-typora-code-keyword);
   font-weight: var(--easymde-typora-code-keyword-weight);
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) :is(.hljs-string, .hljs-doctag) {
+  color: var(--easymde-typora-code-string);
 }
 
 :is(
@@ -390,8 +505,54 @@
   .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
   .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
   .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) :is(.hljs-number, .hljs-literal, .hljs-symbol) {
+  color: var(--easymde-typora-code-number);
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
 ) :is(.hljs-number, .hljs-literal, .hljs-symbol) {
   color: var(--easymde-typora-code-number);
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) :is(.hljs-title, .hljs-section, .hljs-type, .hljs-built_in, .hljs-attr, .hljs-attribute, .hljs-selector-class, .hljs-selector-id) {
+  color: var(--easymde-typora-code-blue);
 }
 
 :is(
@@ -436,6 +597,29 @@
   .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
   .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
   .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) .hljs-variable {
+  color: var(--easymde-typora-code-variable);
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
 ) .hljs-variable {
   color: var(--easymde-typora-code-variable);
 }
@@ -459,8 +643,55 @@
   .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
   .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
   .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) .hljs-operator {
+  color: var(--easymde-typora-code-operator);
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
 ) .hljs-operator {
   color: var(--easymde-typora-code-operator);
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) .hljs-link {
+  color: var(--easymde-typora-code-link);
+  text-decoration: underline;
 }
 
 :is(
@@ -506,9 +737,57 @@
   .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
   .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
   .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) .hljs-emphasis {
+  color: var(--easymde-typora-code-text);
+  font-style: italic;
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
 ) .hljs-emphasis {
   color: var(--easymde-typora-code-text);
   font-style: italic;
+}
+
+:is(
+  .easymde-rendered-content.easymde-code-theme-inkwell-code,
+  .easymde-rendered-content.easymde-code-theme-animal-island-code,
+  .easymde-rendered-content.easymde-code-theme-phycat-code,
+  .easymde-rendered-content.easymde-code-theme-mdmdt-code,
+  .easymde-rendered-content.easymde-code-theme-dogschoice-pink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-petal-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-mist-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-verdant-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-stone-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-wheat-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ink-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-amber-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-lapis-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-ripple-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-cinnabar-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-sage-code,
+  .easymde-rendered-content.easymde-code-theme-bloom-spring-code,
+  .easymde-rendered-content.easymde-code-theme-spring-code
+):not(.easymde-custom-css-active) .hljs-strong {
+  color: var(--easymde-typora-code-text);
+  font-weight: 700;
 }
 
 :is(

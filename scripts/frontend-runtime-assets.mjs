@@ -6,7 +6,8 @@ import {
   realpathSync,
   readdirSync,
   rmSync,
-  statSync
+  statSync,
+  writeFileSync
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, isAbsolute, join, relative } from 'node:path';
@@ -16,8 +17,23 @@ import {
   findWechatMathOutlineAtlasMismatch,
   writeWechatMathOutlineAtlas
 } from './wechat-math-outline-atlas.mjs';
+import { scopeHighlightThemeCss } from './highlight-theme-scope.mjs';
 
 const defaultRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+
+const HIGHLIGHT_THEME_SCOPE_TRANSFORM = 'highlight-theme-scope';
+
+// Vendored Highlight.js themes are emitted scoped to their EasyMDE code-theme
+// root so host theme `.hljs` rules cannot override them.
+export const highlightVendorThemeIds = Object.freeze([
+  'github',
+  'github-dark',
+  'atom-one-dark',
+  'atom-one-light',
+  'monokai',
+  'vs2015',
+  'xcode'
+]);
 
 export const frontendRuntimeAssets = [
   {
@@ -85,16 +101,17 @@ export const frontendRuntimeAssets = [
     noticeLocation: 'assets/vendor/highlight/LICENSE',
     managedRoot: 'assets/vendor/highlight',
     copies: [
-      ['node_modules/@highlightjs/cdn-assets/highlight.min.js', 'assets/vendor/highlight/highlight.min.js', 'file'],
-      ['node_modules/@highlightjs/cdn-assets/LICENSE', 'assets/vendor/highlight/LICENSE', 'file'],
-      ['node_modules/@highlightjs/cdn-assets/styles/github.min.css', 'assets/vendor/highlight/styles/github.min.css', 'file'],
-      ['node_modules/@highlightjs/cdn-assets/styles/github-dark.min.css', 'assets/vendor/highlight/styles/github-dark.min.css', 'file'],
-      ['node_modules/@highlightjs/cdn-assets/styles/atom-one-dark.min.css', 'assets/vendor/highlight/styles/atom-one-dark.min.css', 'file'],
-      ['node_modules/@highlightjs/cdn-assets/styles/atom-one-light.min.css', 'assets/vendor/highlight/styles/atom-one-light.min.css', 'file'],
-      ['node_modules/@highlightjs/cdn-assets/styles/monokai.min.css', 'assets/vendor/highlight/styles/monokai.min.css', 'file'],
-      ['node_modules/@highlightjs/cdn-assets/styles/vs2015.min.css', 'assets/vendor/highlight/styles/vs2015.min.css', 'file'],
-      ['node_modules/@highlightjs/cdn-assets/styles/xcode.min.css', 'assets/vendor/highlight/styles/xcode.min.css', 'file']
-    ].map(([source, destination, type]) => ({ source, destination, type }))
+      ...[
+        ['node_modules/@highlightjs/cdn-assets/highlight.min.js', 'assets/vendor/highlight/highlight.min.js', 'file'],
+        ['node_modules/@highlightjs/cdn-assets/LICENSE', 'assets/vendor/highlight/LICENSE', 'file']
+      ].map(([source, destination, type]) => ({ source, destination, type })),
+      ...highlightVendorThemeIds.map((themeId) => ({
+        source: `node_modules/@highlightjs/cdn-assets/styles/${themeId}.min.css`,
+        destination: `assets/vendor/highlight/styles/${themeId}.min.css`,
+        type: 'file',
+        transform: { id: HIGHLIGHT_THEME_SCOPE_TRANSFORM, themeId }
+      }))
+    ]
   },
   {
     id: 'wechat-math-atlas',
@@ -169,6 +186,28 @@ function isManagedRuntimePath(component, path) {
 
 function normalizedCopies(component) {
   return Array.isArray(component.copies) ? component.copies : [];
+}
+
+function isValidCopyTransform(copy) {
+  if (!Object.hasOwn(copy, 'transform')) return true;
+  const transform = copy.transform;
+  return 'file' === copy.type
+    && !!transform
+    && HIGHLIGHT_THEME_SCOPE_TRANSFORM === transform.id
+    && typeof transform.themeId === 'string'
+    && /^[a-z0-9-]+$/.test(transform.themeId);
+}
+
+// Returns the exact bytes a file copy must produce at its destination.
+function expectedCopyContent(copy, sourceBytes) {
+  if (!copy.transform) return sourceBytes;
+  if (HIGHLIGHT_THEME_SCOPE_TRANSFORM === copy.transform.id) {
+    return Buffer.from(
+      scopeHighlightThemeCss(sourceBytes.toString('utf8'), copy.transform.themeId),
+      'utf8'
+    );
+  }
+  throw new Error(`Unknown frontend runtime copy transform: ${copy.transform.id}.`);
 }
 
 function hasNonEmptyString(value) {
@@ -265,6 +304,9 @@ export function validateFrontendAssetManifest(manifest = frontendRuntimeAssets) 
     for (const copy of normalizedCopies(component)) {
       if (!copy || !['file', 'directory'].includes(copy.type)) {
         throw new Error(`${component.id} copy entries require a file or directory type.`);
+      }
+      if (!isValidCopyTransform(copy)) {
+        throw new Error(`${component.id} copy transforms must be a supported file transform.`);
       }
       if (!isRepositoryRelativePath(copy.source)) {
         throw new Error(`${component.id} copy sources must be repository-relative paths.`);
@@ -391,6 +433,7 @@ function walkRelativeFiles(root, path) {
 
 function expectedDestinationFiles(root, component, mismatches) {
   const expected = new Map();
+  const transforms = new Map();
   let canCheckUnexpectedFiles = true;
 
   if (component.generated === 'wechat-math-outline-atlas') {
@@ -423,6 +466,7 @@ function expectedDestinationFiles(root, component, mismatches) {
 
     if ('file' === copy.type) {
       expected.set(copy.destination, copy.source);
+      if (copy.transform) transforms.set(copy.destination, copy);
       continue;
     }
 
@@ -439,7 +483,7 @@ function expectedDestinationFiles(root, component, mismatches) {
     }
   }
 
-  return { expected, canCheckUnexpectedFiles };
+  return { expected, transforms, canCheckUnexpectedFiles };
 }
 
 function findRequiredPathMismatches(root, component) {
@@ -563,7 +607,7 @@ export function findFrontendAssetMismatches(
   const expectedTrackedPaths = new Set();
 
   for (const component of manifest) {
-    const { expected, canCheckUnexpectedFiles } = expectedDestinationFiles(root, component, mismatches);
+    const { expected, transforms, canCheckUnexpectedFiles } = expectedDestinationFiles(root, component, mismatches);
 
     for (const [destinationPath, sourcePath] of expected) {
       expectedTrackedPaths.add(destinationPath);
@@ -579,12 +623,28 @@ export function findFrontendAssetMismatches(
         continue;
       }
 
-      if (existsSync(source) && !readFileSync(source).equals(readFileSync(destination))) {
-        mismatches.push(mismatch(
-          'content-mismatch',
-          destinationPath,
-          `Prepared frontend runtime asset differs from ${sourcePath}: ${destinationPath}.`
-        ));
+      if (existsSync(source)) {
+        const transformedCopy = transforms.get(destinationPath);
+        let expectedContent;
+        try {
+          expectedContent = transformedCopy
+            ? expectedCopyContent(transformedCopy, readFileSync(source))
+            : readFileSync(source);
+        } catch (error) {
+          mismatches.push(mismatch(
+            'transform-failed',
+            destinationPath,
+            error instanceof Error ? error.message : `Unable to transform ${sourcePath}.`
+          ));
+          continue;
+        }
+        if (!expectedContent.equals(readFileSync(destination))) {
+          mismatches.push(mismatch(
+            'content-mismatch',
+            destinationPath,
+            `Prepared frontend runtime asset differs from ${sourcePath}: ${destinationPath}.`
+          ));
+        }
       }
     }
 
@@ -673,6 +733,10 @@ export function prepareFrontendAssets(root = defaultRoot, manifest = frontendRun
       const destination = join(root, copy.destination);
 
       mkdirSync(dirname(destination), { recursive: true });
+      if (copy.transform) {
+        writeFileSync(destination, expectedCopyContent(copy, readFileSync(source)));
+        continue;
+      }
       cpSync(source, destination, {
         recursive: 'directory' === copy.type,
         dereference: true

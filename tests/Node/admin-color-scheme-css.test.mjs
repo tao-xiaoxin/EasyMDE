@@ -64,12 +64,8 @@ test('publish dialog accent surfaces follow the admin color scheme', () => {
     '.easymde-publish-dialog-footer button:focus-visible',
     '.easymde-publish-dialog-footer button.is-primary',
     '.easymde-publish-dialog-footer button.is-primary:hover:not(:disabled)',
-    '.easymde-publish-header-sparkle',
-    '.easymde-publish-header-sparkle.is-large',
-    '#easymde-header-hill-back stop',
-    '#easymde-header-hill-mid stop',
-    '#easymde-header-hill-front stop',
-    '.easymde-publish-options',
+    '.easymde-publish-sticky input:checked + span',
+    '.easymde-publish-password input:focus',
     '.easymde-publish-progress > span'
   ];
   for (const selector of selectors) {
@@ -77,9 +73,10 @@ test('publish dialog accent surfaces follow the admin color scheme', () => {
     assert.match(body, /var\(--easymde-(?:chrome|admin)-accent/, `${selector} uses an accent token`);
     assert.doesNotMatch(body, /(?<!, )#(?:2271b1|135e96|f0f6fc|c5d9ed|b9cde2)\b/, `${selector} has no bare WP blue`);
   }
-  assert.match(ruleBody(editorCss, '.easymde-publish-visibility > h3 svg'), /color:\s*#0f9f6e;/, 'semantic green stays');
-  assert.match(ruleBody(editorCss, '.easymde-publish-field.is-categories h3 svg'), /color:\s*#0f9f6e;/, 'semantic green stays');
-  assert.match(ruleBody(editorCss, '.easymde-publish-field.is-excerpt h3 svg'), /color:\s*#7c3aed;/, 'semantic purple stays');
+  assert.match(ruleBody(editorCss, '.easymde-publish-visibility > h3 svg'), /color:\s*#108648;/, 'semantic green stays');
+  assert.match(ruleBody(editorCss, '.easymde-publish-field.is-categories h3 svg'), /color:\s*#108648;/, 'semantic green stays');
+  assert.match(ruleBody(editorCss, '.easymde-publish-field.is-excerpt h3 svg'), /color:\s*#50575e;/, 'neutral excerpt icon stays');
+  assert.match(ruleBody(editorCss, '.easymde-publish-options'), /border:\s*1px solid #d5dae0;[\s\S]*background:\s*#f6f7f8;/, 'options card stays neutral');
   const publishBlock = editorCss.slice(
     editorCss.indexOf('.easymde-publish-dialog {'),
     editorCss.indexOf('.easymde-publish-dialog button:disabled')
@@ -91,26 +88,21 @@ test('publish dialog accent surfaces follow the admin color scheme', () => {
   );
 });
 
-test('restored publish dialog keeps decoration, wrapping, resizing, and reduced-motion guards', () => {
-  const decoration = ruleBody(editorCss, '.easymde-publish-header-decoration');
-  assert.match(decoration, /position:\s*absolute;/);
-  assert.match(decoration, /inset:\s*0;/);
-  assert.match(decoration, /pointer-events:\s*none;/);
-
-  const hills = ruleBody(editorCss, '.easymde-publish-header-hills');
-  assert.match(hills, /bottom:\s*0;/);
-  assert.match(hills, /width:\s*100%;/);
-  assert.match(hills, /height:\s*82px;/);
+test('publish dialog keeps the restrained de-AI shell, wrapping, resizing, and reduced-motion guards', () => {
   assert.match(
-    ruleBody(editorCss, '.easymde-publish-header-sparkle.is-large'),
-    /width:\s*18px;[\s\S]*animation:\s*easymde-publish-sparkle-large/
+    ruleBody(editorCss, '.easymde-publish-dialog'),
+    /border:\s*1px solid #d5dae0;[\s\S]*border-radius:\s*12px;/
+  );
+  assert.match(ruleBody(editorCss, '.easymde-publish-dialog-header'), /background:\s*#f6f7f8;/);
+  assert.match(
+    ruleBody(editorCss, '.easymde-publish-heading-icon'),
+    /width:\s*40px;[\s\S]*height:\s*40px;[\s\S]*border-radius:\s*10px;/
   );
   assert.match(
-    ruleBody(editorCss, '.easymde-publish-header-sparkle.is-small'),
-    /width:\s*13px;[\s\S]*animation:\s*easymde-publish-sparkle-small/
+    ruleBody(editorCss, '.easymde-publish-dialog-footer button.is-primary'),
+    /box-shadow:\s*none;/
   );
-  assert.match(editorCss, /@keyframes easymde-publish-sparkle-large\s*\{/);
-  assert.match(editorCss, /@keyframes easymde-publish-sparkle-small\s*\{/);
+  assert.doesNotMatch(editorCss, /easymde-publish-(?:header-decoration|header-hills|header-sparkle|heading-sparkle|button-sparkles)|easymde-header-hill-|@keyframes easymde-publish-sparkle/);
 
   assert.match(ruleBody(editorCss, '.easymde-publish-title-row'), /flex-wrap:\s*wrap;/);
   assert.match(
@@ -126,15 +118,8 @@ test('restored publish dialog keeps decoration, wrapping, resizing, and reduced-
   const publishSource = editorCss.slice(editorCss.indexOf('.easymde-publish-backdrop'));
   const reduced = publishSource.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/);
   assert.ok(reduced, 'missing publish reduced-motion block');
-  assert.match(
-    reduced[1],
-    /\.easymde-publish-header-sparkle\.is-large,\s*\.easymde-publish-header-sparkle\.is-small\s*\{\s*animation:\s*none;/
-  );
+  assert.match(reduced[1], /\.easymde-publish-progress-spinner\s*\{\s*animation:\s*none;/);
   assert.match(reduced[1], /\.easymde-publish-dialog-footer button\s*\{\s*transition:\s*none;/);
-  assert.match(
-    reduced[1],
-    /\.easymde-publish-dialog-footer button\.is-primary:hover:not\(:disabled\)\s*\{\s*transform:\s*none;/
-  );
 });
 
 test('chrome stylesheets keep no bare WP default blue outside token fallbacks', () => {

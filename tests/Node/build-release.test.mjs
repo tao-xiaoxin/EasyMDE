@@ -180,6 +180,9 @@ function createFrontendAssetSources(root) {
         } else {
           writeText(root, `${copy.source}/fixture.woff2`, `source:${copy.source}/fixture.woff2`);
         }
+      } else if (copy.transform) {
+        // Transformed copies (scoped Highlight.js themes) must be valid CSS.
+        writeText(root, copy.source, `/* source:${copy.source} */.hljs{color:#000}`);
       } else {
         writeText(root, copy.source, `source:${copy.source}`);
       }

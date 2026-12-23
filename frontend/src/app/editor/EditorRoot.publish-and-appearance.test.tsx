@@ -403,35 +403,18 @@ describe('EditorRoot publish and appearance', () => {
     ).toBe('');
   });
 
-  it('renders the source-accurate publish decorations and submitting progress owner', async () => {
+  it('renders a restrained publish dialog header and submitting progress owner without decorative sparkles', async () => {
     const props = fixture();
     const view = render(<EditorRoot {...props} />);
     fireEvent.click(await view.findByRole('button', { name: '进入沉浸写作' }));
     fireEvent.click(view.getByRole('button', { name: '更新文章' }));
 
     const dialog = await view.findByRole('dialog', { name: '更新文章' });
-    const decoration = dialog.querySelector('.easymde-publish-header-decoration');
-    expect(decoration).not.toBeNull();
     expect(
-      decoration?.querySelectorAll('.easymde-publish-header-hills linearGradient')
-    ).toHaveLength(3);
-    expect(
-      decoration?.querySelectorAll('.easymde-publish-header-hills path')
-    ).toHaveLength(3);
-    expect(
-      decoration?.querySelectorAll('.easymde-publish-header-sparkle')
-    ).toHaveLength(2);
-    expect(
-      dialog.querySelector('.easymde-publish-heading-icon .easymde-publish-heading-sparkle')
-    ).not.toBeNull();
-    expect(
-      dialog.querySelector(
-        '.easymde-publish-dialog-footer button.is-primary .easymde-publish-button-sparkles'
+      dialog.querySelectorAll(
+        '.easymde-publish-heading-sparkle, .easymde-publish-header-sparkle, .easymde-publish-button-sparkles'
       )
-    ).not.toBeNull();
-    expect(
-      dialog.querySelectorAll('.easymde-publish-button-sparkles svg')
-    ).toHaveLength(2);
+    ).toHaveLength(0);
     expect(
       dialog.querySelector('.easymde-publish-featured-placeholder')
     ).toBeNull();

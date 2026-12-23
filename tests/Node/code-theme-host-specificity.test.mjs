@@ -121,7 +121,10 @@ function renderColors({ themeCss, themeId, hostCss = '', customCss = '', dark = 
   const code = window.document.querySelector('code.hljs');
   const result = {
     'code color': read(code, 'color'),
-    'code background': read(code, 'background-color')
+    'code background': read(code, 'background-color'),
+    'code padding': ['top', 'right', 'bottom', 'left']
+      .map((side) => window.getComputedStyle(code).getPropertyValue(`padding-${side}`))
+      .join(' ')
   };
   for (const className of TOKEN_CLASSES) {
     result[`.${className} color`] = read(window.document.querySelector(`.${className}`), 'color');
@@ -221,5 +224,40 @@ for (const { id, assetPath } of themes) {
   test(`${id} raised rules exclude Custom CSS mode and use no !important`, () => {
     assert.doesNotMatch(themeCss, /!important/);
     assert.ok(themeCss.includes(RAISED_ROOT_MARKER) || id === 'terminal-noir', `${id} must ship raised selectors`);
+  });
+}
+
+// A site can register another code theme id through `easymde_code_themes`
+// whose asset_path reuses a vendored stylesheet; the root then carries only
+// the alias id class, so vendored rules must not depend on the canonical id.
+for (const { id, assetPath } of themes.filter(({ id }) => vendorThemeIds.has(id))) {
+  const themeCss = source(assetPath);
+  const aliasId = `my-${id}`;
+
+  test(`${aliasId} alias reusing the ${id} stylesheet matches the canonical theme`, () => {
+    const canonical = renderColors({ themeCss, themeId: id });
+    assert.notEqual(canonical['code padding'], '0px 0px 0px 0px', `${id} must set code padding`);
+
+    for (const hostCss of ['', HOST_CSS]) {
+      for (const dark of [false, true]) {
+        assert.deepEqual(
+          renderColors({ themeCss, themeId: aliasId, hostCss, dark }),
+          canonical,
+          `${aliasId} differs from ${id} (${hostCss ? 'with' : 'without'} ${dark ? 'dark' : 'light'} host rules)`
+        );
+      }
+    }
+
+    const custom = renderColors({ themeCss, themeId: aliasId, customCss: CUSTOM_CSS, customActive: true });
+    assert.equal(custom['code color'], CUSTOM_CODE_COLOR, `${aliasId} code color`);
+    assert.equal(custom['code background'], CUSTOM_CODE_BACKGROUND, `${aliasId} code background`);
+    for (const className of TOKEN_CLASSES) {
+      assert.equal(custom[`.${className} color`], CUSTOM_TOKEN_COLOR, `${aliasId} .${className}`);
+    }
+    assert.deepEqual(
+      renderColors({ themeCss: `${CUSTOM_CSS}\n${themeCss}`, themeId: aliasId, customActive: true }),
+      custom,
+      `${aliasId} Custom CSS must win regardless of stylesheet order`
+    );
   });
 }

@@ -1,5 +1,8 @@
 // Scopes vendored Highlight.js theme stylesheets to the EasyMDE rendered-content
 // root so host theme rules such as `.entry-content .hljs` cannot override them.
+// The root is `.easymde-rendered-content.easymde-code-mac`, present on every
+// surface that loads a code theme, rather than the code theme id class, so
+// `easymde_code_themes` aliases that reuse a vendored stylesheet still match.
 //
 // Palette rules (color/background) get a raised selector that excludes Custom
 // CSS mode, plus a zero-specificity-root fallback that only applies in Custom
@@ -8,6 +11,7 @@
 // so the shared code-frame layout keeps winning.
 
 export const RENDERED_CONTENT_ROOT = '.easymde-rendered-content';
+export const CODE_FRAME_CLASS = 'easymde-code-mac';
 export const CUSTOM_CSS_ACTIVE_CLASS = 'easymde-custom-css-active';
 
 const PALETTE_PROPERTY = /(?:^|;)\s*(?:color|background(?:-color)?)\s*:/i;
@@ -57,7 +61,7 @@ export function scopeHighlightThemeCss(css, themeId) {
     fail('a CSS string and a lowercase theme id are required');
   }
 
-  const themeRoot = `${RENDERED_CONTENT_ROOT}.easymde-code-theme-${themeId}`;
+  const themeRoot = `${RENDERED_CONTENT_ROOT}.${CODE_FRAME_CLASS}`;
   const raisedRoot = `${themeRoot}:not(.${CUSTOM_CSS_ACTIVE_CLASS})`;
   const customFallbackRoot = `:where(${themeRoot}.${CUSTOM_CSS_ACTIVE_CLASS})`;
   const geometryRoot = `:where(${themeRoot})`;
@@ -87,7 +91,11 @@ export function scopeHighlightThemeCss(css, themeId) {
     while (close < css.length && css[close] !== '}') {
       if (css[close] === '{') fail('nested rules are not supported');
       if (css[close] === '"' || css[close] === "'") close = skipString(css, close);
-      else if (css.startsWith('/*', close)) close = css.indexOf('*/', close + 2) + 2;
+      else if (css.startsWith('/*', close)) {
+        const commentEnd = css.indexOf('*/', close + 2);
+        if (commentEnd < 0) fail('unterminated comment');
+        close = commentEnd + 2;
+      }
       else close += 1;
     }
     if (close >= css.length) fail('unterminated rule');
@@ -96,7 +104,7 @@ export function scopeHighlightThemeCss(css, themeId) {
     const body = css.slice(open + 1, close);
     // Raised and Custom CSS fallback selectors live in separate rules so each
     // keeps its own specificity in every selector-matching engine.
-    output += PALETTE_PROPERTY.test(body)
+    output += PALETTE_PROPERTY.test(body.replace(/\/\*[\s\S]*?\*\//g, ''))
       ? `${selectors.map((selector) => `${raisedRoot} ${selector}`).join(',')}{${body}}`
         + `${selectors.map((selector) => `${customFallbackRoot} ${selector}`).join(',')}{${body}}`
       : `${selectors.map((selector) => `${geometryRoot} ${selector}`).join(',')}{${body}}`;

@@ -236,7 +236,7 @@ for (const { id, assetPath } of themes.filter(({ id }) => vendorThemeIds.has(id)
 
   test(`${aliasId} alias reusing the ${id} stylesheet matches the canonical theme`, () => {
     const canonical = renderColors({ themeCss, themeId: id });
-    assert.notEqual(canonical['code padding'], '0px 0px 0px 0px', `${id} must set code padding`);
+    assert.equal(canonical['code padding'], '1em 1em 1em 1em', `${id} code padding`);
 
     for (const hostCss of ['', HOST_CSS]) {
       for (const dark of [false, true]) {
